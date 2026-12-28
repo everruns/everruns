@@ -255,7 +255,10 @@ tools scripts triage-prs repo=a/b  # run one
   can run its saved scripts. Scripts are also managed through the
   `/v1/platform/agents/{agent_id}/scripts` API and the `everruns agents scripts` command.
 - A schedule, webhook or GitHub [trigger](/features/agent-triggers/#run-a-saved-script)
-  can run a saved script without a model call.
+  can run a saved script without a model call, or as a check that decides
+  whether to wake the agent. So can a
+  [schedule](/capabilities/session-schedules/#wait-without-waking) the agent
+  sets for itself.
 
 ## Tool search
 

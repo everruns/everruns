@@ -148,13 +148,69 @@ the model. Set `script` on the trigger:
   ends without a model call. This makes a script a cheap sensor: a GitHub
   trigger on `check_run.completed` can scan every CI log and wake the Agent
   only when the scan prints a finding.
-- A trigger that runs in a channel conversation cannot run a script.
+- On a trigger that runs in a channel conversation the script is a
+  [check](#wake-the-agent-only-when-it-matters) before the conversation, so it
+  needs `wake_agent_on_output`, `wake_agent_on_failure` or a `wake_if` question.
 - Input strings are templates over the event, like the message. A string that
   is only one placeholder passes that value as is, so on a webhook trigger
   `{"pr": "{{payload.pull_request}}"}` gives the script the request's
   `pull_request` object; any other string, such as `"#{{payload.number}}"`, is
   rendered as text. A missing value becomes `null`.
 - To make the trigger ask the model again, update it with `"script": {"script": ""}`.
+
+## Wake the agent only when it matters
+
+An event can match a trigger and still not be worth an agent turn: most
+comments are chatter, most log scans are clean. Put a yes/no question in
+`wake_if`, and the organization's [decision model](/providers/)
+answers it before the agent's model is called:
+
+```json
+{
+  "trigger_type": "github",
+  "message": "New comment on {{github.repository}}#{{github.number}}:\n{{payload.comment.body}}",
+  "wake_if": {
+    "question": "Does this comment ask the maintainers to do something?",
+    "threshold": 0.6
+  }
+}
+```
+
+The steps run from cheapest to most expensive, and each can end the event:
+
+| Step | Cost | Ends the event when |
+|---|---|---|
+| `filter` | none | a condition does not match |
+| `script` | no model call | it prints nothing, with `wake_agent_on_output` |
+| `wake_if` | one short decision call | the probability of yes is under `threshold` (default `0.5`) |
+| Agent | a full turn | |
+
+- The decision model reads the question, the trigger's rendered message and
+  what the script printed. It can only wake the agent or not: it approves
+  nothing and picks no tools.
+- **A check that breaks wakes the agent.** A failed script, a missing decision
+  model or a timeout never hides an event.
+- A checked event starts a session and counts as a run toward the
+  [limits on event triggers](#limits-on-event-triggers).
+- Each delivery shows the result as `wake_check`: `outcome` (`skipped`, `woke`
+  or `failed`), the reason, the question, the score and the threshold. To run a
+  skipped event again, [fire the trigger with the event](#fire-a-trigger-with-an-event).
+- Schedule, webhook, GitHub and MCP event triggers take `wake_if`. Remove it by
+  updating the trigger with `"wake_if": {"question": ""}`.
+- Do not use a question for events that must never be missed, such as security
+  alerts or a red main branch. A model can answer wrong; a `filter` or a script
+  cannot.
+
+```bash
+everruns agents triggers update --agent-id agent_01h9 --trigger-id trg_01h9 \
+  --wake-if '{"question":"Does this comment ask the maintainers to do something?"}' \
+  --reason 'Skip comments that need no answer'
+```
+
+On a trigger that [runs in a Slack conversation](#run-in-a-slack-conversation),
+the check runs in a small session of its own. Only an event that passes, or
+whose check broke, is posted into the conversation, with what the script
+printed. Skipped events leave no trace there.
 
 ## Run in a Slack conversation
 
@@ -188,8 +244,9 @@ Agent. Set `target_channel_id` and `target_binding_key` on create or update:
   the Agent. If the channel is disabled, retired or no longer keys sessions
   that way, the run fails and its delivery records why. It never falls back to
   a session of its own.
-- `session_mode` does not apply, and the trigger cannot also run a saved
-  script. Update with `"target_channel_id": ""` to remove the target.
+- `session_mode` does not apply. A `script` or `wake_if` decides
+  [before the conversation](#wake-the-agent-only-when-it-matters) hears of the
+  event. Update with `"target_channel_id": ""` to remove the target.
 
 A GitHub trigger can run in a conversation the same way. Point it, the Agent's
 schedules and the channel itself at one conversation and the Agent has a single

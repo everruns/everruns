@@ -256,6 +256,15 @@ pub trait SessionScheduleStore: Send + Sync {
         bounds: crate::runtime::session_schedule::ScheduleBounds,
     ) -> std::result::Result<SessionSchedule, crate::runtime::session_schedule::ScheduleLimitError>
     {
+        if bounds.check.is_some() {
+            // It would be dropped, and every fire would wake the agent.
+            return Err(
+                crate::runtime::session_schedule::ScheduleLimitError::Rejected(
+                    "Schedules cannot check a script, wake_when or wake_if in this environment."
+                        .to_string(),
+                ),
+            );
+        }
         crate::runtime::session_schedule::resolve_agent_schedule_bounds(
             &bounds,
             &crate::runtime::session_schedule::BackgroundLimits::default(),

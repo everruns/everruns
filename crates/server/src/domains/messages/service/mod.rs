@@ -205,26 +205,33 @@ impl MessageService {
     /// [`Self::create`] for a message the platform writes on someone's behalf
     /// (a trigger or channel schedule firing), marked with who wrote it. The
     /// origin is reserved metadata a client cannot set, so it is added after
-    /// the client's keys are cleaned. A trigger that targets a saved script also
-    /// carries the script-run marker, so its turn runs the script instead of
-    /// the model (Shell Code Mode D9).
+    /// the client's keys are cleaned. `before_model` is the reserved entry of a
+    /// trigger's saved script, which runs instead of the model (Shell Code
+    /// Mode D9), or of its wake check, which runs before it.
     pub async fn create_with_origin(
         &self,
         ctx: CreateMessageContext,
         req: CreateMessageRequest,
         origin: everruns_core::message::MessageOrigin,
-        script: Option<&everruns_contracts::runtime::saved_scripts::ScriptRun>,
+        before_model: Option<(String, serde_json::Value)>,
     ) -> Result<Message> {
         let mut platform = vec![(
             everruns_core::message::MESSAGE_ORIGIN_METADATA_KEY.to_string(),
             origin.to_value(),
         )];
-        if let Some(run) = script {
-            platform.push((
-                everruns_contracts::runtime::saved_scripts::SCRIPT_RUN_METADATA_KEY.to_string(),
-                serde_json::to_value(run)?,
-            ));
-        }
+        platform.extend(before_model);
+        Box::pin(self.create_inner(ctx, req, CreateMessagePrefetch::default(), platform)).await
+    }
+
+    /// [`Self::create`] for a session schedule's fire that goes through a
+    /// channel: the schedule's wake check is reserved metadata too.
+    pub async fn create_with_wake_check(
+        &self,
+        ctx: CreateMessageContext,
+        req: CreateMessageRequest,
+        check: Option<(String, serde_json::Value)>,
+    ) -> Result<Message> {
+        let platform = check.into_iter().collect();
         Box::pin(self.create_inner(ctx, req, CreateMessagePrefetch::default(), platform)).await
     }
 

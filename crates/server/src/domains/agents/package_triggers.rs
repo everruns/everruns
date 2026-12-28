@@ -316,6 +316,10 @@ pub(crate) async fn apply(
             let bound = target.is_some() && target == channel_id;
             let enabled = trigger.enabled && (trigger.channel.is_none() || bound);
             fields.insert("enabled".into(), json!(enabled));
+            // A question the package dropped goes; the API keeps an absent one.
+            fields
+                .entry("wake_if")
+                .or_insert_with(|| json!({"question": ""}));
             let req: UpdateAgentTriggerRequest = serde_json::from_value(Value::Object(fields))
                 .map_err(|e| CommandError::bad_request(format!("triggers.{name}: {e}")))?;
             UpdateAgentTriggerCmd {

@@ -400,6 +400,9 @@ script (`crates/server/src/domains/agent_triggers/script_target.rs`). Input
 strings are templates over the event context; a lone placeholder keeps the
 value's JSON type, which is how a webhook payload reaches the script.
 
+With a `wake_if` question, or in front of a channel conversation, the script
+becomes the first step of a [wake check](../runtime-resources/wake-checks.md).
+
 ## Not adopted
 
 From Executor v2: approval rules written in code, deployment versions and

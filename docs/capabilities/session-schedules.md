@@ -34,6 +34,10 @@ Create a new scheduled task.
 | `max_runs` | integer | recurring | Most times the schedule fires, at most 96 |
 | `stop_when` | string | recurring | One sentence on when the work is done |
 | `budget_usd` | number | no | Spend cap for the schedule's runs. Default $2, at most $10 |
+| `script` | string | no | Saved script to run first. You wake when it prints something or fails |
+| `script_input` | object | no | Input for `script` |
+| `wake_when` | object | no | Built-in condition to read first: `{"thread_id", "silent_minutes"}` or `{"pull_request": "owner/repo#12"}` |
+| `wake_if` | object | no | Yes/no `question` for the decision model, with an optional `threshold` (default `0.5`) |
 
 Provide either `scheduled_at` or `cron_expression`, not both. A recurring
 schedule needs `stop_when` and at least one of `ends_at` and `max_runs`;
@@ -90,6 +94,38 @@ condition reads the result, with a JSON body parsed under `/json`:
 
 Use `equals` to wait for a value, `not_equals` to wait for one to end, or
 `"changed": true` to hear about every new value.
+
+## Wait without waking
+
+An agent that waits for something should not spend a turn each time the answer
+is "not yet". A schedule can carry a check that runs before the agent's model.
+When the check does not pass, that run ends there:
+
+```json
+{
+  "description": "The checks of acme/api#12 finished. Merge it if they are green, then cancel this schedule.",
+  "cron_expression": "*/10 * * * *",
+  "max_runs": 36,
+  "stop_when": "the pull request is merged or closed",
+  "wake_when": {
+    "pull_request": "acme/api#12"
+  }
+}
+```
+
+- `wake_when` with `thread_id` wakes the agent once that
+  [thread](/capabilities/threads/) has finished, and with `silent_minutes` also when
+  the thread wrote nothing for that long. With `pull_request` it wakes once
+  every check of the pull request finished, read through the agent's GitHub
+  MCP server.
+- `script` runs one of the agent's
+  [saved scripts](/capabilities/shell-code-mode/#saved-scripts). Use it for
+  anything else a script can look up.
+- `wake_if` asks the decision model a question about the schedule's description
+  and what the script printed. Use `script` or `wake_when`, not both; either
+  can be followed by `wake_if`.
+- A check that breaks wakes the agent. A skipped run still counts toward
+  `max_runs`.
 
 ## Limits on unattended runs
 

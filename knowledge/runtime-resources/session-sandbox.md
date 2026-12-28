@@ -354,8 +354,14 @@ a provider stopping a Sandbox before the Everruns idle limit.
 
 Data plane v2 sessions keep managed Sandbox state in their shard. The control
 plane's idle sweep uses the activity timestamp from the shard's session summary
-and records the outcome for that activity and Sandbox generation. It retries
-a failed pause after five minutes. A box gone after its v2 session went idle
+to pick candidates and records the outcome for that activity and Sandbox
+generation. The summary moves only when a turn ends, so before pausing the sweep
+asks the shard whether the session is at work (a running turn, a detached call,
+owed input) and when it last recorded an event. A session at work keeps its
+Sandbox until six hours pass without an event; a shard that does not answer is a
+failed attempt. It retries a failed pause after five minutes. A pause and a
+resume in place both keep the record of the mounted workspace, so the next call
+mounts the session's files again. A box gone after its v2 session went idle
 shows as recoverable, not lost: the shard holds the workspace and the next call
 rebuilds the box. Diagnosis uses the current shard's provider
 resource ID for the primary Sandbox and reads work through the shard gateway

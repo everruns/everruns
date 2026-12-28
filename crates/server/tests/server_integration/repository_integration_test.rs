@@ -269,7 +269,6 @@ async fn test_agent_crud() {
 
     assert!(agent.name.starts_with("repo-test-agent-"));
 
-    // Get agent
     let fetched = backend
         .get_agent(TEST_ORG_ID, agent.id)
         .await
@@ -601,7 +600,6 @@ async fn test_session_crud() {
 
     assert_eq!(session.agent_id, Some(agent.id));
 
-    // Get session
     let fetched = backend
         .get_session(TEST_ORG_ID, session.id)
         .await
@@ -3053,6 +3051,7 @@ async fn list_monitor_tasks_with_inactive_schedules_pg() {
         ends_at: None,
         max_runs: None,
         stop_when: None,
+        wake_check: None,
     };
 
     // Fixture: a recurring session schedule, enabled by default.
@@ -3766,6 +3765,7 @@ async fn seed_overdue_schedules(
                 ends_at: None,
                 max_runs: None,
                 stop_when: None,
+                wake_check: None,
             })
             .await
             .expect("Failed to create overdue schedule");

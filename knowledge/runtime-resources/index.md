@@ -11,6 +11,7 @@
 * [Agent Handoff](agent-handoff.md) - Agent handoff behavior.
 * [Agents That Use Other Agents](agents-using-agents.md) - Members, created-here agents, what they share, bundled agents in packages, and the planned run costs, approvals and traces.
 * [Agent Scripts](agent-scripts.md) - Agent scripts (saved shell scripts an agent owns; the resource behind tools in shell saved scripts).
+* [Wake Checks](wake-checks.md) - Wake checks (a trigger or schedule decides with a script or one question whether to wake the agent).
 * [Agent Triggers](agent-triggers.md) - Agent triggers (agent wakes itself on a schedule; reuses the durable scheduler).
 * [Proactive Agents in Minutes](proactive-agents.md) - CI events on the GitHub trigger, change-only filters, reachable catalog hosts, safe test runs, and a builder that drafts it all.
 * [User Hooks Specification](user-hooks.md) - User-authored lifecycle hooks for agent execution.

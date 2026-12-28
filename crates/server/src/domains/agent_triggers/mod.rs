@@ -21,6 +21,7 @@ mod scheduled_invocation;
 pub use scheduled_invocation::invoke_scheduled_agent_trigger;
 mod script_target;
 pub mod types;
+pub mod wake_check;
 pub mod webhook;
 pub mod webhook_invocation;
 

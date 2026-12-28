@@ -44636,6 +44636,17 @@
               "null"
             ],
             "description": "Subject the event is about (for example `owner/repo#12`)."
+          },
+          "wake_check": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WakeCheckedData",
+                "description": "What the trigger's check (`script`, `wake_if`) decided, once it has:\n`skipped` did not wake the agent, `woke` and `failed` did."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -50756,7 +50767,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ScriptRun",
-                "description": "Schedule and webhook only: a saved script the trigger runs instead of\nasking the model. The run is recorded under `message`."
+                "description": "Schedule, webhook and GitHub only: a saved script the trigger runs\ninstead of asking the model. The run is recorded under `message`. With\na target conversation the script is a check: it must set\n`wake_agent_on_output` or `wake_agent_on_failure`, or come with `wake_if`."
               },
               {
                 "type": "null"
@@ -50806,6 +50817,17 @@
           "trigger_type": {
             "$ref": "#/components/schemas/AgentTriggerType",
             "description": "Trigger kind. Omitted values retain the schedule API default."
+          },
+          "wake_if": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WakeIf",
+                "description": "Yes/no question a decision model answers about each event, after the\nfilter and the script. The agent wakes only when the probability of\nyes reaches the threshold; a check that breaks wakes it."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -55347,6 +55369,10 @@
           {
             "$ref": "#/components/schemas/AgentProblemReportedData",
             "description": "The agent reported a problem with its task or environment."
+          },
+          {
+            "$ref": "#/components/schemas/WakeCheckedData",
+            "description": "A wake check decided whether the agent wakes."
           },
           {
             "$ref": "#/components/schemas/SessionStartedData"
@@ -80860,6 +80886,17 @@
           "timezone": {
             "type": "string",
             "description": "IANA timezone identifier for cron evaluation."
+          },
+          "wake_if": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WakeIf",
+                "description": "Yes/no question a decision model answers about each event, after the\nscript if there is one. The agent wakes only on yes."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -83667,6 +83704,17 @@
               {
                 "$ref": "#/components/schemas/ScheduleBudget",
                 "description": "This schedule's spend cap and what its turns spent so far."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "check": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WakeCheck",
+                "description": "What must hold at each fire before the agent wakes."
               },
               {
                 "type": "null"
@@ -90552,6 +90600,17 @@
               "null"
             ],
             "description": "Replacement webhook token."
+          },
+          "wake_if": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WakeIf",
+                "description": "Replacement wake question. An empty question removes it."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -92846,6 +92905,129 @@
           }
         }
       },
+      "WakeCheck": {
+        "type": "object",
+        "description": "What must hold before the message it travels on reaches the agent's model.\nThe steps run in order: the script or built-in condition, then the question.",
+        "properties": {
+          "hand_off": {
+            "type": "boolean",
+            "description": "The checked session only decides: when the check passes, the message\ngoes to another conversation and this session's model is not called."
+          },
+          "script": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScriptRun",
+                "description": "A saved script to run first. Printing nothing skips the wake-up when\n`wake_agent_on_output` is set."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "wake_if": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WakeIf",
+                "description": "A question to ask the decision model last."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "wake_when": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WakeWhen",
+                "description": "A built-in condition to read first, instead of a script."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "WakeCheckedData": {
+        "type": "object",
+        "description": "A wake check ran before the agent's model.",
+        "required": [
+          "outcome",
+          "reason"
+        ],
+        "properties": {
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The decision model that answered.",
+            "example": "jev-1.16"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/WakeOutcome",
+            "description": "How the check ended."
+          },
+          "output": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the check's script printed, when the message is passed on to\nanother conversation. Shortened, and untrusted text."
+          },
+          "question": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The question that was asked, when the check got to it.",
+            "example": "Does this comment ask the maintainers to do something?"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why, in one line.",
+            "example": "the answer scored 0.12, under 0.50"
+          },
+          "score": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The probability of yes the decision model returned.",
+            "example": 0.12
+          },
+          "threshold": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The probability needed to wake the agent.",
+            "example": 0.5
+          }
+        }
+      },
+      "WakeIf": {
+        "type": "object",
+        "description": "One yes/no question the organization's decision model answers before the\nagent wakes.",
+        "required": [
+          "question"
+        ],
+        "properties": {
+          "question": {
+            "type": "string",
+            "description": "The question, answered yes to wake the agent.",
+            "example": "Does this comment ask the maintainers to do something?"
+          },
+          "threshold": {
+            "type": "number",
+            "format": "double",
+            "description": "Wake at this probability of yes or above, from 0 to 1.",
+            "example": 0.5
+          }
+        }
+      },
       "WakeMode": {
         "type": "string",
         "description": "When an agent member is woken.",
@@ -92855,6 +93037,47 @@
           "relevant",
           "never"
         ]
+      },
+      "WakeOutcome": {
+        "type": "string",
+        "description": "How a wake check ended.",
+        "enum": [
+          "skipped",
+          "woke",
+          "failed"
+        ]
+      },
+      "WakeWhen": {
+        "type": "object",
+        "description": "A built-in condition a schedule waits for, read with one tool call and no\nmodel. Exactly one of `thread_id` and `pull_request` is set.",
+        "properties": {
+          "pull_request": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Wake when every check of this pull request (`owner/repo#12`) finished.",
+            "example": "acme/api#12"
+          },
+          "silent_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "With `thread_id`: also wake when the thread wrote nothing for this many\nminutes.",
+            "example": 30,
+            "minimum": 0
+          },
+          "thread_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Wake when this thread has finished.",
+            "example": "session_01933b5a00007000800000000000001"
+          }
+        }
       },
       "WebSearchDefaults": {
         "type": "object",
@@ -95117,6 +95340,17 @@
                   {
                     "$ref": "#/components/schemas/ScheduleBudget",
                     "description": "This schedule's spend cap and what its turns spent so far."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "check": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/WakeCheck",
+                    "description": "What must hold at each fire before the agent wakes."
                   },
                   {
                     "type": "null"

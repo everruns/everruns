@@ -439,6 +439,12 @@ async fn a_triggers_saved_script_runs_on_a_shard() {
             "description": "Triage the queue",
             "input_schema": null,
             "body": "echo triaged-queue",
+        }, {
+            "id": "scr_2",
+            "name": "quiet",
+            "description": "Finds nothing",
+            "input_schema": null,
+            "body": "true",
         }])),
     );
     cp.push(
@@ -498,4 +504,34 @@ async fn a_triggers_saved_script_runs_on_a_shard() {
         .collect();
     assert!(!listed.is_empty());
     assert_eq!(listed[0].2["session_id"], session.as_str(), "{listed:?}");
+
+    // The same way a wake check runs here: a script that finds nothing ends
+    // the turn before the agent's model.
+    let (status, admitted) = support::org::command(
+        &fleet,
+        &cp,
+        ORG,
+        &session,
+        "messages",
+        serde_json::json!({
+            "id": everruns_contracts::typed_id::MessageId::new(),
+            "text": "Anything new?",
+            "metadata": {
+                everruns_contracts::runtime::wake_check::WAKE_CHECK_METADATA_KEY:
+                    { "script": { "script": "quiet", "wake_agent_on_output": true } },
+            },
+        }),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{admitted}");
+    fleet.turns(&session, 2).await;
+    let events = serde_json::to_value(fleet.events(&session).await).unwrap();
+    let checked: Vec<_> = events
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|event| event["type"] == "wake.checked")
+        .collect();
+    assert_eq!(checked.len(), 1, "{events}");
+    assert_eq!(checked[0]["data"]["outcome"], "skipped", "{checked:?}");
 }

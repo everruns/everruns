@@ -167,6 +167,7 @@ fn webhook_req(enabled: bool) -> CreateAgentTriggerRequest {
         session_mode: SessionBinding::Shared,
         message: "Webhook: {{body}}".to_string(),
         script: None,
+        wake_if: None,
         target_channel_id: None,
         target_binding_key: None,
         token: Some("secret".to_string()),
@@ -248,6 +249,7 @@ fn create_req(cron: &str, message: &str, enabled: bool) -> CreateAgentTriggerReq
         session_mode: SessionBinding::Shared,
         message: message.to_string(),
         script: None,
+        wake_if: None,
         target_channel_id: None,
         target_binding_key: None,
         token: None,
@@ -443,7 +445,7 @@ async fn dispatch_trigger_message_uses_preserved_harness() {
         preserved_harness.id,
         owner.id,
         "run triage".to_string(),
-        Some(&run),
+        run.metadata(),
         None,
     )
     .await

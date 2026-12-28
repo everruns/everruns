@@ -231,12 +231,13 @@ impl<R: LocalSessionRunner> LocalSessionRunner for HostRoutedRunner<R> {
         content: &str,
         occurrence: everruns_contracts::typed_id::MessageId,
         origin: &everruns_contracts::message_origin::MessageOrigin,
+        check: Option<&everruns_contracts::runtime::wake_check::WakeCheck>,
     ) -> Result<()> {
         let Some(_delivery) = self.routes.deliver_or_claim(session_id, content) else {
             return Ok(());
         };
         self.inner
-            .deliver_occurrence(session_id, content, occurrence, origin)
+            .deliver_occurrence(session_id, content, occurrence, origin, check)
             .await
     }
 

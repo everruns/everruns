@@ -21,7 +21,7 @@ pub const SESSION_SCHEDULE_CAPABILITY_ID: &str = "session_schedule";
 /// the description, the argument schema, validation errors and the result).
 static CREATE_SCHEDULE_DESCRIPTION: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     format!(
-        "Schedule a future task in this session. Provide description and either scheduled_at (one-shot) or cron_expression (recurring). {} Cancel the schedule as soon as stop_when is met.",
+        "Schedule a future task in this session. Provide description and either scheduled_at (one-shot) or cron_expression (recurring). {} To wait for something without waking for nothing, pass script, wake_when or wake_if: a fire whose check does not pass costs you no turn. Cancel the schedule as soon as stop_when is met.",
         everruns_core::session_schedule::schedule_limits_summary()
     )
 });
@@ -143,6 +143,8 @@ impl Tool for CreateScheduleTool {
         if let Some(properties) = schema["properties"].as_object_mut() {
             properties
                 .extend(everruns_core::session_schedule::ScheduleBounds::tool_schema_properties());
+            properties
+                .extend(everruns_core::session_schedule::ScheduleBounds::check_schema_properties());
         }
         schema
     }
@@ -189,12 +191,18 @@ impl Tool for CreateScheduleTool {
 
         let bounds = match arguments
             .as_object()
-            .map(everruns_core::session_schedule::ScheduleBounds::from_tool_args)
+            .map(|args| {
+                everruns_core::session_schedule::ScheduleBounds::from_tool_args(args)?
+                    .with_check_from_tool_args(args)
+            })
             .transpose()
         {
             Ok(bounds) => bounds.unwrap_or_default(),
             Err(message) => return ToolExecutionResult::tool_error(message),
         };
+        if let Some(problem) = missing_script(context, bounds.check.as_ref()).await {
+            return ToolExecutionResult::tool_error(problem);
+        }
 
         let Some(store) = &context.schedule_store else {
             return ToolExecutionResult::tool_error("Schedule store not available in this context");
@@ -226,6 +234,7 @@ impl Tool for CreateScheduleTool {
                 "max_runs": schedule.max_runs,
                 "stop_when": schedule.stop_when,
                 "budget": schedule.budget,
+                "check": schedule.check,
                 "created": true,
             })),
             Err(everruns_core::session_schedule::ScheduleLimitError::Store(e)) => {
@@ -236,6 +245,21 @@ impl Tool for CreateScheduleTool {
             }
         }
     }
+}
+
+/// Why the check's script cannot run, when this agent's scripts can be read: a
+/// misspelled name would otherwise only show as wake-ups that never check.
+async fn missing_script(
+    context: &ToolContext,
+    check: Option<&everruns_contracts::runtime::wake_check::WakeCheck>,
+) -> Option<String> {
+    let name = &check?.script.as_ref()?.script;
+    let scripts = context
+        .extensions
+        .get::<everruns_contracts::runtime::saved_scripts::SavedScripts>()?;
+    let saved = scripts.store.list().await.ok()?;
+    (!saved.iter().any(|script| &script.name == name))
+        .then(|| format!("There is no saved script named '{name}'. Save it first."))
 }
 
 // ============================================================================
@@ -448,6 +472,7 @@ impl Tool for ListSchedulesTool {
                             "stop_when": s.stop_when,
                             "stop_reason": s.stop_reason,
                             "budget": s.budget,
+                            "check": s.check,
                         })
                     })
                     .collect();
@@ -555,6 +580,7 @@ mod tests {
                 stop_when: None,
                 stop_reason: None,
                 budget: None,
+                check: None,
             };
             self.schedules.lock().unwrap().push(schedule.clone());
             Ok(schedule)

@@ -63,7 +63,7 @@ async fn a_message_during_the_create_goes_to_the_data_plane_and_waits_for_it() {
         key: Some("trigger_1:delivery_2".into()),
         text: "a new alert",
         origin: &origin,
-        script: None,
+        before_model: None,
     };
     let (created, admitted) = tokio::time::timeout(Duration::from_secs(5), async {
         tokio::join!(
@@ -119,7 +119,7 @@ async fn a_session_the_data_plane_never_has_fails_the_message() {
         key: None,
         text: "a new alert",
         origin: &origin,
-        script: None,
+        before_model: None,
     }
     .admit(&cp)
     .await
@@ -215,13 +215,16 @@ async fn a_trigger_run_on_a_v2_session_goes_to_the_data_plane() {
     .with_name("Schedule");
     let script: everruns_contracts::runtime::saved_scripts::ScriptRun =
         serde_json::from_value(json!({ "script": "triage" })).unwrap();
-    let run = |script| sessions::TriggerRun {
-        org_id: ORG,
-        session: id,
-        key: Some("trigger_1:request_1".into()),
-        text: "check the queue",
-        origin: &origin,
-        script,
+    let run = |script: Option<&everruns_contracts::runtime::saved_scripts::ScriptRun>| {
+        sessions::TriggerRun {
+            org_id: ORG,
+            session: id,
+            key: Some("trigger_1:request_1".into()),
+            text: "check the queue",
+            origin: &origin,
+            before_model: script
+                .and_then(everruns_contracts::runtime::saved_scripts::ScriptRun::metadata),
+        }
     };
     // Not on the data plane yet: the ordinary path takes it.
     assert!(!run(None).admit(&cp).await.unwrap());

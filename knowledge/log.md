@@ -2,12 +2,14 @@
 
 ## 2026-12-27
 
-- [Integrations](integrations/integrations.md): the Cursor Cloud Agents integration is removed (owner
-  decision). Its threat section `TM-CURSOR` and test case are gone, and seed id `0x115` stays retired.
+- [Wake checks](runtime-resources/wake-checks.md): triggers and schedules decide with a script,
+  a built-in condition or one decision question whether to wake the agent.
 - Mirrored the [agentd subsystem layout](execution/data-plane-v2/module-layout.md) and preserved adapter imports.
 - [Unit-test quality](evaluation/unit-test-quality.md): the per-test review ledger and its tool are
   removed; nearly every decision was for code that has since changed. The review standard stays.
 - [A2UI](ui/a2ui.md): static gallery captures are removed; the public gallery renders live.
+- [Integrations](integrations/integrations.md): the Cursor Cloud Agents integration is removed (owner
+  decision). Its threat section `TM-CURSOR` and test case are gone, and seed id `0x115` stays retired.
 
 ## 2026-12-26
 

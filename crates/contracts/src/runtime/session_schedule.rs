@@ -132,6 +132,9 @@ pub struct ScheduleBounds {
     /// Spend cap of this schedule's turns, in USD.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget_usd: Option<f64>,
+    /// What must hold at each fire before the agent wakes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<crate::runtime::wake_check::WakeCheck>,
 }
 
 /// Resolve what an agent asked for against the org's limits.
@@ -180,6 +183,7 @@ pub fn resolve_agent_schedule_bounds(
             max_runs: Some(1),
             stop_when,
             budget_usd: Some(budget_usd),
+            check: requested.check.clone(),
         });
     }
 
@@ -226,6 +230,7 @@ pub fn resolve_agent_schedule_bounds(
         max_runs: Some(runs),
         stop_when: Some(stop_when),
         budget_usd: Some(budget_usd),
+        check: requested.check.clone(),
     })
 }
 
@@ -273,7 +278,100 @@ impl ScheduleBounds {
             max_runs,
             stop_when,
             budget_usd,
+            check: None,
         })
+    }
+
+    /// Read `script`, `script_input`, `wake_when` and `wake_if` from a
+    /// `create_schedule` call's arguments into [`Self::check`].
+    pub fn with_check_from_tool_args(
+        mut self,
+        args: &serde_json::Map<String, serde_json::Value>,
+    ) -> std::result::Result<Self, String> {
+        use crate::runtime::wake_check::{WakeCheck, WakeIf, WakeWhen};
+        fn given<'a>(
+            args: &'a serde_json::Map<String, serde_json::Value>,
+            name: &str,
+        ) -> Option<&'a serde_json::Value> {
+            args.get(name).filter(|value| !value.is_null())
+        }
+        fn parsed<T: serde::de::DeserializeOwned>(
+            args: &serde_json::Map<String, serde_json::Value>,
+            name: &str,
+        ) -> std::result::Result<Option<T>, String> {
+            given(args, name)
+                .map(|value| {
+                    serde_json::from_value(value.clone())
+                        .map_err(|error| format!("{name} is not valid: {error}"))
+                })
+                .transpose()
+        }
+        let input = given(args, "script_input").cloned();
+        let script = parsed::<String>(args, "script")?.map(|name| (name, input.clone()));
+        if script.is_none() && input.is_some() {
+            return Err("script_input goes with script".to_string());
+        }
+        self.check = WakeCheck::for_schedule(
+            script,
+            parsed::<WakeWhen>(args, "wake_when")?,
+            parsed::<WakeIf>(args, "wake_if")?,
+        )?;
+        Ok(self)
+    }
+
+    /// JSON-schema properties for the arguments
+    /// [`Self::with_check_from_tool_args`] reads.
+    pub fn check_schema_properties() -> serde_json::Map<String, serde_json::Value> {
+        use crate::runtime::wake_check::{MAX_QUESTION_CHARS, MAX_SILENT_MINUTES};
+        let serde_json::Value::Object(properties) = serde_json::json!({
+            "script": {
+                "type": "string",
+                "description": "Name of a saved script to run at each fire instead of waking you. You wake only when it prints something or fails. Use it for anything a script can tell."
+            },
+            "script_input": {
+                "type": "object",
+                "description": "JSON object the script reads on stdin."
+            },
+            "wake_when": {
+                "type": "object",
+                "description": "A built-in condition read at each fire, instead of a script: a thread finished, or a pull request's checks finished. You wake once it holds; cancel the schedule then.",
+                "properties": {
+                    "thread_id": {
+                        "type": "string",
+                        "description": "Wake when this thread has finished."
+                    },
+                    "silent_minutes": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": MAX_SILENT_MINUTES,
+                        "description": "With thread_id: also wake when the thread wrote nothing for this many minutes."
+                    },
+                    "pull_request": {
+                        "type": "string",
+                        "description": "Wake when every check of this pull request finished, as owner/repo#12. Needs the GitHub MCP server."
+                    }
+                },
+                "additionalProperties": false
+            },
+            "wake_if": {
+                "type": "object",
+                "description": "A yes/no question a small decision model answers last, about the task and what the script printed. You wake only on yes.",
+                "properties": {
+                    "question": { "type": "string", "maxLength": MAX_QUESTION_CHARS },
+                    "threshold": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1,
+                        "description": "Probability of yes that wakes you. Default 0.5."
+                    }
+                },
+                "required": ["question"],
+                "additionalProperties": false
+            }
+        }) else {
+            unreachable!("literal object")
+        };
+        properties
     }
 
     /// JSON-schema properties for the bounds arguments, with the platform
@@ -617,6 +715,9 @@ pub struct SessionSchedule {
     /// This schedule's spend cap and what its turns spent so far.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget: Option<ScheduleBudget>,
+    /// What must hold at each fire before the agent wakes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<crate::runtime::wake_check::WakeCheck>,
 }
 
 /// A schedule's spend cap, read from its `session_schedule` budget.
@@ -664,6 +765,13 @@ impl SessionSchedule {
             ends_at: self.ends_at.map(|end| end.to_rfc3339()),
             stop_when: self.stop_when.clone(),
         })
+    }
+
+    /// The reserved metadata that makes a fire's turn run [`Self::check`]
+    /// before the agent's model. Every host that fires a schedule adds it to
+    /// the message.
+    pub fn check_metadata(&self) -> Option<(String, serde_json::Value)> {
+        self.check.as_ref()?.metadata()
     }
 }
 

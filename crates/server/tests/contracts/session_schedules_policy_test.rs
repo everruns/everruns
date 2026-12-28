@@ -103,6 +103,7 @@ async fn seed_schedule(server: &TestServer, session: &Session) -> ScheduleId {
             ends_at: None,
             max_runs: None,
             stop_when: None,
+            wake_check: None,
         })
         .await
         .expect("seed schedule")

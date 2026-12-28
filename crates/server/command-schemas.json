@@ -4017,7 +4017,7 @@
               "oneOf": [
                 {
                   "$ref": "#/$defs/ScriptRun",
-                  "description": "Schedule and webhook only: a saved script the trigger runs instead of\nasking the model. The run is recorded under `message`."
+                  "description": "Schedule, webhook and GitHub only: a saved script the trigger runs\ninstead of asking the model. The run is recorded under `message`. With\na target conversation the script is a check: it must set\n`wake_agent_on_output` or `wake_agent_on_failure`, or come with `wake_if`."
                 },
                 {
                   "type": "null"
@@ -4067,6 +4067,17 @@
             "trigger_type": {
               "$ref": "#/$defs/AgentTriggerType",
               "description": "Trigger kind. Omitted values retain the schedule API default."
+            },
+            "wake_if": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/WakeIf",
+                  "description": "Yes/no question a decision model answers about each event, after the\nfilter and the script. The agent wakes only when the probability of\nyes reaches the threshold; a check that breaks wakes it."
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
@@ -4170,6 +4181,26 @@
           "required": [
             "path",
             "any_of"
+          ],
+          "type": "object"
+        },
+        "WakeIf": {
+          "description": "One yes/no question the organization's decision model answers before the\nagent wakes.",
+          "properties": {
+            "question": {
+              "description": "The question, answered yes to wake the agent.",
+              "example": "Does this comment ask the maintainers to do something?",
+              "type": "string"
+            },
+            "threshold": {
+              "description": "Wake at this probability of yes or above, from 0 to 1.",
+              "example": 0.5,
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "question"
           ],
           "type": "object"
         }
@@ -34461,8 +34492,39 @@
                 "string",
                 "null"
               ]
+            },
+            "wake_if": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/WakeIf",
+                  "description": "Replacement wake question. An empty question removes it."
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
+          "type": "object"
+        },
+        "WakeIf": {
+          "description": "One yes/no question the organization's decision model answers before the\nagent wakes.",
+          "properties": {
+            "question": {
+              "description": "The question, answered yes to wake the agent.",
+              "example": "Does this comment ask the maintainers to do something?",
+              "type": "string"
+            },
+            "threshold": {
+              "description": "Wake at this probability of yes or above, from 0 to 1.",
+              "example": 0.5,
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "question"
+          ],
           "type": "object"
         }
       },
@@ -42246,6 +42308,17 @@
                 "null"
               ]
             },
+            "check": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/WakeCheck",
+                  "description": "What must hold at each fire before the agent wakes."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "ends_at": {
               "description": "The schedule stops firing after this time.",
               "format": "date-time",
@@ -42265,6 +42338,129 @@
             },
             "stop_when": {
               "description": "When the work is done, in the agent's words; repeated on every fire.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "ScriptRun": {
+          "description": "A saved script a trigger runs instead of sending its message to the model.",
+          "properties": {
+            "input": {
+              "description": "The script's input object, passed on its stdin.",
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "script": {
+              "description": "The saved script's name.",
+              "type": "string"
+            },
+            "wake_agent_on_failure": {
+              "description": "When the run fails or stops, hand the result to the agent's model,\nwhich then answers in the same turn. Off: the run only records it.",
+              "type": "boolean"
+            },
+            "wake_agent_on_output": {
+              "description": "When the run finishes cleanly and printed something on stdout, hand\nthat output to the agent's model, which then answers in the same turn.\nA script that prints nothing ends the turn without a model call, so a\ncheap check can watch every event and wake the agent only on a finding.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "script"
+          ],
+          "type": "object"
+        },
+        "WakeCheck": {
+          "description": "What must hold before the message it travels on reaches the agent's model.\nThe steps run in order: the script or built-in condition, then the question.",
+          "properties": {
+            "hand_off": {
+              "description": "The checked session only decides: when the check passes, the message\ngoes to another conversation and this session's model is not called.",
+              "type": "boolean"
+            },
+            "script": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ScriptRun",
+                  "description": "A saved script to run first. Printing nothing skips the wake-up when\n`wake_agent_on_output` is set."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "wake_if": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/WakeIf",
+                  "description": "A question to ask the decision model last."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "wake_when": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/WakeWhen",
+                  "description": "A built-in condition to read first, instead of a script."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "WakeIf": {
+          "description": "One yes/no question the organization's decision model answers before the\nagent wakes.",
+          "properties": {
+            "question": {
+              "description": "The question, answered yes to wake the agent.",
+              "example": "Does this comment ask the maintainers to do something?",
+              "type": "string"
+            },
+            "threshold": {
+              "description": "Wake at this probability of yes or above, from 0 to 1.",
+              "example": 0.5,
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "question"
+          ],
+          "type": "object"
+        },
+        "WakeWhen": {
+          "description": "A built-in condition a schedule waits for, read with one tool call and no\nmodel. Exactly one of `thread_id` and `pull_request` is set.",
+          "properties": {
+            "pull_request": {
+              "description": "Wake when every check of this pull request (`owner/repo#12`) finished.",
+              "example": "acme/api#12",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "silent_minutes": {
+              "description": "With `thread_id`: also wake when the thread wrote nothing for this many\nminutes.",
+              "example": 30,
+              "format": "int32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "thread_id": {
+              "description": "Wake when this thread has finished.",
+              "example": "session_01933b5a00007000800000000000001",
               "type": [
                 "string",
                 "null"

@@ -19,6 +19,7 @@ This page lists every event type in the Everruns event protocol and documents th
 | [`turn.completed`](#turncompleted) | Turn finished successfully. |
 | [`turn.failed`](#turnfailed) | Turn failed with an error. |
 | [`turn.completion_checked`](#turncompletion_checked) | A finishing turn was reviewed; says whether it finished or continued automatically. |
+| [`wake.checked`](#wakechecked) | The check of a trigger's or a schedule's message ran before the agent's model; says whether the agent was woken. |
 | [`turn.credit_shortfall`](#turncredit_shortfall) | The provider refused a request for lack of credits; says whether the turn retried smaller, waits for credits, resumed, or gave up. |
 | [`agent.problem_reported`](#agentproblem_reported) | The agent reported a problem with its task or environment (`report_problem`); opens a Health issue. |
 | `turn.sealed` | Turn stopped without success or error (for example repeated crash-reclaims or exhausted work budget); carries a `reason`. |
@@ -314,6 +315,34 @@ Emitted when a turn that was about to finish is reviewed by the agent's `complet
     "tokens_used": 0,
     "elapsed_ms": 0,
     "continuation_message_id": "message_..."
+  }
+}
+```
+
+### wake.checked
+
+Emitted when a message with a [wake check](/features/agent-triggers/#wake-the-agent-only-when-it-matters) was checked. After `skipped` the turn completes without calling the agent's model.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `outcome` | string | `skipped`, `woke`, or `failed` when the check broke, which wakes the agent |
+| `reason` | string | Why, in one line |
+| `question` | string? | The `wake_if` question, when the check got to it |
+| `score` | number? | The probability of yes the decision model returned |
+| `threshold` | number? | The probability needed to wake the agent |
+| `model` | string? | The decision model that answered |
+| `output` | string? | What the script printed, only when the message is passed on to a channel conversation |
+
+```json
+{
+  "type": "wake.checked",
+  "data": {
+    "outcome": "skipped",
+    "reason": "the answer scored 0.12, under 0.50",
+    "question": "Does this comment ask the maintainers to do something?",
+    "score": 0.12,
+    "threshold": 0.5,
+    "model": "jev-1.16"
   }
 }
 ```

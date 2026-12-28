@@ -19,6 +19,7 @@ fn schedule_input(session_id: SessionId) -> CreateSessionScheduleRow {
         ends_at: None,
         max_runs: None,
         stop_when: None,
+        wake_check: None,
     }
 }
 

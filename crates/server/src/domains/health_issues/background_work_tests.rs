@@ -90,6 +90,7 @@ async fn fixture() -> Fixture {
             ends_at: None,
             max_runs: Some(96),
             stop_when: Some("the claim is approved".to_string()),
+            wake_check: None,
         })
         .await
         .unwrap();
@@ -102,8 +103,8 @@ async fn fixture() -> Fixture {
     }
 }
 
-/// A fire of the schedule whose turn answered `answer`.
-async fn finished_fire(f: &Fixture, sequence: i32, answer: &str) {
+/// A fire of the schedule whose turn answered `answer`, and its input.
+async fn finished_fire(f: &Fixture, sequence: i32, answer: &str) -> Uuid {
     let input = Uuid::now_v7();
     let pool = f.db.database().pool();
     sqlx::query(
@@ -128,6 +129,7 @@ async fn finished_fire(f: &Fixture, sequence: i32, answer: &str) {
     .execute(pool)
     .await
     .unwrap();
+    input
 }
 
 async fn notified(f: &Fixture, user: Uuid) -> Vec<(String, bool)> {
@@ -152,6 +154,25 @@ async fn identical_outcomes_are_counted_once_each_and_a_different_one_resets() {
     finished_fire(&f, 2, "Still pending at 10:05").await;
     assert_eq!(count_previous_outcome(&f.db, &f.schedule).await, 2);
     finished_fire(&f, 3, "Approved").await;
+    assert_eq!(count_previous_outcome(&f.db, &f.schedule).await, 1);
+}
+
+/// Polling through a wake check says the same thing every time it skips; that
+/// is the check working, not a schedule going nowhere.
+#[tokio::test]
+async fn a_fire_its_check_skipped_is_not_an_outcome() {
+    let f = fixture().await;
+    finished_fire(&f, 1, "Still pending").await;
+    assert_eq!(count_previous_outcome(&f.db, &f.schedule).await, 1);
+    let input = finished_fire(&f, 2, "Not woken: the thread is still working.").await;
+    f.db.record_wake_check_result(
+        DEFAULT_ORG_ID,
+        everruns_contracts::typed_id::MessageId::from_uuid(input),
+        f.schedule.session_id,
+        &json!({"outcome": "skipped", "reason": "the thread is still working"}),
+    )
+    .await
+    .unwrap();
     assert_eq!(count_previous_outcome(&f.db, &f.schedule).await, 1);
 }
 

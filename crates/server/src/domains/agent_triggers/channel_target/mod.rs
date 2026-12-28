@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use everruns_contracts::runtime::channel::ChannelError;
 use everruns_contracts::runtime::message_retriever::InputMessage;
-use everruns_contracts::typed_id::{AgentChannelId, SessionId, TriggerId};
+use everruns_contracts::typed_id::{AgentChannelId, MessageId, SessionId, TriggerId};
 use everruns_core::channel_runtime::ChannelStore;
 use serde_json::Value;
 
@@ -149,6 +149,7 @@ pub(super) async fn run(
     trigger_id: TriggerId,
     rendered_message: String,
     request_id: Option<String>,
+    input: Option<MessageId>,
 ) -> Result<(SessionId, bool), CommandError> {
     let super::events::ChannelRun {
         target,
@@ -174,6 +175,7 @@ pub(super) async fn run(
         .resolver
         .channel_for(crate::channels::host::ServerChannelScope {
             request_id,
+            stable_input_id: input,
             ..crate::channels::host::ServerChannelScope::new(context.clone(), channel.clone())
         })
         .ok_or_else(|| {
