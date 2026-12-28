@@ -133,7 +133,7 @@ impl AnthropicChatDriver {
                     } else {
                         resolved
                     };
-                    let mut request_builder = everruns_contracts::http_transport::streaming_post(&resolved.url)
+                    let mut request_builder = everruns_contracts::http_transport::streaming_request(reqwest::Method::POST, &resolved.url)
                         .map_err(|e| SendOutcome::Fatal(AgentLoopError::config(e.to_string())))?;
                     for (name, value) in headers {
                         request_builder = request_builder.header(name, value);

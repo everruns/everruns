@@ -23,13 +23,16 @@ pub(super) async fn execute(request: HttpRequest) -> Result<HttpResponse, HttpEr
     HttpTransport::execute(&client, request).await
 }
 
-/// Build a native streaming POST for this destination only. Keep the selected
+/// Build a native streaming request for this destination only. Keep the selected
 /// client private so a driver cannot reuse a proxy for a different destination.
-pub fn streaming_post(url: &str) -> Result<reqwest::RequestBuilder, HttpError> {
+pub fn streaming_request(
+    method: reqwest::Method,
+    url: &str,
+) -> Result<reqwest::RequestBuilder, HttpError> {
     let invalid = || HttpError::new("invalid provider URL", false);
     let url = reqwest::Url::parse(url).map_err(|_| invalid())?;
     let uri = url.as_str().parse().map_err(|_| invalid())?;
-    Ok(shared().for_destination(&uri)?.post(url))
+    Ok(shared().for_destination(&uri)?.request(method, url))
 }
 
 fn shared() -> &'static ProxyTransport {
