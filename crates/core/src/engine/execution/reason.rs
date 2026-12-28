@@ -83,7 +83,7 @@ use compaction::{
     apply_reactive_compaction,
 };
 use context_plan::keep_input;
-#[cfg(any(feature = "host", feature = "execution-host"))]
+#[cfg(feature = "turn-loop")]
 pub(crate) use error_policy::turn_error_disclosure;
 use error_policy::{filter_response_text, is_error_placeholder_message};
 #[cfg(test)]

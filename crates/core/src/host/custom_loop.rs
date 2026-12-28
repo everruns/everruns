@@ -47,7 +47,8 @@ pub(super) use drive::drive_custom;
 /// the built-in loop.
 ///
 /// **Stability: experimental.** Trusted hosts only; there is no Framework
-/// builder method for it.
+/// builder method for it. Part of the `host` feature; a portable (Wasm) host
+/// adds the `turn-loop` feature.
 ///
 /// # Who does what
 ///

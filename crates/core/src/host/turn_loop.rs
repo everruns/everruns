@@ -301,6 +301,7 @@ pub(super) async fn drive_outcome<A: RuntimeHostAdapter>(
 ) -> Result<DriveOutcome> {
     // The host's own loop replaces the reason/act loop below; everything
     // around the turn (lease, inbox, recovery) stays the same.
+    #[cfg(feature = "turn-loop")]
     if let Some(turn_loop) = adapter.turn_loop() {
         let outcome = Box::pin(super::custom_loop::drive_custom(
             adapter,

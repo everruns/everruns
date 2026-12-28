@@ -5,6 +5,7 @@
 //! ([`TurnLoop`](crate::host::TurnLoop)), so a custom loop cannot skip a
 //! policy the built-in one applies.
 use super::*;
+#[cfg(feature = "turn-loop")]
 use crate::events::ReasonStartedData;
 
 /// A model call every policy let through.
@@ -167,6 +168,7 @@ impl StepAdmission {
 
 /// A model step a host's own loop runs: its context, and the event scope its
 /// `reason.started` opened.
+#[cfg(feature = "turn-loop")]
 pub(in crate::host) struct ModelStep {
     pub(in crate::host) assembled: AssembledTurnContext,
     pub(in crate::host) event_context: EventContext,
@@ -175,6 +177,7 @@ pub(in crate::host) struct ModelStep {
 /// Open a model step without calling a model: the same admission, context and
 /// `reason.started` as a built-in reason. `reason.started` is stored before
 /// this returns, so every model call has its record in the log.
+#[cfg(feature = "turn-loop")]
 pub(in crate::host) async fn open_model_step<A: RuntimeHostAdapter>(
     lifecycle: &RuntimeSessionLifecycle<A>,
     input: ReasonInput,

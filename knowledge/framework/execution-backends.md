@@ -153,6 +153,9 @@ the decisions behind it:
 - **Loop state lives with the session.** On session hosting it is a set of
   receipts under the session's epoch, so it moves with the session and is
   fenced like every other write. No state lives in files on the executor.
+- **Opt-in on Wasm.** Native hosts always have it. A portable host enables the
+  `turn-loop` feature, because the loop costs about 20 KB of a Worker's
+  3 MB upload budget.
 - **Not a Framework feature.** There is no builder method. Changing the model,
   prompt or tools of an ordinary agent is a driver's or capability's job.
 

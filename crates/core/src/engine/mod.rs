@@ -81,7 +81,7 @@ pub use execution::{
     ReasonAtom, ReasonInput, ReasonResult, StepContinuation, ThreadCpuClock, ToolCallResult,
     answer_continues_turn, has_pending_tool_approval,
 };
-#[cfg(any(feature = "host", feature = "execution-host"))]
+#[cfg(feature = "turn-loop")]
 pub(crate) use execution::{emit_capability_usage_snapshot, turn_error_disclosure};
 pub use machine::{ExecutionTransition, TurnExecution};
 pub use phase_effects::{PhaseEffect, PhaseEffectSink};

@@ -249,11 +249,13 @@ pub trait RuntimeHostAdapter: Send + Sync + Clone + 'static {
     /// The loop that runs this host's turns in place of the built-in
     /// reason/act loop; `None` keeps the built-in one. Read once when a
     /// turn is driven or resumed. See [`TurnLoop`](crate::host::TurnLoop).
+    #[cfg(feature = "turn-loop")]
     fn turn_loop(&self) -> Option<Arc<dyn crate::host::TurnLoop>> {
         None
     }
 
     /// Where [`turn_loop`](Self::turn_loop) keeps its own state.
+    #[cfg(feature = "turn-loop")]
     fn turn_loop_store(&self) -> Option<Arc<dyn crate::host::TurnLoopStore>> {
         None
     }
@@ -1191,6 +1193,7 @@ fn append_hook_context(
 
 #[path = "host/step_admission.rs"]
 mod step_admission;
+#[cfg(feature = "turn-loop")]
 pub(super) use step_admission::open_model_step;
 
 #[path = "host/act_backend.rs"]

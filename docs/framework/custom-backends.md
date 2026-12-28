@@ -98,7 +98,8 @@ agent harness in a child process. Implement `everruns_core::host::TurnLoop`
 `backends.extensions.hooks.turn_loop` in the host's activation hook. Your loop
 makes the model calls. Everruns keeps the lease, input, tools, approvals, limits
 and recovery. Provider retries, compaction and output guardrails belong to the
-built-in loop and do not apply to yours. The trait is experimental, and its Rust
+built-in loop and do not apply to yours. Native builds include the trait; a
+WebAssembly host enables the `turn-loop` feature. The trait is experimental, and its Rust
 API documentation is the contract.
 
 ## Security boundary

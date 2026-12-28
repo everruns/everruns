@@ -93,7 +93,7 @@ pub(super) fn error_disclosure_override(messages: &[RuntimeMessage]) -> Option<S
 }
 
 /// How much of an error the turn `assembled` belongs to may show.
-#[cfg(any(feature = "host", feature = "execution-host"))]
+#[cfg(feature = "turn-loop")]
 pub(crate) fn turn_error_disclosure(
     registry: &CapabilityRegistry,
     assembled: &crate::runtime_context::AssembledTurnContext,

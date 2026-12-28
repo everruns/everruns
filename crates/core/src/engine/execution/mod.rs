@@ -21,5 +21,5 @@ pub use reason::{
     NativeExecutionCounts, ReasonAtom, ReasonInput, ReasonResult, StepContinuation,
     capability_usage_records,
 };
-#[cfg(any(feature = "host", feature = "execution-host"))]
+#[cfg(feature = "turn-loop")]
 pub(crate) use reason::{emit_capability_usage_snapshot, turn_error_disclosure};

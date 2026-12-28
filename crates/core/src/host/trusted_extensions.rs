@@ -27,7 +27,9 @@ use everruns_contracts::typed_id::{AgentId, MessageId};
 
 use crate::delegation_services::{SessionCreationAuthority, SubagentSpawnStore};
 use crate::engine::tool_detach::ToolDetacher;
-use crate::host::{TurnLoop, TurnLoopStore, WaitsOnPerson};
+use crate::host::WaitsOnPerson;
+#[cfg(feature = "turn-loop")]
+use crate::host::{TurnLoop, TurnLoopStore};
 use crate::tool_execution::{BudgetChecker, OutboundToolRateLimiter};
 use crate::{
     DecisionsService, EgressService, UtilityLlmService,
@@ -116,6 +118,7 @@ pub struct StoreExtensions {
     /// Where [`HookExtensions::turn_loop`] keeps its state between steps and
     /// turns. Session hosting fills it with the session's own durable
     /// records when the host leaves it empty.
+    #[cfg(feature = "turn-loop")]
     pub turn_loop: Option<Arc<dyn TurnLoopStore>>,
 }
 
@@ -133,6 +136,7 @@ pub struct HookExtensions {
     /// Runs this session's turns in place of the built-in reason/act loop,
     /// for an agent whose model loop lives elsewhere. See [`TurnLoop`] for
     /// what the loop owns and what stays with Everruns.
+    #[cfg(feature = "turn-loop")]
     pub turn_loop: Option<Arc<dyn TurnLoop>>,
     /// Tool calls that wait on a person, so resume may run them again; adds
     /// to the runtime's own predicate.

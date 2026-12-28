@@ -41,5 +41,7 @@ cargo check --locked --manifest-path examples/durable-object-agent/Cargo.toml --
 echo "3. public Framework Engine, Agent, Session, tools, hooks and Harness for $TARGET"
 cargo check --locked --target "$TARGET" --no-default-features \
   -p everruns --features macros,capabilities,builtins
+cargo check --locked --target "$TARGET" --no-default-features \
+  -p everruns --features macros,capabilities,builtins,turn-loop
 
 echo "Wasm portability guard passed: public Framework and shared application build for $TARGET."

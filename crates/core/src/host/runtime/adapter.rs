@@ -237,10 +237,12 @@ impl RuntimeHostAdapter for InProcessRuntime {
         }
     }
 
+    #[cfg(feature = "turn-loop")]
     fn turn_loop(&self) -> Option<Arc<dyn crate::host::TurnLoop>> {
         self.extensions.hooks.turn_loop.clone()
     }
 
+    #[cfg(feature = "turn-loop")]
     fn turn_loop_store(&self) -> Option<Arc<dyn crate::host::TurnLoopStore>> {
         self.extensions.stores.turn_loop.clone()
     }

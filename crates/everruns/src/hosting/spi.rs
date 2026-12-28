@@ -51,6 +51,7 @@ pub mod approval {
 /// Run a session's turns on a loop of the host's own. Set it in the
 /// activation hook, as `backends.extensions.hooks.turn_loop`; the Engine keeps
 /// its state in the session's records unless the host sets a store.
+#[cfg(any(not(target_arch = "wasm32"), feature = "turn-loop"))]
 pub mod turn_loop {
     pub use everruns_contracts::tool_types::ToolCall;
     pub use everruns_core::AssembledTurnContext;

@@ -109,6 +109,9 @@ capabilities = ["everruns-contracts/definition", "dep:schemars"]
 # optional so `default-features = false` Framework consumers compile no built-in
 # implementation package.
 builtins = ["everruns-core/builtins"]
+# A host's own turn loop (`hosting::spi::turn_loop`) on Wasm, where it is opt-in
+# to keep the upload small. Native builds always have it.
+turn-loop = ["everruns-core/turn-loop"]
 filesystem = ["dep:everruns-integrations", "everruns-integrations/filesystem"]
 # Agent definition disk I/O; independent of the session filesystem integration.
 agent-package-fs = ["everruns-core/agent-package-fs"]
