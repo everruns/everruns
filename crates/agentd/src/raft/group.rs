@@ -56,6 +56,10 @@ pub struct Group {
     /// Claim leaves this unchanged, preserving old/new replica equivalence.
     #[serde(default)]
     pub controller_revision: u64,
+    /// What each of the namespace's schedule triggers last fired at
+    /// (`triggers.rs`), by `<agent>/<trigger>`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub trigger_marks: BTreeMap<String, crate::triggers::Mark>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -85,6 +89,15 @@ pub enum GroupOp {
         expected: String,
         expected_revision: u64,
         controller: Option<String>,
+    },
+    /// Schedule triggers fired or armed (`set`), and ones that no longer
+    /// run (`forget`). A mark never moves back in time on the same
+    /// schedule, so a stale pass cannot fire a time again.
+    Triggers {
+        #[serde(default)]
+        set: BTreeMap<String, crate::triggers::Mark>,
+        #[serde(default)]
+        forget: Vec<String>,
     },
 }
 
@@ -226,6 +239,20 @@ pub fn apply(
             }
             group.controller = controller;
             group.controller_revision = next_revision;
+            Response::Ok
+        }
+        GroupOp::Triggers { set, forget } => {
+            for key in forget {
+                group.trigger_marks.remove(&key);
+            }
+            for (key, mark) in set {
+                match group.trigger_marks.get(&key) {
+                    Some(held) if held.spec == mark.spec && held.at_ms >= mark.at_ms => {}
+                    _ => {
+                        group.trigger_marks.insert(key, mark);
+                    }
+                }
+            }
             Response::Ok
         }
         GroupOp::Claim { controller } => match &group.controller {

@@ -1,9 +1,17 @@
-//! `agentd push ./agents`: push every agent file in a folder to an install
+//! `agentd push ./agents`: push every agent in a folder to an install
 //! (`PUT /v1/agents/{id}`), the way a controller keeps its agents in git.
 //!
 //! Decisions:
 //! - One file per agent; its name without the extension is the agent's id.
 //!   JSON and YAML both read as the same agent definition.
+//! - A folder holding `agent.toml` (or `agent.md`, `agent.yaml`,
+//!   `agent.json`) is an agent package, read by the Framework's own loader:
+//!   its `instructions_file`, `files/`, skills and avatar are inlined, as a
+//!   package export does. The folder's name is the agent's id.
+//! - A package's bundled agents (`team/<name>/`) are pushed as agents of
+//!   their own, by their manifest name, and left out of the parent's
+//!   definition (a shard never runs bundled agents in-process: `host.rs`).
+//!   A session or a trigger can start them by id.
 //! - Unchanged agents keep their revision (the install compares), so
 //!   pushing the same folder twice changes nothing.
 //! - `--prune` deletes the install's agents that have no file; without it
@@ -27,6 +35,12 @@ pub fn read_dir(dir: &Path) -> anyhow::Result<Vec<(String, Value)>> {
     let mut out = Vec::new();
     for entry in std::fs::read_dir(dir)? {
         let path = entry?.path();
+        if path.is_dir() {
+            if PACKAGE_MANIFESTS.iter().any(|m| path.join(m).is_file()) {
+                out.extend(read_package(&path)?);
+            }
+            continue;
+        }
         let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
             continue;
         };
@@ -61,7 +75,60 @@ pub fn read_dir(dir: &Path) -> anyhow::Result<Vec<(String, Value)>> {
         out.push((id, definition));
     }
     out.sort_by(|a, b| a.0.cmp(&b.0));
+    if let Some(pair) = out.windows(2).find(|pair| pair[0].0 == pair[1].0) {
+        anyhow::bail!("agent {} is defined twice in {}", pair[0].0, dir.display());
+    }
     Ok(out)
+}
+
+/// The manifests that make a folder an agent package.
+const PACKAGE_MANIFESTS: [&str; 5] = [
+    "agent.toml",
+    "agent.md",
+    "agent.yaml",
+    "agent.yml",
+    "agent.json",
+];
+
+/// The agents of the package folder `path`: the package itself, by the
+/// folder's name, then each bundled agent by its manifest name.
+fn read_package(path: &Path) -> anyhow::Result<Vec<(String, Value)>> {
+    let shown = path.display();
+    let package =
+        everruns::AgentPackage::load(path).map_err(|e| anyhow::anyhow!("{shown}: {e}"))?;
+    let id = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_owned();
+    let mut parent = definition(&package).map_err(|e| anyhow::anyhow!("{shown}: {e}"))?;
+    if let Some(fields) = parent.as_object_mut() {
+        fields.remove("agents");
+    }
+    let mut out = vec![(id, parent)];
+    for member in package.manifest().agents.iter().cloned() {
+        let name = member.name.clone();
+        let package = everruns::AgentPackage::new(member)
+            .map_err(|e| anyhow::anyhow!("{shown}/team/{name}: {e}"))?;
+        out.push((
+            name.clone(),
+            definition(&package).map_err(|e| anyhow::anyhow!("{shown}/team/{name}: {e}"))?,
+        ));
+    }
+    for (id, _) in &out {
+        anyhow::ensure!(
+            crate::install::valid_name(id),
+            "{shown}: agent id {id:?} is not letters, digits, `-`, `_`, `.`"
+        );
+    }
+    Ok(out)
+}
+
+/// A loaded package as the definition an install takes: its JSON export,
+/// files and instructions inline.
+fn definition(package: &everruns::AgentPackage) -> anyhow::Result<Value> {
+    let text = package.to_string(everruns::PackageFormat::Json)?;
+    Ok(serde_json::from_str(&text)?)
 }
 
 /// Push `dir` to the install at `url`.
@@ -151,5 +218,76 @@ mod tests {
         let ids: Vec<&str> = agents.iter().map(|(id, _)| id.as_str()).collect();
         assert_eq!(ids, vec!["helper", "triage"]);
         assert_eq!(agents[1].1["model"]["model"], "gpt-6-luna");
+    }
+
+    #[test]
+    fn a_package_folder_pushes_itself_and_each_team_member() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("housekeeping");
+        let member = root.join("team/developer");
+        std::fs::create_dir_all(&member).unwrap();
+        std::fs::write(
+            root.join("agent.toml"),
+            r#"schema_version = 1
+name = "housekeeping"
+instructions_file = "instructions.md"
+
+[model]
+provider = "openai"
+model = "gpt-6.2-sol"
+
+[triggers.daily-run]
+type = "schedule"
+
+[triggers.daily-run.config]
+cron_expression = "0 0 8 * * * *"
+timezone = "America/Chicago"
+message = "Run the daily goals."
+"#,
+        )
+        .unwrap();
+        std::fs::write(root.join("instructions.md"), "Keep main green.").unwrap();
+        std::fs::write(
+            member.join("agent.toml"),
+            "schema_version = 1\nname = \"developer\"\ninstructions_file = \"instructions.md\"\n",
+        )
+        .unwrap();
+        std::fs::write(member.join("instructions.md"), "Fix one pull request.").unwrap();
+        // A folder that is not a package is passed over.
+        std::fs::create_dir_all(dir.path().join("notes")).unwrap();
+
+        let agents = read_dir(dir.path()).unwrap();
+        let ids: Vec<&str> = agents.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(ids, vec!["developer", "housekeeping"]);
+        let (_, parent) = &agents[1];
+        assert_eq!(parent["instructions"], "Keep main green.");
+        assert!(parent.get("instructions_file").is_none(), "{parent}");
+        assert!(
+            parent
+                .get("agents")
+                .is_none_or(|a| a == &serde_json::json!([])),
+            "{parent}"
+        );
+        assert_eq!(
+            parent["triggers"]["daily-run"]["config"]["timezone"],
+            "America/Chicago"
+        );
+        // What agentd takes at push: the definition parses and its trigger runs.
+        crate::host::package(parent).unwrap();
+        assert_eq!(crate::triggers::schedule_triggers(parent).unwrap().len(), 1);
+        assert_eq!(agents[0].1["instructions"], "Fix one pull request.");
+
+        // The same id twice is refused.
+        std::fs::write(
+            dir.path().join("developer.json"),
+            r#"{"name":"developer","instructions":"x"}"#,
+        )
+        .unwrap();
+        assert!(
+            read_dir(dir.path())
+                .unwrap_err()
+                .to_string()
+                .contains("twice")
+        );
     }
 }

@@ -333,9 +333,10 @@ enum Mode {
     /// Transfer install ownership or recover it with the private fleet credential.
     #[command(subcommand)]
     Controller(crate::cluster::controller::Controller),
-    /// Push every agent file in a folder to an install (`push.rs`).
+    /// Push every agent in a folder to an install (`push.rs`).
     Push {
-        /// A folder of agent definitions, one `.json` or `.yaml` per agent.
+        /// A folder of agent definitions: one `.json` or `.yaml` per agent,
+        /// or a subfolder per agent package (`agent.toml`, with its `team/`).
         dir: PathBuf,
         #[arg(long, env = "AGENTD_URL", default_value = "http://127.0.0.1:7700")]
         url: String,
