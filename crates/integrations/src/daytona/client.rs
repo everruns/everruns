@@ -37,6 +37,41 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long one management API call may take, start to end.
 const MANAGEMENT_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// Slowest upload that still counts as moving: the body adds its size at this
+/// rate to the time an upload may take.
+const UPLOAD_MIN_BYTES_PER_SEC: u64 = 256 * 1024;
+
+/// How long a sandbox may stay silent.
+///
+/// Decision: no toolbox request waits without a limit. Daytona's proxy can
+/// keep a request to a sandbox open and never answer it (seen on a sandbox
+/// recreated a moment earlier). The exec deadline is checked between
+/// requests, so one such request used to hold the tool call, the session's
+/// sandbox lock and the turn forever.
+#[derive(Debug, Clone, Copy)]
+struct ToolboxLimits {
+    /// One control call (session, command status, file list), start to end.
+    request: Duration,
+    /// The longest gap without bytes in a download. A total would cut off
+    /// large files that are still streaming.
+    idle: Duration,
+}
+
+impl Default for ToolboxLimits {
+    fn default() -> Self {
+        Self {
+            request: Duration::from_secs(60),
+            idle: Duration::from_secs(60),
+        }
+    }
+}
+
+impl ToolboxLimits {
+    fn upload(&self, bytes: usize) -> Duration {
+        self.request + Duration::from_secs(bytes as u64 / UPLOAD_MIN_BYTES_PER_SEC)
+    }
+}
+
 /// Separate session used exclusively for heartbeat probes.
 /// Using a dedicated session avoids false positives: the exec session's shell
 /// is blocked while a foreground command runs and cannot respond to a heartbeat,
@@ -76,7 +111,11 @@ const SHELL_PROFILE_PREAMBLE: &str = concat!(
 /// untyped: multipart upload, byte downloads (files and command logs), and
 /// the agent-driven `daytona_api_call` passthrough.
 pub struct DaytonaClient {
+    /// Downloads and command logs: bounded by silence, not by total time.
     http: reqwest::Client,
+    /// Everything else sent to a sandbox: bounded start to end.
+    toolbox_http: reqwest::Client,
+    limits: ToolboxLimits,
     api_key: String,
     api_base: String,
     toolbox_base: String,
@@ -94,31 +133,43 @@ impl DaytonaClient {
     }
 
     pub fn with_base_urls(api_key: String, api_base: String, toolbox_base: String) -> Self {
+        Self::with_limits(api_key, api_base, toolbox_base, ToolboxLimits::default())
+    }
+
+    fn with_limits(
+        api_key: String,
+        api_base: String,
+        toolbox_base: String,
+        limits: ToolboxLimits,
+    ) -> Self {
         let mut headers = reqwest::header::HeaderMap::new();
         if let Ok(mut value) = reqwest::header::HeaderValue::from_str(&format!("Bearer {api_key}"))
         {
             value.set_sensitive(true);
             headers.insert(reqwest::header::AUTHORIZATION, value);
         }
+        let client = || {
+            reqwest::Client::builder()
+                .default_headers(headers.clone())
+                .connect_timeout(CONNECT_TIMEOUT)
+        };
         // Every management call (create, start, stop, delete, status) is
         // bounded: an unanswered one hung its caller forever, and one hung
         // idle sweep run stopped pausing and deleting every sandbox after it.
-        // Toolbox calls only bound the connect: a file download streams for
-        // as long as the file takes.
-        let http = reqwest::Client::builder()
-            .default_headers(headers.clone())
-            .connect_timeout(CONNECT_TIMEOUT)
-            .build()
-            .unwrap_or_default();
-        let management_http = reqwest::Client::builder()
-            .default_headers(headers)
-            .connect_timeout(CONNECT_TIMEOUT)
+        let management_http = client()
             .timeout(MANAGEMENT_TIMEOUT)
             .build()
             .unwrap_or_default();
+        let http = client()
+            .read_timeout(limits.idle)
+            .build()
+            .unwrap_or_default();
+        let toolbox_http = client().timeout(limits.request).build().unwrap_or_default();
         let management = management::Client::new_with_client(&api_base, management_http);
         Self {
             http,
+            toolbox_http,
+            limits,
             api_key,
             api_base,
             toolbox_base,
@@ -138,7 +189,7 @@ impl DaytonaClient {
     fn toolbox(&self, sandbox_id: &str) -> toolbox::Client {
         toolbox::Client::new_with_client(
             &format!("{}/{sandbox_id}", self.toolbox_base),
-            self.http.clone(),
+            self.toolbox_http.clone(),
         )
     }
 
@@ -152,7 +203,7 @@ impl DaytonaClient {
     ) -> Result<Value, String> {
         let url = format!("{}{}", self.api_base, path);
         let mut req = self
-            .http
+            .toolbox_http
             .request(method, &url)
             .timeout(MANAGEMENT_TIMEOUT)
             .bearer_auth(&self.api_key)
@@ -165,7 +216,7 @@ impl DaytonaClient {
         let resp = req
             .send()
             .await
-            .map_err(|e| format!("Failed to connect to Daytona API: {e}"))?;
+            .map_err(|e| no_answer("Daytona", "Failed to connect to Daytona API", &e))?;
 
         let status = resp.status();
         let body_text = resp
@@ -194,7 +245,7 @@ impl DaytonaClient {
     ) -> Result<Value, String> {
         let url = format!("{}/{sandbox_id}{path}", self.toolbox_base);
         let mut req = self
-            .http
+            .toolbox_http
             .request(method, &url)
             .timeout(MANAGEMENT_TIMEOUT)
             .bearer_auth(&self.api_key)
@@ -207,13 +258,13 @@ impl DaytonaClient {
         let resp = req
             .send()
             .await
-            .map_err(|e| format!("Failed to connect to sandbox: {e}"))?;
+            .map_err(|e| no_answer("The sandbox", "Failed to connect to sandbox", &e))?;
 
         let status = resp.status();
         let body_text = resp
             .text()
             .await
-            .map_err(|e| format!("Failed to read sandbox response: {e}"))?;
+            .map_err(|e| no_answer("The sandbox", "Failed to read sandbox response", &e))?;
 
         if !status.is_success() {
             return Err(format!("Sandbox API error ({status}): {body_text}"));
@@ -235,7 +286,7 @@ impl DaytonaClient {
             .bearer_auth(&self.api_key)
             .send()
             .await
-            .map_err(|e| format!("Failed to connect to sandbox: {e}"))?;
+            .map_err(|e| no_answer("The sandbox", "Failed to connect to sandbox", &e))?;
 
         let status = resp.status();
         if let Some(limit) = self.download_limit {
@@ -243,7 +294,7 @@ impl DaytonaClient {
             while let Some(chunk) = resp
                 .chunk()
                 .await
-                .map_err(|e| format!("Failed to read sandbox output: {e}"))?
+                .map_err(|e| no_answer("The sandbox", "Failed to read sandbox output", &e))?
             {
                 if chunk.len() > limit.saturating_sub(body.len()) {
                     return Err("Sandbox output exceeds the configured byte limit".into());
@@ -266,7 +317,7 @@ impl DaytonaClient {
         resp.bytes()
             .await
             .map(|b| b.to_vec())
-            .map_err(|e| format!("Failed to read file bytes: {e}"))
+            .map_err(|e| no_answer("The sandbox", "Failed to read file bytes", &e))
     }
 
     /// Multipart file upload to the toolbox API (`UploadFile`, which creates
@@ -293,13 +344,14 @@ impl DaytonaClient {
         let form = reqwest::multipart::Form::new().part("file", part);
 
         let resp = self
-            .http
+            .toolbox_http
             .post(&url)
+            .timeout(self.limits.upload(content.len()))
             .bearer_auth(&self.api_key)
             .multipart(form)
             .send()
             .await
-            .map_err(|e| format!("Failed to upload file: {e}"))?;
+            .map_err(|e| no_answer("The sandbox", "Failed to upload file", &e))?;
 
         let status = resp.status();
         if !status.is_success() {
@@ -962,7 +1014,7 @@ impl DaytonaClient {
             .bearer_auth(&self.api_key)
             .send()
             .await
-            .map_err(|e| format!("Failed to connect to sandbox: {e}"))?;
+            .map_err(|e| no_answer("The sandbox", "Failed to connect to sandbox", &e))?;
         let status = resp.status();
         if !status.is_success() {
             let body_text = everruns_contracts::http_body::error_text(resp).await;
@@ -973,7 +1025,7 @@ impl DaytonaClient {
             .map(|chunk| {
                 chunk
                     .map(|bytes| bytes.to_vec())
-                    .map_err(|e| format!("Failed to read file bytes: {e}"))
+                    .map_err(|e| no_answer("The sandbox", "Failed to read file bytes", &e))
             })
             .boxed())
     }
@@ -1040,6 +1092,17 @@ const SANDBOX: &str = "Sandbox API error";
 const CREATE_SESSION: &str = "Failed to create session";
 const DELETE_SESSION: &str = "Failed to delete session";
 
+/// The text for a request that got no usable answer. One that ran out of time
+/// after connecting says so: "failed to connect" would send the reader
+/// looking for a network fault.
+fn no_answer(who: &str, failure: &str, error: &reqwest::Error) -> String {
+    if error.is_timeout() && !error.is_connect() {
+        format!("{who} did not answer in time: {error}")
+    } else {
+        format!("{failure}: {error}")
+    }
+}
+
 /// Turn a generated-client error into the text the tools surface. Error
 /// responses are left out of the generated specs (`build.rs`), so every
 /// non-2xx answer arrives here with its raw body.
@@ -1051,7 +1114,12 @@ async fn api_error(prefix: &str, error: progenitor_client::Error) -> String {
             format!("{prefix} ({status}): {body}")
         }
         progenitor_client::Error::CommunicationError(e) => {
-            format!("Failed to connect to Daytona: {e}")
+            let who = if prefix == DAYTONA {
+                "Daytona"
+            } else {
+                "The sandbox"
+            };
+            no_answer(who, "Failed to connect to Daytona", &e)
         }
         progenitor_client::Error::InvalidResponsePayload(_, e) if prefix == SANDBOX => {
             format!("Invalid JSON from sandbox: {e}")

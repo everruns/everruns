@@ -342,11 +342,13 @@ async fn test_client_exec_detects_dead_session() {
 
     let mut client =
         DaytonaClient::with_base_urls("test_key".to_string(), mock_server.uri(), mock_server.uri());
-    // Idle-pool eviction is unrelated to polling and would auto-advance a paused clock during HTTP I/O.
+    // Idle-pool eviction and request limits are unrelated to polling and would
+    // auto-advance a paused clock during HTTP I/O.
     client.http = reqwest::Client::builder()
         .pool_idle_timeout(None)
         .build()
         .unwrap();
+    client.toolbox_http = client.http.clone();
     // Timeout must exceed stale detection window + heartbeat so the
     // dead-session path fires before the exec timeout path.
     let detection_window_ms = (crate::daytona::SESSION_STALE_THRESHOLD as u64)
@@ -1287,5 +1289,115 @@ async fn test_builder_output_limit_is_enforced_before_collecting_response() {
             .await
             .unwrap_err()
             .contains("byte limit")
+    );
+}
+
+/// A sandbox that accepts every request to a path containing `silent` and
+/// never answers it; any other request gets `{"cmdId":"cmd_1"}`.
+async fn silent_sandbox(silent: &'static str) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut head = vec![0; 4096];
+                let read = socket.read(&mut head).await.unwrap_or(0);
+                let head = String::from_utf8_lossy(&head[..read]);
+                let target = head.split_whitespace().nth(1).unwrap_or_default();
+                if target.contains(silent) {
+                    // Hold the connection open, as Daytona's proxy did.
+                    std::future::pending::<()>().await;
+                }
+                // The statuses Daytona's spec gives these two calls.
+                let status = if target.ends_with("/process/session") {
+                    "201 Created"
+                } else if target.ends_with("/exec") {
+                    "202 Accepted"
+                } else {
+                    "200 OK"
+                };
+                let body = r#"{"cmdId":"cmd_1"}"#;
+                let answer = format!(
+                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\n\
+                     content-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(answer.as_bytes()).await;
+            });
+        }
+    });
+    base
+}
+
+fn impatient_client(base: String) -> DaytonaClient {
+    DaytonaClient::with_limits(
+        "test_key".to_string(),
+        base.clone(),
+        base,
+        ToolboxLimits {
+            request: Duration::from_millis(200),
+            idle: Duration::from_millis(200),
+        },
+    )
+}
+
+/// Fails, instead of hanging the suite, when `call` never ends.
+async fn ends<T>(call: impl Future<Output = Result<T, String>>) -> String {
+    tokio::time::timeout(Duration::from_secs(20), call)
+        .await
+        .expect("a request the sandbox never answers must end")
+        .err()
+        .expect("an unanswered request is an error")
+}
+
+#[tokio::test]
+async fn exec_ends_when_the_sandbox_never_answers() {
+    // Opening the shell, then starting the command.
+    for silent in ["/process/session", "/exec"] {
+        let client = impatient_client(silent_sandbox(silent).await);
+        let error = ends(client.exec("sb", "true", None, Some(1_000), |_| {})).await;
+        assert!(
+            error.contains("did not answer in time"),
+            "{silent}: {error}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn exec_keeps_its_deadline_when_a_poll_is_never_answered() {
+    // The logs or the status request hangs on every poll.
+    for silent in ["/logs", "/command/"] {
+        let client = impatient_client(silent_sandbox(silent).await);
+        let error = ends(client.exec("sb", "true", None, Some(1_000), |_| {})).await;
+        assert!(
+            error.contains("Command timed out after 1000ms"),
+            "{silent}: {error}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn file_calls_end_when_the_sandbox_never_answers() {
+    let client = impatient_client(silent_sandbox("/files").await);
+    for error in [
+        ends(client.file_download("sb", "/a")).await,
+        ends(client.file_download_stream("sb", "/a")).await,
+        ends(client.file_upload("sb", "/a", b"content")).await,
+        ends(client.file_list("sb", "/")).await,
+        ends(client.file_delete("sb", "/a")).await,
+        ends(client.create_folder("sb", "/a", "755")).await,
+    ] {
+        assert!(error.contains("did not answer in time"), "{error}");
+    }
+}
+
+#[test]
+fn a_large_upload_gets_time_for_its_size() {
+    let limits = ToolboxLimits::default();
+    assert_eq!(limits.upload(10), limits.request);
+    assert_eq!(
+        limits.upload(64 * 1024 * 1024),
+        limits.request + Duration::from_secs(256)
     );
 }

@@ -961,7 +961,10 @@ impl SessionSandboxProvider for DaytonaSessionSandboxProvider {
         let heartbeat_state = lease_state.clone();
         let display_name = instance.display_name.clone();
         let heartbeat_credential = config.credential.clone();
-        let heartbeat = tokio::spawn(async move {
+        // Dropped with this call, however it ends: a cancelled exec must not
+        // leave a task renewing the lease forever.
+        let mut heartbeat = tokio::task::JoinSet::new();
+        heartbeat.spawn(async move {
             loop {
                 if let Err(err) = touch_sandbox_lease_with_credential(
                     heartbeat_ctx.as_ref(),
@@ -991,7 +994,7 @@ impl SessionSandboxProvider for DaytonaSessionSandboxProvider {
                 |_| {},
             )
             .await;
-        heartbeat.abort();
+        drop(heartbeat);
 
         let result = result.map_err(ToolExecutionResult::tool_error)?;
         touch_sandbox_lease_with_credential(

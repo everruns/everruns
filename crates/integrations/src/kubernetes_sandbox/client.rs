@@ -263,12 +263,19 @@ fn api_error(status: StatusCode, body: &[u8]) -> KubeError {
     }
 }
 
+/// How long one call to the cluster's API may take, start to end.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+
 fn tls_client(
     ca: Option<&[u8]>,
     identity: Option<&[u8]>,
     insecure: bool,
 ) -> Result<reqwest::Client, KubeError> {
-    let mut builder = reqwest::Client::builder().connect_timeout(Duration::from_secs(10));
+    // Every call ends: an unanswered one would hold a tool call forever.
+    // Requests into a sandbox set their own, longer limit.
+    let mut builder = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(REQUEST_TIMEOUT);
     if let Some(ca) = ca {
         // The cluster CA is the only trust anchor for the API server.
         let certs = reqwest::Certificate::from_pem_bundle(ca)

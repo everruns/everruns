@@ -104,3 +104,46 @@ async fn a_v2_sessions_events_and_messages_come_from_its_shard() {
     .unwrap();
     assert_eq!(messages.len(), 1, "{messages:?}");
 }
+
+/// The platform's row says how the last turn ended; only the shard knows that
+/// another one runs. A stuck turn read as "idle, completed" (2026-12-28).
+#[tokio::test]
+async fn a_v2_session_reads_as_running_while_its_shard_is_at_work() {
+    use crate::domains::sessions::GetSession;
+    use crate::domains::sessions::record::{SessionActivity, SessionStatus};
+
+    let (cp, seen, _) = control_plane().await;
+    let harness = harness(&cp.db, ORG).await;
+    let mut row = crate::storage::test_database::test_session_row(ORG);
+    row.harness_id = Some(harness);
+    let id = cp.db.create_session(row).await.unwrap().id;
+    sessions::created(&cp, ORG, id, harness, None, &[], None)
+        .await
+        .unwrap();
+    let db = cp.db.clone();
+    let ctx = Ctx::minimal_for_test(everruns_core::Caller::internal(ORG), db.clone(), None)
+        .with_session_service(Arc::new(crate::domains::sessions::SessionService::new(db)));
+    let read = async |work: Value| {
+        seen.lock()
+            .reads
+            .insert("sandbox".into(), json!({ "work": work, "sandbox": null }));
+        GetSession {
+            session_id: id.to_string(),
+        }
+        .run(&ctx)
+        .await
+        .unwrap()
+    };
+
+    let stored = read(json!({ "turn_running": false, "inbox": 0 })).await;
+    assert_ne!(stored.status, SessionStatus::Active);
+    assert_ne!(stored.activity, SessionActivity::Running);
+
+    let running = read(json!({ "turn_running": true, "inbox": 0 })).await;
+    assert_eq!(running.status, SessionStatus::Active);
+    assert_eq!(running.activity, SessionActivity::Running);
+
+    // A report that does not say leaves the stored status.
+    let unknown = read(json!(null)).await;
+    assert_eq!(unknown.status, stored.status);
+}

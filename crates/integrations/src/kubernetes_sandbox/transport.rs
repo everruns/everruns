@@ -28,7 +28,9 @@ impl GuestTransport for ApiProxyTransport {
                 .client
                 .request(method, &path)
                 .await
-                .map_err(|err| err.to_string())?;
+                .map_err(|err| err.to_string())?
+                // A long command outlasts the client's limit for API calls.
+                .timeout(request.timeout);
             for (name, value) in &request.headers {
                 builder = builder.header(name, value);
             }
