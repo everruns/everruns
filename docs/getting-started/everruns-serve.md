@@ -20,7 +20,7 @@ everruns serve
 ```text
 Downloading the Everruns 0.55.0 server (aarch64-apple-darwin)...
 Everruns is running at http://127.0.0.1:9300
-Sign in as admin@everruns.local with password 3Vq... (kept in ~/.everruns/secrets.env)
+Sign in as admin@everruns.local with the admin password stored in ~/.everruns/secrets.env (AUTH_ADMIN_PASSWORD)
 Data: ~/.everruns
 CLI signed in as admin@everruns.local (profile 'serve'); try `everruns agents list`
 ```
@@ -30,8 +30,9 @@ start in seconds. The console needs [Node.js](https://nodejs.org) on your
 `PATH`; without it the API still serves, and the CLI and SDKs work against it.
 
 Once it answers, the CLI signs itself in to it with a personal access token
-(profile `serve`), so `everruns agents list` works right away. Stop it with
-Ctrl+C. Running `everruns serve` again picks up where it stopped.
+(profile `serve`), so `everruns agents list` works right away. To sign in in the
+browser, read `AUTH_ADMIN_PASSWORD` from the private `secrets.env` file; it is
+not printed in startup logs. Stop it with Ctrl+C. Running `everruns serve` again picks up where it stopped.
 
 ## Where things are kept
 

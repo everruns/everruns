@@ -79,6 +79,14 @@ password="$(sed -n 's/^AUTH_ADMIN_PASSWORD=//p' "$DATA/secrets.env")"
 # after the API first answers /health.
 for _ in $(seq 1 30); do grep -q "Sign in as smoke@example.com" "$LOG" && break; sleep 1; done
 grep -q "Sign in as smoke@example.com" "$LOG" || fail "the first start did not print the sign-in"
+assert_password_not_logged() {
+  # Do not print the log on failure: it might contain the generated credential.
+  if grep -Fq -f <(printf '%s\n' "$password") "$LOG"; then
+    echo "::error title=all-in-one smoke::generated admin password appeared in startup output" >&2
+    exit 1
+  fi
+}
+assert_password_not_logged
 
 step "A turn runs on the built-in data plane"
 token="$(smoke_token "$BASE" smoke@example.com "$password")"
@@ -125,6 +133,7 @@ smoke_turn "$BASE" "$token" all-in-one-smoke-2 >/dev/null
 check_chat
 [ "$(chat_env CHAT_SESSION_KEY)" = "$chat_key" ] || fail "a restart changed the chat session key"
 grep -c "Sign in as" "$LOG" | grep -qx 1 || fail "a restart printed the sign-in again"
+assert_password_not_logged
 
 echo
 echo "all-in-one smoke passed"

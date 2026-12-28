@@ -110,7 +110,8 @@ process, never to the console or the API.
   secret, and the admin and database passwords. They are made once. A variable
   already set in the environment always wins.
 - **Sign-in defaults to one admin** (`AUTH_MODE=admin`, `admin@everruns.local`).
-  Its password is printed on the first start only. `everruns serve` signs the
+  The first start prints the location of the private password file, never the
+  password. `everruns serve` signs the
   CLI in as `everruns docker up` does (profile `serve`).
 - **The environment is written before the runtime exists.** Setting variables
   while other threads read them is unsound, so `main` builds the runtime itself.

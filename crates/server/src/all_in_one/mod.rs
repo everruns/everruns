@@ -23,7 +23,7 @@
 //!   and kept in `<data>/secrets.env`, mode 0600. Losing the file loses access
 //!   to stored secrets, so back it up with the data directory.
 //! - Sign-in defaults to `AUTH_MODE=admin`: one admin account, its password
-//!   printed on first start and kept in the secrets file.
+//!   stored in the private secrets file; first start prints only where to find it.
 //! - The environment is written before the async runtime starts (`prepare`),
 //!   because setting variables while other threads read them is unsound.
 //! - A wrapping deployment (SaaS) runs its own server and data plane host
@@ -107,8 +107,8 @@ pub struct Prepared {
     /// `Some` when hosted chat pages are configured.
     chat: Option<chat::Chat>,
     public_url: String,
-    /// The admin password, to print on the first start only.
-    first_admin_password: Option<String>,
+    /// Whether this start generated a new admin password.
+    generated_admin_password: bool,
 }
 
 #[cfg(not(feature = "all-in-one"))]
@@ -246,15 +246,13 @@ fn prepare_linked(args: AllInOneArgs) -> Result<Prepared> {
         secrets.get_or_create("SECRETS_ENCRYPTION_KEY", secrets::encryption_key)?,
     );
     env.set("AUTH_MODE", "admin");
-    let mut first_admin_password = None;
+    let mut generated_admin_password = false;
     if env.effective("AUTH_MODE").as_deref() == Some("admin") {
         env.set("AUTH_ADMIN_EMAIL", DEFAULT_ADMIN_EMAIL);
         if std::env::var_os("AUTH_ADMIN_PASSWORD").is_none() {
             let existed = secrets.contains("AUTH_ADMIN_PASSWORD");
             let password = secrets.get_or_create("AUTH_ADMIN_PASSWORD", secrets::token)?;
-            if !existed {
-                first_admin_password = Some(password.clone());
-            }
+            generated_admin_password = !existed;
             env.set("AUTH_ADMIN_PASSWORD", password);
         }
     }
@@ -288,7 +286,7 @@ fn prepare_linked(args: AllInOneArgs) -> Result<Prepared> {
         postgres,
         chat,
         public_url,
-        first_admin_password,
+        generated_admin_password,
     })
 }
 
@@ -310,7 +308,7 @@ where
         postgres,
         chat,
         public_url,
-        first_admin_password,
+        generated_admin_password,
     } = prepared;
 
     // The edge reaches the node at this address once the listener moves
@@ -394,9 +392,10 @@ where
     let front = tokio::spawn(async move { axum::serve(public, app.into_make_service()).await });
 
     println!("Everruns is running at {public_url}");
-    if let Some(password) = &first_admin_password {
+    if generated_admin_password {
+        // THREAT[TM-OBS-006]: startup stdout may be collected by a service or container logger.
         println!(
-            "Sign in as {} with password {password} (kept in {})",
+            "Sign in as {} with the admin password stored in {} (AUTH_ADMIN_PASSWORD)",
             std::env::var("AUTH_ADMIN_EMAIL").unwrap_or_else(|_| DEFAULT_ADMIN_EMAIL.into()),
             data.join("secrets.env").display()
         );
