@@ -26,6 +26,38 @@
 
 use anyhow::{Context, Result};
 use axum::Router;
+use std::net::SocketAddr;
+use std::sync::Mutex;
+
+/// The address [`reserve_loopback`] holds until [`serve`] listens on it.
+static RESERVED: Mutex<Option<(SocketAddr, tokio::net::TcpSocket)>> = Mutex::new(None);
+
+/// Choose a free loopback address for this process's API server and hold it.
+///
+/// Decision: the socket is bound but does not listen. Startup takes seconds
+/// (PostgreSQL, migrations), and a port that was only looked up can go to any
+/// outgoing connection in that time, which stopped the server with "Address
+/// already in use". Not listening keeps callers refused until it serves.
+#[cfg(any(test, feature = "all-in-one"))]
+pub(crate) fn reserve_loopback() -> Result<SocketAddr> {
+    let socket = tokio::net::TcpSocket::new_v4()?;
+    socket.bind(SocketAddr::from(([127, 0, 0, 1], 0)))?;
+    let addr = socket.local_addr()?;
+    *RESERVED.lock().unwrap_or_else(|held| held.into_inner()) = Some((addr, socket));
+    Ok(addr)
+}
+
+/// Listen on `bind_addr`, on the reserved socket when it holds that address.
+async fn listen(bind_addr: &str) -> std::io::Result<tokio::net::TcpListener> {
+    let reserved = {
+        let mut held = RESERVED.lock().unwrap_or_else(|held| held.into_inner());
+        held.take_if(|(addr, _)| bind_addr.parse() == Ok(*addr))
+    };
+    match reserved {
+        Some((_, socket)) => socket.listen(1024),
+        None => tokio::net::TcpListener::bind(bind_addr).await,
+    }
+}
 
 /// Most a stopping server waits for queued event listener work. Linger,
 /// grace, the gRPC stop and this stay under the chart's 45 s kill timeout.
@@ -34,7 +66,7 @@ const LISTENER_DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_se
 /// Accept connections on `bind_addr` and serve `app` until SIGTERM or Ctrl+C,
 /// then drain (see `crate::shutdown`).
 pub(super) async fn serve(bind_addr: &str, app: Router) -> Result<()> {
-    let listener = tokio::net::TcpListener::bind(bind_addr)
+    let listener = listen(bind_addr)
         .await
         .context("Failed to bind to address")?;
     tracing::info!("HTTP server listening on {}", bind_addr);
@@ -289,6 +321,24 @@ mod tests {
     use super::*;
     use axum::routing::post;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// The port stays this process's own from startup until it serves:
+    /// nothing else can bind it, and callers are refused rather than hung.
+    #[tokio::test]
+    async fn a_reserved_address_is_held_until_it_listens() {
+        let addr = reserve_loopback().unwrap();
+        let taken = tokio::net::TcpListener::bind(addr).await.unwrap_err();
+        assert_eq!(taken.kind(), std::io::ErrorKind::AddrInUse);
+        let early = tokio::net::TcpStream::connect(addr).await.unwrap_err();
+        assert_eq!(early.kind(), std::io::ErrorKind::ConnectionRefused);
+
+        let other = listen("127.0.0.1:0").await.unwrap();
+        assert_ne!(other.local_addr().unwrap(), addr);
+
+        let listener = listen(&addr.to_string()).await.unwrap();
+        assert_eq!(listener.local_addr().unwrap(), addr);
+        tokio::net::TcpStream::connect(addr).await.unwrap();
+    }
 
     /// A proxy streams a POST body after the headers; the handler answers
     /// before reading it. The proxy must still get the answer, not a reset.

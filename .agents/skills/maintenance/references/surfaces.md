@@ -7,9 +7,9 @@ Goals and good evidence per surface. Use judgment about which ones the current t
 Every workspace crate and pnpm package — CLI, server, worker, integrations, UI, docs — runs on
 current versions, with major bumps applied rather than deferred indefinitely.
 
-- Run `cargo outdated` (or `cargo search` per crate) and `pnpm outdated` during any
+- Run `cargo update --dry-run --verbose` and `pnpm outdated` during any
   release-readiness or dependency-scoped pass, even with no advisory outstanding. `knowledge/project/maintenance.md`
-  records the current `cargo outdated` tooling caveat and the pnpm release-age floor.
+  records the release-age floor.
 - Apply and test major upgrades when the migration path is clear; document the blocker when it is not.
 - Flag deprecated crates/packages with a replacement, and check for unused dependencies
   (`cargo udeps` or manual review).

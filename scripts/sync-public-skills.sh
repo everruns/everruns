@@ -2,7 +2,7 @@
 # Propagate skills/ (the single source of truth, knowledge/project/public-skills.md)
 # to a consumer repository. plugins takes commits straight on main (its own
 # convention, no branch rules); landing's main ruleset requires a pull request,
-# so there the change goes through one that merges itself once CI is green.
+# so there this script opens one, waits for its checks and merges it.
 #
 #   GH_TOKEN=... scripts/sync-public-skills.sh <plugins|landing>
 #
@@ -73,7 +73,33 @@ url="$(gh pr create --repo "everruns/$target" --head "$branch" --base main \
 Changelog: not user-facing (copy of already-reviewed skills)" 2>/dev/null \
   || gh pr view --repo "everruns/$target" "$branch" --json url --jq .url)"
 echo "$url"
-# Auto-merge needs "Allow auto-merge" in the repository settings; without it the
-# PR stays open and the consumer's drift check keeps flagging it.
-gh pr merge --repo "everruns/$target" --auto --squash "$url" \
-  || echo "::warning::auto-merge unavailable for everruns/$target; merge $url by hand"
+
+# Only the newest copy matters: an older sync PR that never merged would put
+# stale skills back.
+gh pr list --repo "everruns/$target" --state open --limit 100 --json number,headRefName \
+  --jq '.[] | select(.headRefName | startswith("skills-sync/")) | "\(.number) \(.headRefName)"' \
+  | while read -r number head; do
+    [ "$head" = "$branch" ] && continue
+    gh pr close "$number" --repo "everruns/$target" --delete-branch \
+      --comment "Superseded by $url, a newer copy of the same files."
+  done
+
+# Merge here rather than with `--auto`: GitHub refuses auto-merge on a PR that no
+# required check holds back, and landing has none. The token cannot read checks,
+# but the merge state shows them: CLEAN before they register, UNSTABLE while any
+# is pending or failed, CLEAN again once all pass.
+merge_state() { gh pr view "$url" --json mergeStateStatus --jq .mergeStateStatus; }
+wait_for_state() { # <tries, 10 s apart> <state pattern>
+  local tries="$1" pattern="$2"
+  while [ "$tries" -gt 0 ]; do
+    [[ "$(merge_state)" =~ ^($pattern)$ ]] && return 0
+    tries=$((tries - 1))
+    sleep 10
+  done
+  return 1
+}
+wait_for_state 12 "UNSTABLE" \
+  || { echo "::error::no checks started on $url"; exit 1; }
+wait_for_state 54 "CLEAN" \
+  || { echo "::error::checks did not pass on $url; it stays open"; exit 1; }
+gh pr merge "$url" --squash

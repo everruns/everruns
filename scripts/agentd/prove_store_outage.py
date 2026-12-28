@@ -100,6 +100,18 @@ def unshipped_s():
     return (r.get("unshipped_ms") or 0) / 1000
 
 
+def leader_log():
+    """The leader's (applied, shipped) log indexes; None while unreadable."""
+    lead = fleet.leader(0)
+    if lead is None:
+        return None
+    try:
+        r = get(f"http://{fleet.addr(0, lead)}/shard/inspect", timeout=3)
+    except Exception:
+        return None
+    return r["applied"], r.get("shipped")
+
+
 subprocess.run([sys.executable, os.path.join(ROOT, "scripts/agentd/fleet.py"), "down"])
 time.sleep(0.5)
 shutil.rmtree(fleet.STATE, ignore_errors=True)
@@ -204,11 +216,19 @@ for f in futures:
 check_all = subprocess.run([DRIVE, "check", "--gateways", ",".join(gws), "--sessions-file", sf,
                             "--turns", "2", "--ledger", ledger], capture_output=True, text=True)
 before = json.loads(check_all.stdout) if check_all.stdout.strip() else {"ok": False}
+# Wait on log indexes, not `unshipped_s`: the age is cleared when a ship round
+# ends and set again only on the leader's next tick, so it reads 0 for a moment
+# while turns completed during that round still wait.
+applied = None
 for _ in range(60):
-    u = unshipped_s()
-    if u is not None and u == 0:
-        break
+    log = leader_log()
+    if log is not None:
+        applied = log[0] if applied is None else applied
+        if log[1] is not None and log[1] >= applied:
+            break
     time.sleep(2)
+else:
+    sys.exit("the log never finished shipping after the store came back")
 
 # 4. Lose every node; rebuild from the store alone.
 for n in (1, 2, 3):

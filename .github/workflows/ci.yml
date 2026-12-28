@@ -321,6 +321,9 @@ jobs:
               - 'scripts/e2e-compose-openrouter.mjs'
               - 'scripts/docker-release-source.py'
               - 'scripts/test-*.sh'
+              # scripts/test-public-skill-commands.sh checks one against the other.
+              - 'skills/**'
+              - 'crates/cli/contract.golden'
               - 'scripts/load-test.py'
               - 'scripts/test-load-test.py'
               - 'crates/everruns/tests/fixtures/external-consumer/**'
@@ -562,7 +565,7 @@ jobs:
           ref: ${{ needs.changes.outputs.revision }}
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.96.0
+        uses: dtolnay/rust-toolchain@1.100.0
         with:
           components: rustfmt
 
@@ -581,7 +584,7 @@ jobs:
           ref: ${{ needs.changes.outputs.revision }}
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.96.0
+        uses: dtolnay/rust-toolchain@1.100.0
 
       - name: Check Cargo.lock is up to date
         run: cargo fetch --locked
@@ -623,7 +626,7 @@ jobs:
           ref: ${{ needs.changes.outputs.revision }}
 
       - name: Install Rust MSRV toolchain
-        uses: dtolnay/rust-toolchain@1.96.0
+        uses: dtolnay/rust-toolchain@1.100.0
 
       - name: Cache Rust
         uses: Swatinem/rust-cache@v2
@@ -680,7 +683,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.changes.outputs.revision }}
-      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: dtolnay/rust-toolchain@1.100.0
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -714,7 +717,7 @@ jobs:
           ref: ${{ needs.changes.outputs.revision }}
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.96.0
+        uses: dtolnay/rust-toolchain@1.100.0
         with:
           targets: wasm32-unknown-unknown
 
@@ -744,7 +747,7 @@ jobs:
           ref: ${{ needs.changes.outputs.revision }}
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.96.0
+        uses: dtolnay/rust-toolchain@1.100.0
 
       - name: Install durable guard scanner
         timeout-minutes: 5
@@ -828,7 +831,7 @@ jobs:
         ref: ${{ needs.changes.outputs.revision }}
         fetch-depth: 0
     - name: Install Rust toolchain
-      uses: dtolnay/rust-toolchain@1.96.0
+      uses: dtolnay/rust-toolchain@1.100.0
     - name: Install source scanner and policy parser
       timeout-minutes: 5
       run: |
@@ -913,7 +916,7 @@ jobs:
           ref: ${{ needs.changes.outputs.revision }}
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.96.0
+        uses: dtolnay/rust-toolchain@1.100.0
         with:
           components: clippy
 
@@ -957,7 +960,7 @@ jobs:
           bash scripts/ci-prepare-disk.sh \
             --min-free-gib "${{ matrix.group == 'foundation' && 100 || 50 }}"
 
-      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: dtolnay/rust-toolchain@1.100.0
 
       - name: Install fast linker
         timeout-minutes: 5
@@ -1046,7 +1049,7 @@ jobs:
 
       - name: Install Rust toolchain
         if: env.DOCS_SNIPPETS_ONLY != 'true' || matrix.shard == 'facade-cli'
-        uses: dtolnay/rust-toolchain@01ba1edad32c6f80dbcce879d3e0fa5a00b2a84e # 1.96.0
+        uses: dtolnay/rust-toolchain@fb72c7dba8678c49f2203198a77b99871dcab9f6 # 1.100.0
 
       - name: Cache Rust
         if: env.DOCS_SNIPPETS_ONLY != 'true' || matrix.shard == 'facade-cli'
@@ -1444,7 +1447,7 @@ jobs:
         uses: ./.github/actions/install-doppler
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@01ba1edad32c6f80dbcce879d3e0fa5a00b2a84e # 1.96.0
+        uses: dtolnay/rust-toolchain@fb72c7dba8678c49f2203198a77b99871dcab9f6 # 1.100.0
 
       - name: Cache Rust
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
@@ -1536,7 +1539,7 @@ jobs:
           bash scripts/ci-prepare-linker.sh
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.96.0
+        uses: dtolnay/rust-toolchain@1.100.0
 
 
       # The `-v2` suffix is load-bearing: GitHub cache entries are immutable, and
@@ -1747,7 +1750,7 @@ jobs:
           bash scripts/ci-prepare-linker.sh
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@01ba1edad32c6f80dbcce879d3e0fa5a00b2a84e # 1.96.0
+        uses: dtolnay/rust-toolchain@fb72c7dba8678c49f2203198a77b99871dcab9f6 # 1.100.0
 
       - name: Cache Rust
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
@@ -1812,7 +1815,7 @@ jobs:
         uses: ./.github/actions/install-doppler
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@01ba1edad32c6f80dbcce879d3e0fa5a00b2a84e # 1.96.0
+        uses: dtolnay/rust-toolchain@fb72c7dba8678c49f2203198a77b99871dcab9f6 # 1.100.0
 
       - name: Cache Rust
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
@@ -1942,7 +1945,7 @@ jobs:
           bash scripts/ci-prepare-linker.sh
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.96.0
+        uses: dtolnay/rust-toolchain@1.100.0
 
       - name: Cache Rust
         uses: Swatinem/rust-cache@v2
@@ -2054,7 +2057,7 @@ jobs:
           bash scripts/ci-prepare-linker.sh
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@01ba1edad32c6f80dbcce879d3e0fa5a00b2a84e # 1.96.0
+        uses: dtolnay/rust-toolchain@fb72c7dba8678c49f2203198a77b99871dcab9f6 # 1.100.0
 
       - name: Cache Rust
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
@@ -2201,7 +2204,7 @@ jobs:
         run: |
           bash scripts/ci-prepare-disk.sh
           bash scripts/ci-prepare-linker.sh
-      - uses: dtolnay/rust-toolchain@01ba1edad32c6f80dbcce879d3e0fa5a00b2a84e # 1.96.0
+      - uses: dtolnay/rust-toolchain@fb72c7dba8678c49f2203198a77b99871dcab9f6 # 1.100.0
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
           shared-key: integration-v2
@@ -2277,7 +2280,7 @@ jobs:
         uses: ./.github/actions/install-doppler
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@01ba1edad32c6f80dbcce879d3e0fa5a00b2a84e # 1.96.0
+        uses: dtolnay/rust-toolchain@fb72c7dba8678c49f2203198a77b99871dcab9f6 # 1.100.0
 
 
       # No rust-cache here on purpose: this job compiles nothing. It downloads
@@ -2613,7 +2616,7 @@ jobs:
 
       - name: Install Rust toolchain
         if: matrix.language == 'rust'
-        uses: dtolnay/rust-toolchain@1.96.0
+        uses: dtolnay/rust-toolchain@1.100.0
 
       - name: Download server binary
         uses: actions/download-artifact@v8
@@ -2672,7 +2675,7 @@ jobs:
           ref: ${{ needs.changes.outputs.revision }}
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.96.0
+        uses: dtolnay/rust-toolchain@1.100.0
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -3049,7 +3052,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.96.0
+        uses: dtolnay/rust-toolchain@1.100.0
 
       - name: Cache Rust
         uses: Swatinem/rust-cache@v2

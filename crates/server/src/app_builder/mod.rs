@@ -6,7 +6,7 @@ use integrations::optional_connection_resolver;
 mod listeners;
 mod pat_scope;
 use pat_scope::{PersonalAccessTokenRoutesWrapFn, apply_personal_access_token_routes_wrap};
-mod serve;
+pub(crate) mod serve;
 
 // Server app builder for composable server configurations
 //

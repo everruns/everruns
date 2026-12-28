@@ -79,7 +79,7 @@ jobs:
           bash scripts/ci-prepare-disk.sh
           bash scripts/ci-prepare-linker.sh
 
-      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: dtolnay/rust-toolchain@1.100.0
 
       - uses: Swatinem/rust-cache@v2
         with:
