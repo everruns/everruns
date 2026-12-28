@@ -170,6 +170,11 @@ impl Executor {
         remote.set_shards(cfg.topology.read()?.shards);
         let hosting = RaftHosting::remote(remote.clone());
         let sandboxes = Arc::new(crate::sandbox::OrgSandboxes::default());
+        // The same credential the executor uses for its shard link signs
+        // mounts, including the private token passed by standalone serve.
+        sandboxes.mount_from(crate::sandbox_mount::FsdLink::from_env(
+            cfg.link_token.as_deref(),
+        ));
         hosting.set_sandboxes(sandboxes.clone());
         gateway.set_link_token(cfg.link_token.clone());
         hosting.set_gateway(gateway.clone());

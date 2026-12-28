@@ -1,17 +1,19 @@
 name: Closed PR Cache Cleanup
+# Runs when main moves, not on pull_request_target: GitHub blocks that event by
+# default in public repositories, and every closed PR then left a failed check
+# suite on its branch. A PR closed without merging is swept by the next push.
 on:
-  pull_request_target:
+  push:
     branches: [main]
-    types: [closed]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: closed-pr-cache-cleanup-${{ github.event.pull_request.number || 'sweep' }}
+  group: closed-pr-cache-cleanup
   cancel-in-progress: false
 jobs:
   cleanup:
-    if: github.event_name == 'pull_request_target' || github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

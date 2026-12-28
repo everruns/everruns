@@ -225,10 +225,11 @@ durable 9.1m to 2-3m.
   their independent Cargo workspaces still share the repository's cache budget.
   Source policy changes apply when a workflow adopts them, not retroactively to
   older PR heads. The trusted [closed-PR cleanup](../../.github/workflows/ci-cache-cleanup.yml)
-  also removes remaining Node and tool caches after closure, rechecking current PR
+  also removes remaining Node and tool caches of closed PRs when main moves, rechecking current PR
   state and accepting only exact PR merge refs. It never deletes branch caches or
-  executes PR code. Manual cleanup sweeps existing closed PRs; no periodic tick or
-  paid cache-capacity increase is required.
+  executes PR code. It does not use `pull_request_target`, which GitHub blocks by
+  default in public repositories. No periodic tick or paid cache-capacity increase
+  is required.
 - **Retire secret-bearing build outputs, not just vulnerable versions.** After a
   dependency build-script disclosure, invalidate affected compiled-target caches
   and remove contaminated local build output. A new lockfile hash alone is not

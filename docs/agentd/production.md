@@ -108,9 +108,12 @@ at `/v1/fsd/` on your install's public address. Tell the executors that address:
 - Helm chart: `publicUrl`; `agentd k8s up --public-url`.
 - Docker Compose: `PUBLIC_APP_URL`.
 
-The address must be reachable from the provider. Without it, sandboxes get
-one-way copies of the session's files. `agentd serve` and install gateways
-serve `/v1/fsd/` themselves; a larger install can run it apart with
+The address must be reachable from the provider. The file service and executors
+need the same nonempty fleet link token to sign mount tokens (`AGENTD_DP_TOKEN`
+in split deployments; standalone and all-in-one generate it). Without these
+settings, new sandboxes get one-way copies of the session's files; an existing
+mount refuses access until its configuration is restored. `agentd serve` and
+install gateways serve `/v1/fsd/` themselves; a larger install can run it apart with
 `agentd fsd --listen 0.0.0.0:7200`, so heavy file traffic cannot take session
 routing down with it. Each mount uses a token scoped to one session and one
 sandbox, renewed in place before it expires.

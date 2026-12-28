@@ -45,8 +45,10 @@ The choice is made once per sandbox, when the sandbox is created:
 
 - The install must set `AGENTD_FSD_SANDBOX_URL` on every process that runs
   turns (see [Production & HA](/agentd/production/#sandbox-file-mounts)).
-  Without it, every sandbox gets a copy of the session's files before each
-  command instead.
+  The executors and file service also need the same nonempty fleet link token
+  (`AGENTD_DP_TOKEN` in split deployments; standalone and all-in-one generate it).
+  Without either setting, new sandboxes get a copy of the session's files before
+  each command instead. An existing mount cannot switch back to copies.
 - Only providers checked to support FUSE mount. Today that is Daytona.
 - Only a **new** sandbox mounts, because a mount hides whatever the folder
   already held. A sandbox created before mounting was enabled keeps the copy
@@ -174,9 +176,10 @@ The routes, all under `/v1/fsd/` and all except the client download requiring
 ## Security
 
 - **Tokens** are signed with HMAC-SHA256 under a key derived from the data
-  plane's link token (`AGENTD_DP_TOKEN`), which executors (which mint) and fsd
-  (which checks) share. A token names one session, its tenant, one physical
-  sandbox and a random mount generation, and lasts at most 12 hours.
+  plane's link token (`AGENTD_DP_TOKEN` in split deployments), which executors
+  (which mint) and fsd (which checks) share. A token names one session, its tenant, one physical
+  sandbox and a random mount generation, and lasts at most 12 hours. A file
+  service without a configured link token refuses mount access with `503`.
 - **Revocation.** The session records which sandbox and generation may mount.
   The cell checks that on every request, so replacing or deleting the sandbox
   cuts off its old token at once, on every fsd replica, even if a provider
@@ -210,9 +213,11 @@ Deployment and service on port 7200. Give it about 768 MiB of memory.
 ## Troubleshooting
 
 - **The sandbox got copies instead of a mount.** Check that
-  `AGENTD_FSD_SANDBOX_URL` is set on the executors, that
+  `AGENTD_FSD_SANDBOX_URL` is set on the executors and that they share a nonempty
+  link token (`AGENTD_DP_TOKEN` in split deployments) with fsd. Check that
   `curl https://<your address>/v1/fsd/tree` answers `401` from outside your
-  network, and whether the sandbox was created before mounting was enabled.
+  network (`503` means the file service is not configured for mounts), and
+  whether the sandbox was created before mounting was enabled.
   A sandbox that tried and fell back records the reason in its state.
 - **Inside the sandbox**, `grep ' fsd ' /proc/mounts` shows whether
   `/workspace` is mounted, and `/tmp/fsdmount.log` holds the client's
