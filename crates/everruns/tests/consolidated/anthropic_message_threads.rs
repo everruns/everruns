@@ -1,5 +1,4 @@
 //! The public capability reaches the runtime and preserves session history.
-#![cfg(all(feature = "anthropic", feature = "builtins"))]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use everruns::hosting::{AgentBuild, MemoryHosting};
 use everruns::{Agent, Engine, SessionId, providers::anthropic::Anthropic};

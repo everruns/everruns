@@ -1713,7 +1713,7 @@ The Framework adapter captures its application-owned credential in the HTTP
 client; hosted execution resolves session connections or secrets. Neither path
 places credentials in capability config or metadata. Upstream error bodies are
 omitted because they may echo request credentials. The public Engine acceptance
-test in `crates/everruns/tests/brave_search_framework.rs` checks credential absence
+test in `crates/everruns/tests/consolidated/brave_search_framework.rs` checks credential absence
 from agent diagnostics and recorded tool results. Framework calls carry the
 application's network authority, without hosted tenant policy.
 
@@ -1860,7 +1860,7 @@ Key GitHub guarantee: for `pull_request` triggers, the workflow YAML is read fro
 | TM-CI-002 | LLM provider keys (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`) exfil from the live provider matrix's job env via PR-controlled cargo test | High | No provider keys at workflow/job scope. The standalone live matrix obtains them through a step-scoped vault token, and runs only trusted main-branch code in nightly/full validation. Regression fixtures verify that PRs and non-main manual runs cannot reach it. See [provider-live guard](../../scripts/test-ci-provider-live-filter.sh) | MITIGATED |
 | TM-CI-003 | LLM provider keys exfil from PR-built `everruns-server`/`everruns-worker` binaries in `workflow-test` | High | Credentialed workflow coverage runs only trusted main-branch code in nightly/full validation. Ordinary Rust pushes retain llmsim coverage without fetching provider keys. Paid runs fetch keys within the server-launch/test steps; the server receives only provider keys, never the vault token. The worker resolves scoped credentials through the control plane. Workflow libtest compilation runs without provider credentials; execution accepts only the checksum-verified artifact from the same workflow run and checks out the same selected main revision. See [executable launch guard](../../scripts/test-ci-workflow-secret-boundary.sh) | MITIGATED |
 | TM-CI-004 | LLM provider keys exfil via `DEFAULT_*_API_KEY` from PR-built CLI in `cli-e2e-test` | High | Vector eliminated: the dead `DEFAULT_*_API_KEY` job-env refs were removed (`cli-e2e-test` runs under `DEV_MODE`/LlmSim). Job remains trusted-main-only in broad/full validation; PR-side CLI coverage continues through affected-crate tests | MITIGATED |
-| TM-CI-005 | Brave Search live tests exposing Doppler vault on fork PRs | High | `brave-search-integration.yml` split into a PR-safe `unit-test` job (no secrets) and a push-only `live-test` job. Weekly `integration-live-sweep.yml` backstops shared-crate regression coverage | MITIGATED |
+| TM-CI-005 | Brave Search live tests exposing Doppler vault on fork PRs | High | `brave-search-integration.yml` runs only a push/dispatch `live-test` job on main; offline unit tests run in `ci.yml` (`focused-rust` / `unit-test`) without secrets. Weekly `integration-live-sweep.yml` backstops shared-crate regression coverage | MITIGATED |
 | TM-CI-006 | First-time-contributor approval grants persistent CI access | Medium | GitHub setting "Require approval for all outside collaborators" recommended at the org/repo level. Not enforced in this repo's workflows; orthogonal to the per-secret scoping above | **OPERATIONAL** |
 | TM-CI-007 | `GITHUB_TOKEN` exfil on PR | Low | GitHub scopes the fork-PR `GITHUB_TOKEN` to read-only by default. Docker validation retains SHA-only images for same-repository PRs; fork tokens cannot publish images. No vault credentials are provided to these jobs. | MITIGATED |
 | TM-CI-008 | Shell injection through release tag inputs in write-scoped publish jobs | High | `cli-binaries.yml` and `docker-publish.yml` pass dispatch/tag values through step environment variables and quote every shell expansion; no attacker-controlled `${{ inputs.* }}` or tag expression is interpolated directly into `run:` scripts. Release/tag validation remains ahead of credentialed publication. Docker recovery dispatches accept only trusted main or a matching version-tag ref; main recovery requires a published release and matching tagged workspace version, checks out its resolved commit, and labels that source explicitly. Recovering an older release cannot overwrite `latest`. The resolver job has read-only contents permission, and failed validation prevents write-scoped image jobs from starting. Third-party actions in these write-scoped workflows are pinned to reviewed commit SHAs. | MITIGATED |
@@ -2188,7 +2188,7 @@ See [Native Extraction Services](../operations/extractions-service.md).
 | TM-FW-006 | Retrieval, traces or online evaluation leak full source context or score incomplete data | Bound retrieval metadata/snippets and source IDs; shared trace projection retains previews only. Online evidence has fixed turn/byte bounds and terminal completeness checks; failures go to the result sink. Model graders use explicitly selected application models, without account fallback. |
 
 See [Framework application boundaries](../framework/application-api.md) and the
-[acceptance tests](../../crates/everruns/tests/service_parity.rs).
+[acceptance tests](../../crates/everruns/tests/consolidated/service_parity.rs).
 
 ## Monty Python Code Mode
 
