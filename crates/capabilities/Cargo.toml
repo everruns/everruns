@@ -52,7 +52,6 @@ hosted-integration-catalog = [
     "everruns-integrations/brave-search",
     "everruns-integrations/brave-search-hosted",
     "everruns-integrations/browserless",
-    "everruns-integrations/cursor",
     "everruns-integrations/daytona",
     "everruns-integrations/duckduckgo",
     "everruns-integrations/github",

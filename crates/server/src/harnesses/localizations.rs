@@ -32,10 +32,6 @@ pub(crate) fn for_builtin(name: &str) -> EntityLocalizations {
             "Допомагає виконувати завдання в командному рядку.",
         ),
         "image-studio-agent" => ("Студія зображень", "Створює та редагує зображення."),
-        "cursor-agent-manager" => (
-            "Керівник агентів Cursor",
-            "Керує агентами програмування Cursor.",
-        ),
         _ => return EntityLocalizations::default(),
     };
     let mut entries = EntityLocalizations(std::collections::BTreeMap::from([(
@@ -78,7 +74,6 @@ pub(crate) fn for_builtin(name: &str) -> EntityLocalizations {
         ),
         "shell-assistant" => ("Shell Assistant", "Perform tasks in the command line."),
         "image-studio-agent" => ("Image Studio", "Create and edit images."),
-        "cursor-agent-manager" => ("Cursor Agent Manager", "Manage Cursor coding agents."),
         _ => return entries,
     };
     for locale in crate::services::capability_localizations::ADDITIONAL_LOCALES {

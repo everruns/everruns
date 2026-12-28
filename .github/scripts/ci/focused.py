@@ -17,7 +17,7 @@ FEATURES = {
     'everruns-test-support': ['all'],
     'everruns-capabilities': ['hosted-integration-catalog', 'environment-capabilities', 'portable-builtins'],
     'everruns-integrations': ['bashkit', 'brave-search', 'brave-search-hosted', 'browserless',
-        'cursor', 'daytona', 'daytona-test-util', 'duckduckgo', 'filesystem',
+        'daytona', 'daytona-test-util', 'duckduckgo', 'filesystem',
         'github', 'openai-decisions', 'image-generation', 'openrouter', 'parallel',
         'typesafe', 'typesafe-hosted', 'web-fetch',
         'discord-channel', 'slack-channel', 'webhook-channel'],

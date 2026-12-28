@@ -80,7 +80,6 @@ test = true
 evaluation = ["dep:futures", "dep:thiserror"]
 triggers = ["dep:rusqlite", "dep:thiserror", "dep:everruns-integrations", "everruns-integrations/event-webhooks", "dep:hmac", "dep:sha2", "dep:hex"]
 native-services = ["dep:anyhow"]
-cursor = ["native-services", "dep:everruns-integrations", "everruns-integrations/cursor"]
 browserless = ["native-services", "dep:everruns-integrations", "everruns-integrations/browserless"]
 knowledge = ["filesystem", "native-services", "dep:anyhow", "capabilities", "dep:everruns-capabilities"]
 slack-actions = ["capabilities", "native-services", "dep:everruns-capabilities", "dep:everruns-integrations", "everruns-integrations/slack-channel"]
@@ -512,7 +511,7 @@ name = "slack_actions"
 required-features = ["openai", "slack-actions"]
 [[example]]
 name = "service_credentials"
-required-features = ["openai", "cursor", "browserless"]
+required-features = ["openai", "browserless"]
 [[example]]
 name = "service_evaluation"
 required-features = ["openai", "evaluation"]

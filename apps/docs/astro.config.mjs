@@ -162,6 +162,7 @@ export default defineConfig({
     "/framework/serve-celld/": "/framework/deployment/",
     "/capabilities/deno/": "/changelog/2026-10-16-remove-deno-deploy/",
     "/integrations/deno/": "/changelog/2026-10-16-remove-deno-deploy/",
+    "/integrations/cursor/": "/changelog/2026-12-27-cursor-integration-removed/",
     "/integrations/sprites/": "/changelog/2026-11-12-built-in-integrations/",
     "/capabilities/fake-aws/": "/capabilities/",
     "/capabilities/fake-crm/": "/capabilities/",
@@ -787,7 +788,6 @@ export default defineConfig({
                     {
                       label: "Sandboxes & execution",
                       items: [
-                        { label: "Cursor", slug: "integrations/cursor" },
                       ],
                     },
                     {

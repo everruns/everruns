@@ -56,7 +56,6 @@ The canonical crates publish `CAPABILITY_PLUGINS` / `CONNECTOR_PLUGINS` consts a
 | GitHub | [`crates/integrations/src/github/SPEC.md`](../../crates/integrations/src/github/SPEC.md) | GitHub Scout blueprint capability for read-only repository exploration. |
 | Browserless | [`crates/integrations/src/browserless/SPEC.md`](../../crates/integrations/src/browserless/SPEC.md) | Cloud browser automation, screenshots, DOM, scraping, multi-step interactions. REST and CDP modes. |
 | Daytona | [`crates/integrations/src/daytona/SPEC.md`](../../crates/integrations/src/daytona/SPEC.md) | Cloud sandbox environments via Daytona REST API. Multiple sandboxes per session. |
-| Cursor | [`crates/integrations/src/cursor/SPEC.md`](../../crates/integrations/src/cursor/SPEC.md) | Cursor Cloud Agents API for launching and managing asynchronous coding agents on GitHub repositories. |
 
 > **ARD is not an integration.** Agentic Resource Discovery is a platform-level
 > discovery protocol (a sibling of MCP and A2A), so it lives in `crates/ard`

@@ -103,12 +103,6 @@ pub const CATALOG: &[CatalogEntry] = &[
         feature_flags: &[],
     },
     CatalogEntry {
-        crate_name: "everruns-integrations::cursor",
-        capabilities: everruns_integrations::cursor::CAPABILITY_PLUGINS,
-        connectors: everruns_integrations::cursor::CONNECTOR_PLUGINS,
-        feature_flags: &[],
-    },
-    CatalogEntry {
         crate_name: "everruns-integrations::daytona",
         capabilities: everruns_integrations::daytona::CAPABILITY_PLUGINS,
         connectors: everruns_integrations::daytona::CONNECTOR_PLUGINS,

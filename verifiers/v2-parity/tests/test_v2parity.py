@@ -118,10 +118,12 @@ class WiringDiff(unittest.TestCase):
         self.assertTrue(S.passes(p, {"value": 0}, CFG.target(p)))
 
     def test_the_recorded_manifests_differ_only_by_known_additions_and_retirements(self):
-        # The frozen v1 manifest predates Docker sandbox retirement and video generation.
+        # The frozen v1 manifest predates Docker sandbox and Cursor retirement and video generation.
         v1, agentd = set(wiring.load("v1")), set(wiring.load("agentd"))
-        self.assertEqual(v1 - agentd, {"container_sandbox"})
-        self.assertTrue(wiring.is_accepted(("container_sandbox", "missing row", "v1"), wiring.load_accepted()))
+        retired = {"container_sandbox", "cursor"}
+        self.assertEqual(v1 - agentd, retired)
+        for name in retired:
+            self.assertTrue(wiring.is_accepted((name, "missing row", "v1"), wiring.load_accepted()))
         self.assertLessEqual(agentd - v1, {"video_generation"})
 
 

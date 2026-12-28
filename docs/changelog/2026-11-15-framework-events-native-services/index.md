@@ -25,3 +25,8 @@ let outbox = SqliteStore::open("private-triggers.sqlite")?;
 ```
 
 [Event triggers](/framework/event-triggers/) explains recovery and session routing. [Native services](/framework/native-services/) provides explicit application credentials for Cursor and Browserless, using their existing native operations. Complete real-model examples cover dispatch, browser cleanup and vendor calls.
+
+## Update 2026-12-27
+
+The Cursor service is removed. Browserless remains; see
+[Cursor Cloud Agents integration removed](/changelog/2026-12-27-cursor-integration-removed/).

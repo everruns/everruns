@@ -146,7 +146,7 @@ cargo run -p everruns --features github,openai --example github_review -- OWNER/
 | [OAuth MCP](https://github.com/everruns/everruns/blob/main/crates/everruns/examples/mcp_oauth.rs) | `openai,mcp-auth` | Browser login, callback validation, authenticated MCP tool use |
 | [Slack actions](https://github.com/everruns/everruns/blob/main/crates/everruns/examples/slack_actions.rs) | `openai,slack-actions` | React and upload into one authorized thread |
 | [Data services](https://github.com/everruns/everruns/blob/main/crates/everruns/examples/service_data.rs) | `openai,sql-database,knowledge` | Retrieve policy, retain a SQL decision and write named memory |
-| [Native services](https://github.com/everruns/everruns/blob/main/crates/everruns/examples/service_credentials.rs) | `openai,cursor,browserless` | Use one selected vendor with explicit credentials and resource cleanup |
+| [Native services](https://github.com/everruns/everruns/blob/main/crates/everruns/examples/service_credentials.rs) | `openai,browserless` | Use one selected vendor with explicit credentials and resource cleanup |
 | [Event triggers](https://github.com/everruns/everruns/blob/main/crates/everruns/examples/service_triggers.rs) | `openai,local,triggers` | Recoverable event dispatch and duplicate suppression across restarts |
 | [Evaluation and traces](https://github.com/everruns/everruns/blob/main/crates/everruns/examples/service_evaluation.rs) | `openai,evaluation` | Run real cases, print scores and project canonical trace events |
 

@@ -1607,20 +1607,6 @@ Session A cannot access sb_xyz because tool-side ownership checks reject non-own
 before the Daytona API call, and persisted sandbox state is still scoped by session_id.
 ```
 
-## 17B. Cursor Cloud Agents (TM-CURSOR)
-
-Cursor Cloud Agents are third-party asynchronous coding agents that clone GitHub repositories, run commands in Cursor-managed remote environments, push branches, and may create PRs. Everruns calls Cursor's REST API with a user or operator-provided Cursor Cloud Agents API key.
-
-| ID | Threat | Severity | Mitigation | Status |
-|----|--------|----------|------------|--------|
-| TM-CURSOR-001 | Cursor API key captured in chat history | High | Cursor tools return `ConnectionRequired` when no key is configured, causing the inline connection dialog; user connection credentials are encrypted at rest. Operator env fallback is for Doppler-backed deployments/tests. | MITIGATED |
-| TM-CURSOR-002 | Over-scoped Cursor/GitHub repository access | High | Cursor GitHub app access and Cloud Agents API key scope are controlled in Cursor/GitHub; Everruns docs tell users to grant only intended repos. | **CALLER RISK** |
-| TM-CURSOR-003 | Prompt injection or malicious repo content causes remote command/data exfiltration | High | Capability is high-risk/Admin-gated via capability assignment policy; prompts should provide bounded task scope. Residual risk belongs to Cursor's remote agent environment and repository/secret configuration. | **ACCEPTED** |
-| TM-CURSOR-004 | Cost/resource runaway from launching too many Cursor agents | Medium | Cursor enforces account limits; Everruns marks launch as long-running/external and seed prompts tell agents to triage first. Operators/users must monitor Cursor usage. | **CALLER RISK** |
-| TM-CURSOR-005 | Sensitive webhook secret stored in tool call history | High | First release intentionally omits webhook secret support from tool schema; add only with a dedicated secret flow. | MITIGATED |
-| TM-CURSOR-006 | Large prompt or identifier payload causes API/resource abuse | Medium | Tool-side length validation bounds prompt, agent id, ref, model, and branch fields before outbound requests. | MITIGATED |
-| TM-CURSOR-007 | Repository enumeration and rate-limit abuse | Low | `cursor_list_repositories` is read-only but documented as heavily rate-limited; seed prompt instructs agents to prefer explicit repository URLs and use the endpoint sparingly. | MITIGATED |
-
 ## 17C. GitHub Scout (TM-GITHUB)
 
 GitHub Scout is a blueprint-only integration. It gives the child agent private read-only GitHub REST tools for code search, file reads, and issue or pull request search. Credentials resolve from the existing GitHub user connection, with `GITHUB_TOKEN` session secret fallback.

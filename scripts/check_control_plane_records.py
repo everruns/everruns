@@ -16,8 +16,6 @@ RUNTIME_HANDLES = {
     'crates/contracts/src/runtime_provider.rs': {'Provider'},
     'crates/everruns/src/harness.rs': {'Harness'},
     'crates/core/src/host/workspace.rs': {'Workspace'},
-    # This is the external Cursor service's status, not an Everruns agent row.
-    'crates/integrations/src/cursor/client.rs': {'AgentStatus'},
 }
 PUBLIC_DECLARATION = re.compile(r'\bpub(?:\([^)]*\))?\s+(?:struct|enum|type)\s+(\w+)\b')
 DECLARATION = re.compile(r'\b(?:pub(?:\([^)]*\))?\s+)?(?:struct|enum|type)\s+(\w+)\b')

@@ -78,15 +78,6 @@ impl UserConnectionResolver for Resolver {
     }
 }
 impl crate::AgentBuilder {
-    #[cfg(feature = "cursor")]
-    /// Enable the complete Cursor Cloud Agent tools with explicitly selected credentials.
-    pub fn cursor(mut self, credentials: impl Credentials + 'static) -> Self {
-        self.native_services
-            .connections
-            .0
-            .insert("cursor", Arc::new(credentials));
-        self.capability("cursor")
-    }
     #[cfg(feature = "browserless")]
     /// Enable Browserless tools, including persistent browser sessions and cleanup.
     pub fn browserless(mut self, credentials: impl Credentials + 'static) -> Self {

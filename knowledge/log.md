@@ -13,6 +13,8 @@
 - Mirrored the [agentd subsystem layout](execution/data-plane-v2/module-layout.md) and preserved adapter imports.
 - [Unit-test quality](evaluation/unit-test-quality.md): the per-test review ledger and its tool are
   removed; nearly every decision was for code that has since changed. The review standard stays.
+- [Integrations](integrations/integrations.md): the Cursor Cloud Agents integration is removed (owner
+  decision). Its threat section `TM-CURSOR` and test case are gone, and seed id `0x115` stays retired.
 - [A2UI](ui/a2ui.md): static gallery captures are removed; the public gallery renders live.
 - [Namespaces](execution/data-plane-v2/namespaces.md): schedule triggers in pushed definitions
   run in agentd (directory shard leader, replicated marks, protocol 6, exactly once per scheduled

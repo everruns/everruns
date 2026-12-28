@@ -332,4 +332,4 @@ Licensed under the [MIT License](https://github.com/everruns/everruns/blob/main/
 
 `everruns::batch::Batch` submits independent completions through Anthropic Message Batches, returns a serializable credential-free ticket, and lets another process poll, collect or cancel. Enable `anthropic`; application code owns persistence and scheduling. See [Batch Model Requests](https://everruns.com/docs/framework/batch-model-requests/) and the runnable `batch_classification` and `batch_eval` examples.
 
-Application-owned GitHub/MCP credentials, Slack actions and advanced channels, Cursor/Browserless/E2B, persistent SQL, knowledge retrieval, triggers, traces and evaluations are described in [Application services](https://everruns.com/docs/framework/service-integrations/). Each integration is an explicit Cargo opt-in.
+Application-owned GitHub/MCP credentials, Slack actions and advanced channels, Browserless/E2B, persistent SQL, knowledge retrieval, triggers, traces and evaluations are described in [Application services](https://everruns.com/docs/framework/service-integrations/). Each integration is an explicit Cargo opt-in.
