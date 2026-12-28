@@ -16,8 +16,16 @@ export function webMcpPermissionsPolicy(env: {
   return available ? "tools=(self)" : "tools=()";
 }
 
+// Set only by the `e2e:serve` script: a built console that keeps the /dev pages, which show in
+// development only. A release build never sets it, so it cannot ship those pages.
+const e2eBuild = process.env.UI_E2E_BUILD === "1";
+
 const nextConfig: NextConfig = {
-  output: "standalone",
+  // `next start`, which serves the end-to-end build, does not support standalone output. It also
+  // runs in production mode and refuses the flag that the build step needs.
+  output: e2eBuild ? undefined : "standalone",
+  ...(e2eBuild &&
+    process.env.NODE_ENV === "development" && { experimental: { allowDevelopmentBuild: true } }),
   // `npm run build` generates route types and runs tsrs before compilation.
   // Keep TypeScript installed for tools that consume its JavaScript API.
   typescript: { ignoreBuildErrors: true },

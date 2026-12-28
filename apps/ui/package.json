@@ -25,6 +25,7 @@
     "test": "jest",
     "test:watch": "jest --watch",
     "e2e": "playwright test",
+    "e2e:serve": "UI_E2E_BUILD=1 NODE_ENV=development next build --turbopack && UI_E2E_BUILD=1 next start --port 9100",
     "e2e:ui": "playwright test --ui",
     "e2e:headed": "playwright test --headed",
     "postinstall": "node scripts/patch-zod-v3.mjs",

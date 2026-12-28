@@ -4,7 +4,7 @@ const DEFAULT_ORG_ID = "org_00000000000000000000000000000001";
 const WARNING_PREFERENCE_PATH = `/api/v1/platform/user/preferences/ui.warning-dismissals.${DEFAULT_ORG_ID}`;
 const NAVIGATION_TIMEOUT = 30_000;
 // Routes the tests below click through to. next dev compiles a route on its first request, which
-// late in the CI run takes longer than NAVIGATION_TIMEOUT, so compile them before timing a click.
+// can take longer than NAVIGATION_TIMEOUT, so compile them before timing a click.
 const DESTINATIONS = ["/chats", "/extractions", "/sessions", "/settings/organization"];
 const COMPILE_TIMEOUT = 240_000;
 const SETTINGS_CHILD_ROUTES = [
