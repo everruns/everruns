@@ -2,6 +2,8 @@
 
 ## 2026-12-28
 
+- [CI build time](project/ci-build-time.md): closed-PR cache cleanup runs when main moves;
+  GitHub blocks `pull_request_target` by default in public repositories.
 - [Provider egress](security/threat-model.md) covers the native Anthropic Messages proxy path under TM-API-013.
 - [Execution backends](framework/execution-backends.md): a trusted host can run a session's turns on
   a loop of its own (`TurnLoop`), settled by the same code as the built-in one.

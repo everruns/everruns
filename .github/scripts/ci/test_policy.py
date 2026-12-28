@@ -184,9 +184,6 @@ class Policy(unittest.TestCase):
                          base={'repo': {'full_name': 'owner/repo' if number != 9 else 'other/repo'}})]
         self.assertEqual(cleanup.cleanup('owner/repo', request=request), (1, 100))
         self.assertEqual(deleted, [3])
-        deleted.clear()
-        self.assertEqual(cleanup.cleanup('owner/repo', number=8, request=request), (0, 0))
-        self.assertEqual(deleted, [])
 
     def test_cleanup_rechecks_reopened_pr_before_each_delete(self):
         cleanup = load('cache_cleanup')
@@ -203,14 +200,22 @@ class Policy(unittest.TestCase):
 
     def test_privileged_cleanup_uses_only_trusted_main(self):
         workflow = yaml.safe_load((ROOT/'.github/workflows/ci-cache-cleanup.yml').read_text())
-        self.assertEqual(workflow[True]['pull_request_target']['types'], ['closed'])
-        self.assertIn('github.event.pull_request.number', workflow['concurrency']['group'])
+        self.assertEqual(set(workflow[True]), {'push', 'workflow_dispatch'})
+        self.assertEqual(workflow[True]['push']['branches'], ['main'])
         job = workflow['jobs']['cleanup']
         self.assertEqual(job['permissions'], {'contents': 'read', 'actions': 'write', 'pull-requests': 'read'})
         checkout = job['steps'][0]
         self.assertRegex(checkout['uses'], r'actions/checkout@[0-9a-f]{40}$')
         self.assertEqual(checkout['with'], {'ref': 'main', 'persist-credentials': False})
+        self.assertEqual(job['if'], "github.ref == 'refs/heads/main'")
         self.assertNotIn('secrets.', json.dumps(workflow))
+
+    def test_no_workflow_uses_pull_request_target(self):
+        # GitHub blocks it by default in public repositories: the run ends in
+        # startup_failure and marks the closed PR's branch as failed.
+        for path in (ROOT/'.github/workflows').glob('*.yml'):
+            triggers = yaml.safe_load(path.read_text())[True]
+            self.assertNotIn('pull_request_target', triggers, path.name)
 
     def test_baseline_never_advances_on_failure_cancel_or_pr(self):
         runs = [dict(id=n,event=e,conclusion=c,head_branch='main',head_sha=sha,display_title='CI batch '+sha)

@@ -2,7 +2,6 @@
 """Delete only caches under merge refs belonging to currently closed PRs."""
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 
@@ -15,18 +14,18 @@ def api(endpoint, method='GET'):
     subprocess.run(command, check=True)
 
 
-def cleanup(repository, number=None, request=api):
+def cleanup(repository, request=api):
     pages = request(f'repos/{repository}/actions/caches?per_page=100')
     groups = {}
     for page in pages:
         for cache in page['actions_caches']:
             match = re.fullmatch(r'refs/pull/([1-9][0-9]*)/merge', cache['ref'])
-            if match and (number is None or int(match[1]) == number):
+            if match:
                 groups.setdefault(int(match[1]), []).append(cache)
     deleted_bytes = deleted = 0
     for pr, caches in groups.items():
-        # Re-read state immediately before each deletion: a closed event may
-        # arrive after a reopen. Never use the event payload as deletion proof.
+        # Re-read state immediately before each deletion: a PR can
+        # reopen while the sweep runs.
         for cache in caches:
             pull = request(f'repos/{repository}/pulls/{pr}')[0]
             if (pull['state'] != 'closed' or pull['number'] != pr
@@ -43,19 +42,10 @@ def cleanup(repository, number=None, request=api):
 
 
 def main():
-    repository = os.environ['GITHUB_REPOSITORY']
-    event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
-    number = None
-    if os.environ['GITHUB_EVENT_NAME'] == 'pull_request_target':
-        pull = event['pull_request']
-        if (event['action'] != 'closed' or pull['base']['repo']['full_name'] != repository
-                or pull['base']['ref'] != 'main' or type(event['number']) is not int or event['number'] <= 0):
-            raise RuntimeError('Refusing an unexpected PR cleanup event')
-        number = event['number']
-    elif not (os.environ['GITHUB_EVENT_NAME'] == 'workflow_dispatch'
-              and os.environ['GITHUB_REF'] == 'refs/heads/main'):
-        raise RuntimeError('Manual cleanup requires trusted main')
-    cleanup(repository, number)
+    if (os.environ['GITHUB_EVENT_NAME'] not in ('push', 'workflow_dispatch')
+            or os.environ['GITHUB_REF'] != 'refs/heads/main'):
+        raise RuntimeError('Cleanup requires trusted main')
+    cleanup(os.environ['GITHUB_REPOSITORY'])
 
 
 if __name__ == '__main__':
