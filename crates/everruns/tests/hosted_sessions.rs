@@ -857,6 +857,8 @@ mod causal;
 #[cfg(feature = "local")]
 #[path = "hosted_sessions/members.rs"]
 mod members;
+#[path = "hosted_sessions/turn_loop.rs"]
+mod turn_loop;
 
 /// Data plane v2 step 1: an Engine keeps a bounded number of idle hosted
 /// sessions in memory; a dropped one is rebuilt from the authority.

@@ -90,6 +90,17 @@ The event log records conversation history. A durable host must also preserve
 the ownership checks on tool claims and settlement, stream recovery and
 provider delivery. Keep those guarantees when implementing `RecoveryStores`.
 
+## Your own turn loop
+
+A trusted host can run a session's turns on its own model loop, for example an
+agent harness in a child process. Implement `everruns_core::host::TurnLoop`
+(also at `everruns::hosting::spi::turn_loop`) and set it as
+`backends.extensions.hooks.turn_loop` in the host's activation hook. Your loop
+makes the model calls. Everruns keeps the lease, input, tools, approvals, limits
+and recovery. Provider retries, compaction and output guardrails belong to the
+built-in loop and do not apply to yours. The trait is experimental, and its Rust
+API documentation is the contract.
+
 ## Security boundary
 
 Backend replacement does not relax tenant, credential, filesystem, or tool

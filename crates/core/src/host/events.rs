@@ -1419,7 +1419,7 @@ fn message_from_event(event: &Event) -> Option<RuntimeMessage> {
     }
 }
 
-fn tool_completed_to_message(data: crate::events::ToolCompletedData) -> RuntimeMessage {
+pub(crate) fn tool_completed_to_message(data: crate::events::ToolCompletedData) -> RuntimeMessage {
     // Media ride after the result in their original order: inline images,
     // and screenshots the host moved to its image store (`image_file`).
     let mut media = Vec::<ContentPart>::new();

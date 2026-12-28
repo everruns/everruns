@@ -5,6 +5,9 @@
 //! [`HostComposition`](crate::host::HostComposition) and [`HostBackends`](crate::host::HostBackends). Application presets and optional
 //! integration selection live in `everruns::batteries`.
 //!
+//! A host that brings its own model loop implements [`TurnLoop`](crate::host::TurnLoop) and keeps
+//! everything else: leases, input, tools, approvals, limits and recovery.
+//!
 //! # Example
 //!
 //! ```
@@ -33,6 +36,7 @@ mod composition;
 pub mod compute;
 #[cfg(feature = "native-containment")]
 pub mod containment;
+mod custom_loop;
 pub mod decisions;
 pub mod dreaming;
 #[cfg(feature = "direct-egress")]
@@ -164,6 +168,10 @@ pub use web_bot_auth::WebBotAuth;
 
 pub use capabilities::{
     compose_runtime_capability_registry, runtime_capability_registry, runtime_egress_service,
+};
+pub use custom_loop::{
+    InMemoryTurnLoopStore, LoopEnd, LoopOutput, LoopStep, LoopTurn, StepInput, TurnLoop,
+    TurnLoopStore,
 };
 pub use decisions::{DecisionRouter, LLM_DECISION_DRIVER_ID, LlmDecisionDriver};
 pub use in_memory::{

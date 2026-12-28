@@ -83,11 +83,13 @@ use compaction::{
     apply_reactive_compaction,
 };
 use context_plan::keep_input;
+#[cfg(any(feature = "host", feature = "execution-host"))]
+pub(crate) use error_policy::turn_error_disclosure;
 use error_policy::{filter_response_text, is_error_placeholder_message};
 #[cfg(test)]
 use observability::capability_usage_snapshot_records;
 pub use observability::capability_usage_snapshot_records as capability_usage_records;
-use observability::emit_capability_usage_snapshot;
+pub(crate) use observability::emit_capability_usage_snapshot;
 use output_hooks::{Candidate, collect_output_hooks};
 use request_controls::controls_for_model;
 use stream_state::{

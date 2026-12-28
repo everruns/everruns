@@ -8,6 +8,7 @@
 
 mod active_worker_recovery_test;
 mod compaction_test;
+mod custom_loop_test;
 mod durable_ask_user_pause_test;
 mod engine_planned_turn_test;
 mod event_log_contract;

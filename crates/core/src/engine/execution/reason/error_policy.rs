@@ -92,6 +92,19 @@ pub(super) fn error_disclosure_override(messages: &[RuntimeMessage]) -> Option<S
         .clone()
 }
 
+/// How much of an error the turn `assembled` belongs to may show.
+#[cfg(any(feature = "host", feature = "execution-host"))]
+pub(crate) fn turn_error_disclosure(
+    registry: &CapabilityRegistry,
+    assembled: &crate::runtime_context::AssembledTurnContext,
+) -> ErrorDisclosure {
+    resolve_error_disclosure(
+        registry,
+        &assembled.resolved_capability_configs,
+        error_disclosure_override(&assembled.messages).as_deref(),
+    )
+}
+
 /// Resolve the message-requested disclosure against the ceiling contributed
 /// by the active capability set. The engine consumes the contribution through
 /// the neutral `Capability` contract and does not know the implementation ID.

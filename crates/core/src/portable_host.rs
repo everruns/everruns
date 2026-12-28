@@ -17,6 +17,8 @@ mod command_host;
 mod composition;
 #[path = "host/compute.rs"]
 pub mod compute;
+#[path = "host/custom_loop.rs"]
+mod custom_loop;
 #[path = "host/decisions/mod.rs"]
 pub mod decisions;
 #[path = "host/dreaming.rs"]
@@ -108,6 +110,10 @@ pub use builders::{
 pub use capabilities::{runtime_capability_registry, runtime_egress_service};
 pub use command_host::StoreCommandHost;
 pub use composition::{HostComposition, HostCompositionBuilder};
+pub use custom_loop::{
+    InMemoryTurnLoopStore, LoopEnd, LoopOutput, LoopStep, LoopTurn, StepInput, TurnLoop,
+    TurnLoopStore,
+};
 pub use events::*;
 pub use execution_snapshot::{load_execution_snapshot, load_execution_snapshot_for_session};
 pub use extensions::{

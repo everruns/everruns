@@ -129,6 +129,37 @@ store. Rerun decisions look tools up in the surface a reason on that host
 would hand its act (host-augmented and MCP tools included), not the plain
 assembled context.
 
+### A host's own loop
+
+A trusted host can replace the built-in reason/act loop with its own
+[`TurnLoop`](../../crates/core/src/host/custom_loop.rs)
+(`HostExtensions::hooks.turn_loop`, or the `RuntimeHostAdapter` method of the
+same name), for an agent whose model loop lives elsewhere, such as an agent
+harness in a child process. The API documentation on the trait is the contract;
+the decisions behind it:
+
+- **Same seam, same settlement.** The built-in loop and a custom one are
+  chosen in one place, below the session actor and `drive_turn`, and settle
+  every model step and tool batch through the same code. Leases, input,
+  approvals, limits, completion checks, parking and recovery therefore need no
+  second implementation, and a custom loop cannot opt out of them.
+- **The loop calls methods; Everruns writes the log.** Resume folds the log,
+  so its events and their order are not the loop's to write. A loop may emit
+  observations only.
+- **One recovery rule.** An output has a stable message id. The loop saves it,
+  hands it over, and after a restart hands it over again: a recorded one is
+  replayed, never written or run twice. The loop never compares its state with
+  the log to learn where a crash fell.
+- **Loop state lives with the session.** On session hosting it is a set of
+  receipts under the session's epoch, so it moves with the session and is
+  fenced like every other write. No state lives in files on the executor.
+- **Not a Framework feature.** There is no builder method. Changing the model,
+  prompt or tools of an ordinary agent is a driver's or capability's job.
+
+What acts inside the built-in model call does not apply to a custom loop:
+provider retries and fallbacks, compaction, output guardrails and native
+asynchronous tools.
+
 ### Legacy facade lane: sessions as actors
 
 `InProcessBackend` wraps `InProcessRuntime`: the turn runs on the task that

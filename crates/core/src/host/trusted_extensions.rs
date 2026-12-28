@@ -27,7 +27,7 @@ use everruns_contracts::typed_id::{AgentId, MessageId};
 
 use crate::delegation_services::{SessionCreationAuthority, SubagentSpawnStore};
 use crate::engine::tool_detach::ToolDetacher;
-use crate::host::WaitsOnPerson;
+use crate::host::{TurnLoop, TurnLoopStore, WaitsOnPerson};
 use crate::tool_execution::{BudgetChecker, OutboundToolRateLimiter};
 use crate::{
     DecisionsService, EgressService, UtilityLlmService,
@@ -113,6 +113,10 @@ pub struct StoreExtensions {
     pub files: Option<Arc<dyn FileResolver>>,
     /// Images tools produce.
     pub image_artifacts: Option<Arc<dyn ImageArtifactStore>>,
+    /// Where [`HookExtensions::turn_loop`] keeps its state between steps and
+    /// turns. Session hosting fills it with the session's own durable
+    /// records when the host leaves it empty.
+    pub turn_loop: Option<Arc<dyn TurnLoopStore>>,
 }
 
 /// Turn hooks. Stability: experimental.
@@ -126,6 +130,10 @@ pub struct HookExtensions {
     pub knowledge: Option<Arc<dyn KnowledgeRuntime>>,
     /// Hands a long tool call to the host so the turn can park.
     pub tool_detacher: Option<Arc<dyn ToolDetacher>>,
+    /// Runs this session's turns in place of the built-in reason/act loop,
+    /// for an agent whose model loop lives elsewhere. See [`TurnLoop`] for
+    /// what the loop owns and what stays with Everruns.
+    pub turn_loop: Option<Arc<dyn TurnLoop>>,
     /// Tool calls that wait on a person, so resume may run them again; adds
     /// to the runtime's own predicate.
     pub waits_on_person: Option<WaitsOnPerson>,
