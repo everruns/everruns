@@ -5,7 +5,8 @@
 //! instead of once per file. `qualification.rs` stays top-level for the custody
 //! artifact extractor, `control_plane.rs` and `executors.rs` stay top-level for
 //! `verifiers/agents-{1m,75k}/checks/fleettests.py`, and `capabilities.rs`,
-//! `wiring.rs`, `durability.rs`, `stream.rs`, `detached.rs`, and `recovery.rs`
+//! `wiring.rs`, `durability.rs`, `stream.rs`, `detached.rs`, `recovery.rs`, and
+//! `protocol_auto_finalize.rs` (process-global `FINALIZE_AFTER` `OnceLock`)
 //! remain separate binaries.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
@@ -29,7 +30,6 @@ mod message_metadata;
 mod mix;
 mod mutable_projection;
 mod org_admin;
-mod protocol_auto_finalize;
 mod protocol_upgrade;
 mod providers;
 mod sandbox_memory;
