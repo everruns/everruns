@@ -32,8 +32,8 @@ buffers, and bounded manifest metadata. One event larger than the ordinary page
 budget remains valid and comes alone; the response declares its maximum canonical
 public-row size separately from its exact HTTP envelope length. No whole prior
 session or complete parsed history remains resident for custody. See
-[`event_custody.rs`](../../../crates/agentd/src/event_custody.rs) and
-[`event_custody_write.rs`](../../../crates/agentd/src/event_custody_write.rs).
+[`event_custody.rs`](../../../crates/agentd/src/stream/event_custody.rs) and
+[`event_custody_write.rs`](../../../crates/agentd/src/stream/event_custody/write.rs).
 
 A pointer can expand into many segments even when its wire body is tiny. Its
 segment references therefore live in bounded content-addressed index pages; the
@@ -57,7 +57,7 @@ also wait for the original source's pending event pointers. The guard includes
 events already appended earlier in the same coalesced command before the outer tap
 has emitted its pointer. A move can run its target while its frozen source retains
 history awaiting acknowledgement. See
-[`state_custody.rs`](../../../crates/agentd/src/state_custody.rs).
+[`state_custody.rs`](../../../crates/agentd/src/state/custody.rs).
 
 A whole-shard rebuild starts a new feed incarnation and abandons its old seal.
 Pending tagged pointers in its restored state are rebound to that restored branch.
@@ -102,7 +102,7 @@ escrow support. Authentication, missing immutable objects and feature-cache gaps
 never select a mutable fallback. This preserves an explicit migration boundary
 instead of guessing history from timestamps. See the shared
 [link contract](../../../crates/contracts/src/dataplane.rs),
-[`node_control.rs`](../../../crates/agentd/src/node_control.rs), and
+[`node_control.rs`](../../../crates/agentd/src/cluster/node_control.rs), and
 [control-plane protocol](cp-dp-protocol.md).
 
 ## Evidence

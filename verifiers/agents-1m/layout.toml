@@ -9,7 +9,7 @@ machine = "m6a.12xlarge"
 node_memory_limit_mb = 14336     # shard node pod (the 75k gate ran 14 GiB cells)
 node_cpu_cores = 4               # CPU per shard node pod (request); the 75k cells peaked at 1.9 cores each
 nodes_per_shard = 3
-streams_per_node = 1024          # agentd/src/stream.rs MAX_STREAMS
+streams_per_node = 1024          # agentd/src/stream/mod.rs MAX_STREAMS
 
 executor_memory_limit_mb = 6144  # dataplane-load.yml default
 executor_cpu_cores = 4

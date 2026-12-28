@@ -102,8 +102,11 @@ class ProofControls(unittest.TestCase):
     def test_new_protocol_requires_an_exact_previous_writer(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            source = root / "crates/agentd/src/protocol.rs"
+            source = root / "crates/agentd/src/cluster/protocol.rs"
             source.parent.mkdir(parents=True)
+            legacy = source.parent.parent / "protocol.rs"
+            legacy.write_text("pub const MAX_PROTOCOL_VERSION: u32 = 3;")
+            self.assertEqual(baseline.version(root), 3)
             source.write_text("pub const MAX_PROTOCOL_VERSION: u32 = 4;")
             revision, old, new = baseline.resolve("previous", "", root)
             self.assertRegex(revision, r'^[0-9a-f]{40}$')
