@@ -172,7 +172,9 @@ pub async fn pause_session_sandbox(
         )));
     };
 
+    let mount = state.instance.metadata.get(MOUNT_KEY).cloned();
     state.instance = provider.pause(context, config, &state.instance).await?;
+    sandbox_recovery::keep_mount(&mut state.instance, mount);
     state.status = SessionSandboxStatus::Paused;
     state.updated_at = now_rfc3339();
     save_session_sandbox_state(context, &mut state).await?;
@@ -563,7 +565,10 @@ mod tests {
             _config: &SessionSandboxConfig,
             instance: &SessionSandboxInstance,
         ) -> Result<SessionSandboxInstance, ToolExecutionResult> {
-            Ok(instance.clone())
+            // Providers answer with metadata of their own.
+            let mut paused = instance.clone();
+            paused.metadata = json!({ "remote_state": "stopped" });
+            Ok(paused)
         }
 
         async fn delete(

@@ -286,3 +286,94 @@ async fn an_idle_v2_sessions_sandbox_is_swept_once_per_idle_spell() {
     summary(ended + chrono::Duration::minutes(10), 3).await;
     assert_eq!(idle().await.unwrap().len(), 1);
 }
+
+/// A turn longer than the idle limit keeps its sandbox: the summary still
+/// shows the last turn's end, and only the shard knows one is running
+/// (2026-12-27: Daytona sandboxes were stopped about 16 minutes into a turn).
+#[tokio::test]
+async fn a_running_turn_keeps_its_sandbox_past_the_idle_limit() {
+    use crate::domains::session_sandbox::SessionSandboxService;
+    use crate::domains::session_sandbox::plane::{idle_on_data_planes, pause_idle};
+    let (cp, seen, _) = control_plane().await;
+    let harness = harness(&cp.db, ORG).await;
+    let owner = person(&cp, "dtn-key-1").await;
+    let session = pinned_session(&cp, harness, owner).await;
+    sessions::created(&cp, ORG, session, harness, None, &[], None)
+        .await
+        .unwrap();
+    let ended = chrono::Utc::now() - chrono::Duration::hours(1);
+    cp.db
+        .dp_upsert_session_summary(crate::storage::DpSessionSummary {
+            session_id: &session.to_string(),
+            org_id: ORG,
+            data_plane_id: "dp-1",
+            agent_id: "ak_x",
+            session_version: 1,
+            title: "",
+            status: "idle",
+            turns: 1,
+            cost_micros: 0,
+            created_at: ended,
+            last_activity_at: ended,
+        })
+        .await
+        .unwrap();
+    let service = SessionSandboxService::new(
+        cp.db.clone(),
+        crate::domains::session_sandbox::plane::PlaneSandboxStorage::new(
+            crate::domains::session_storage::plane::PlaneStorage::on(&cp.db, ORG, session)
+                .await
+                .unwrap()
+                .expect("on a data plane"),
+        ),
+        None,
+    );
+    let pool = cp.db.pool().clone();
+    let idle = || idle_on_data_planes(&pool, std::time::Duration::ZERO, 50);
+    let shard = |work: Value| {
+        let mut seen = seen.lock();
+        seen.reads.insert("sandbox".into(), json!({ "work": work }));
+        seen.reads.insert(
+            "events".into(),
+            json!([{
+                "id": everruns_contracts::typed_id::EventId::new().to_string(),
+                "sequence": 1, "event_type": "turn.started", "ts": ended, "data": {},
+            }]),
+        );
+        seen.reads
+            .insert("secrets".into(), json!({ "secrets": {} }));
+    };
+    let events = || async {
+        sqlx::query_as::<_, (String, String)>(
+            "SELECT e.outcome, e.reason FROM sandbox_events e
+               JOIN sandboxes s ON s.id = e.sandbox_id
+              WHERE s.session_id = $1 ORDER BY e.id",
+        )
+        .bind(session.uuid())
+        .fetch_all(cp.db.pool())
+        .await
+        .unwrap()
+    };
+    let row = |outcome: &str, reason: &str| (outcome.to_owned(), reason.to_owned());
+
+    let activity = idle().await.unwrap()[0].2;
+    shard(json!({ "turn_running": true, "inbox": 0 }));
+    for _ in 0..2 {
+        assert!(!pause_idle(&service, ORG, session, activity).await.unwrap());
+        assert_eq!(idle().await.unwrap().len(), 1, "checked again next sweep");
+    }
+    assert_eq!(events().await, [row("skipped", "session_active")]);
+
+    // The turn is over: the same activity is handled, once. (This shard
+    // holds no sandbox state, so there is nothing to stop.)
+    shard(json!({ "turn_running": false, "inbox": 0 }));
+    assert!(!pause_idle(&service, ORG, session, activity).await.unwrap());
+    assert_eq!(
+        events().await,
+        [
+            row("skipped", "session_active"),
+            row("skipped", "idle_limit")
+        ]
+    );
+    assert!(idle().await.unwrap().is_empty());
+}
