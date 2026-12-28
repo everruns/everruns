@@ -2,8 +2,11 @@ import { expect, test, type Page, type Request } from "@playwright/test";
 
 const DEFAULT_ORG_ID = "org_00000000000000000000000000000001";
 const WARNING_PREFERENCE_PATH = `/api/v1/platform/user/preferences/ui.warning-dismissals.${DEFAULT_ORG_ID}`;
-// next dev compiles a destination's RSC bundle on its first navigation.
 const NAVIGATION_TIMEOUT = 30_000;
+// Routes the tests below click through to. next dev compiles a route on its first request, which
+// late in the CI run takes longer than NAVIGATION_TIMEOUT, so compile them before timing a click.
+const DESTINATIONS = ["/chats", "/extractions", "/sessions", "/settings/organization"];
+const COMPILE_TIMEOUT = 240_000;
 const SETTINGS_CHILD_ROUTES = [
   "/settings/organization",
   "/settings/tracing",
@@ -46,6 +49,10 @@ async function mockAppApi(page: Page, layout: Layout) {
       json = [
         { id: "application_1", name: "Content Studio", url: "https://studio.work.example.com" },
       ];
+    } else if (pathname === "/api/v1/platform/agent-examples") {
+      // A bare list, unlike the paged default below. The sidebar's attention count filters it, so
+      // the paged shape crashes the page and leaves the clicks racing the error screen.
+      json = [];
     } else if (pathname.endsWith("/feature-flags")) {
       json = {
         evals: false,
@@ -162,6 +169,13 @@ for (const layout of ["chat_first", "classic"] as const)
   test.describe(`Navigation prefetch (${layout})`, () => {
     test.setTimeout(60_000);
     test.use({ viewport: { width: 1440, height: 2000 }, deviceScaleFactor: 2 });
+
+    test.beforeAll(async ({ request }) => {
+      test.setTimeout(COMPILE_TIMEOUT);
+      for (const path of DESTINATIONS) {
+        await expect(await request.get(path, { timeout: COMPILE_TIMEOUT })).toBeOK();
+      }
+    });
 
     test.beforeEach(async ({ context, page, baseURL }) => {
       const origin = new URL(baseURL ?? "http://localhost:9100");
@@ -309,8 +323,6 @@ for (const layout of ["chat_first", "classic"] as const)
     // widget), which made an /agents e2e case non-deterministic.
 
     test("sidebar click navigation works without broad route prefetch", async ({ page }) => {
-      // Allow next dev to compile the landing page before the 30s navigation check.
-      test.setTimeout(90_000);
       await page.goto("/chats");
       await expect(page.getByRole("link", { name: "Agents", exact: true })).toBeVisible();
       if (layout === "classic") {
