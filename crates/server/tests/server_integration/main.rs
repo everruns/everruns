@@ -12,7 +12,7 @@
 // Nothing cancels a test mid-`BEGIN`; see the root clippy.toml.
 #![allow(clippy::disallowed_methods)]
 
-#[path = "../test_harness.rs"]
+#[path = "../support/test_harness.rs"]
 mod test_harness;
 
 mod agent_activity_test;

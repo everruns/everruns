@@ -473,7 +473,7 @@ jobs:
               - 'crates/server/src/storage/repositories/mod.rs'
               - 'crates/server/migrations/**'
               - 'crates/server/tests/blob_offload_integration_test.rs'
-              - 'crates/server/tests/test_harness.rs'
+              - 'crates/server/tests/support/test_harness.rs'
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'rust-toolchain.toml'
@@ -1180,28 +1180,25 @@ jobs:
           # --test targets are all that run and the golden drifts unseen.
           cargo test -p everruns-cli --bins --test auth_integration_test --test pat_scope_integration_test --test k8s_unreachable_cluster_test -- --test-threads=1
           if [[ "$VALIDATION_MODE" == nightly || "$VALIDATION_MODE" == full ]]; then
-            # Do not pass --all-features to integration crates: it enables their *-live-tests
-            # features, which fail closed without real credentials. Live tests run in their
-            # own dedicated jobs (e.g. `daytona-live-test`) that provide Doppler secrets.
-            cargo test -p everruns-integrations --features daytona,daytona-test-util
-            cargo test -p everruns-integrations --features browserless
-            cargo test -p everruns-integrations --features github
-            cargo test -p everruns-integrations-experimental --features agentid
-            # Isolated sandboxes against the in-process Kubernetes API, whose
-            # pods run the real sandbox guest; the kind run is
-            # kubernetes-sandbox-live.yml.
-            cargo test -p everruns-integrations --features kubernetes-sandbox
-            # The crate must also build with no vendor feature on.
+            # Feature-isolation compile checks: provider-engine already executes the
+            # offline tests for every vendor feature together. Here we verify each
+            # feature compiles in isolation (no unintended cross-feature coupling),
+            # without re-linking and re-running the same tests per feature.
+            # Do not pass --all-features: it enables *-live-tests which require secrets.
             cargo check -p everruns-integrations --no-default-features
-            cargo test -p everruns-integrations --features typesafe,typesafe-hosted
+            cargo check -p everruns-integrations --no-default-features --features daytona,daytona-test-util
+            cargo check -p everruns-integrations --no-default-features --features browserless
+            cargo check -p everruns-integrations --no-default-features --features github
+            cargo check -p everruns-integrations-experimental --no-default-features --features agentid
+            cargo check -p everruns-integrations --no-default-features --features kubernetes-sandbox
+            cargo check -p everruns-integrations --no-default-features --features typesafe,typesafe-hosted
             # The lib-only half (client, classifier, framework capability) must keep
             # compiling without `hosted`; that is the shape an embedder carries, and
             # nothing else in CI builds it. The typesafe-integration.yml workflow is
             # path-filtered on crates/integrations/src/typesafe/**, so a break introduced from
             # everruns-core/-capability/-provider would otherwise reach main unseen.
             cargo check -p everruns-integrations --no-default-features --features typesafe
-            # Wire fixtures only; the live smoke sits behind `live-tests`.
-            cargo test -p everruns-integrations --features openai-decisions
+            cargo check -p everruns-integrations --no-default-features --features openai-decisions
           fi
 
               ;;

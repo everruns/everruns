@@ -55,4 +55,4 @@ Source: [schedule_quota.rs](../../../crates/agentd/src/execution/schedule_quota.
 [node_schedule_quota.rs](../../../crates/agentd/src/cluster/node_schedule_quota.rs).
 Admission and recovery checks:
 [schedule_quota_tests.rs](../../../crates/agentd/src/execution/schedule_quota/tests.rs),
-[schedule_quota.rs](../../../crates/agentd-testkit/tests/schedule_quota.rs).
+[schedule_quota.rs](../../../crates/agentd-testkit/tests/consolidated/schedule_quota.rs).

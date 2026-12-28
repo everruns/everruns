@@ -32,7 +32,7 @@ says the model declined; detailed disclosure can include the bounded provider
 reason. A refusal after partial output still fails the turn, and neither text
 suggesting a timeout nor partial output authorizes an automatic retry. The reason
 phase and generation trace retain the refusal finish reason. See the
-[wire regressions](../../crates/contracts/tests/model_refusal_wire.rs) and
+[wire regressions](../../crates/contracts/tests/consolidated/model_refusal_wire.rs) and
 [runtime regressions](../../crates/test-support/tests/integration/model_refusal_test.rs).
 
 Provider rejections that identify an invalid model-facing tool schema are

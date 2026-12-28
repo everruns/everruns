@@ -36,8 +36,6 @@ WORKFLOW_DIR="$PROJECT_ROOT/.github/workflows"
 # not run. Keyed as "<package>:<file stem>". Every entry carries a reason.
 allowlist_reason() {
   case "$1" in
-    everruns-server:test_harness)
-      echo "shared TestServer helper module, not a standalone test target" ;;
     everruns-llm-tests:gpt_comparison_bench)
       echo "manual latency/token benchmark printed for review, not a pass/fail test" ;;
     *) return 1 ;;

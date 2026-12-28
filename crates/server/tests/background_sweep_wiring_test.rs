@@ -4,6 +4,7 @@
 //! process environment. The synchronous test installs that environment before
 //! constructing the server runtime, so no test or runtime thread can observe partial config.
 
+#[path = "support/test_harness.rs"]
 mod test_harness;
 
 use chrono::Utc;

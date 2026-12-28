@@ -19,6 +19,7 @@
 //!   SLACK_BOT_TOKEN=xoxb-... SLACK_SIGNING_SECRET=... SLACK_TEST_CHANNEL=C... \
 //!     cargo test -p everruns-server --test slack_integration_test -- --test-threads=1
 
+#[path = "support/test_harness.rs"]
 mod test_harness;
 
 use std::sync::Once;

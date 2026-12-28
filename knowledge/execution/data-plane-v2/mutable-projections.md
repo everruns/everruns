@@ -115,4 +115,4 @@ Reducer, database and live-shard checks live in
 [mutable_projection_tests.rs](../../../crates/agentd/src/state/mutable_projection/tests.rs),
 [recovery races](../../../crates/agentd/src/state/mutable_recovery/tests.rs),
 [feed_mutable.rs](../../../crates/server/src/domains/data_plane/tests/feed_mutable.rs)
-and [mutable_projection.rs](../../../crates/agentd-testkit/tests/mutable_projection.rs).
+and [mutable_projection.rs](../../../crates/agentd-testkit/tests/consolidated/mutable_projection.rs).

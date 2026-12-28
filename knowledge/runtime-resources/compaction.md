@@ -172,7 +172,7 @@ Configuration updates never move across semantic items. Local strategies retain
 request-level effort controls without translating opaque native state. The
 contracts live in [reasoning replay](../../crates/core/src/engine/execution/reason/reasoning_updates.rs),
 [native reduction](../../crates/core/src/engine/execution/reason/compaction.rs), and
-[wire regressions](../../crates/contracts/tests/openresponses_protocol_wire.rs).
+[wire regressions](../../crates/contracts/tests/consolidated/openresponses_protocol_wire.rs).
 
 A reasoning artifact's upstream format tag does not identify the configured
 route that can replay it. The [transcript projection](../../crates/core/src/engine/execution/reason/transcript.rs)

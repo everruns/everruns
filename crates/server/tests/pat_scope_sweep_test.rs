@@ -24,6 +24,7 @@
 //! Run with: `cargo test -p everruns-server --test pat_scope_sweep_test`
 //! The fixture owns a migrated database on the selected native or external cluster.
 
+#[path = "support/test_harness.rs"]
 mod test_harness;
 
 use std::collections::BTreeSet;
