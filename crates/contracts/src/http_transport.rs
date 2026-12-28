@@ -18,6 +18,8 @@ use serde::de::DeserializeOwned;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod proxy;
+#[cfg(not(target_arch = "wasm32"))]
+pub use proxy::streaming_post;
 
 pub type HttpRequest = Request<Vec<u8>>;
 pub type HttpBody = Pin<Box<dyn Stream<Item = Result<Bytes, HttpError>> + Send>>;
