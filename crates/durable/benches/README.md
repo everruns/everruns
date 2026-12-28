@@ -154,8 +154,13 @@ scenario's throughput drops by more than 30%. The engine lanes run three times
 and the gate compares the run with the median throughput, so one noisy sample
 does not fail it. To refresh the baseline, download the `durable-bench-memory`
 and `durable-bench-postgres` artifacts of a trusted run on `main` and
-concatenate their `median.jsonl` files into this file. Use CI runner numbers,
-never local ones: the gate only compares rows with the runner's moniker.
+concatenate their `median.jsonl` files into this file. Hosted runners differ
+in speed: the same in-memory scenario has measured from 137k to 186k tasks per
+second within a day. Take each row from the middle of at least three runs, since
+a baseline from one fast machine fails later runs on slower ones. Before calling
+a drop a regression, build both commits and run them on one machine. Use CI
+runner numbers in the file, never local ones: the gate only compares rows with
+the runner's moniker.
 
 The `realistic_*` scenarios simulate activity latency, so their throughput
 measures the simulated work rather than the engine.
