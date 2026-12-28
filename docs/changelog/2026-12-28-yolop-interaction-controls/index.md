@@ -5,9 +5,10 @@ date: 2026-12-28
 kind: improvement
 significance: minor
 products: [yolop]
-surfaces: [cli]
+surfaces: [cli, ui]
 links:
   docs: ["https://github.com/everruns/yolop/blob/main/docs/simulation.md"]
+  prs: [everruns/yolop#999]
 ---
 
 The composer shows whether Enter will steer the current turn or queue a
@@ -16,6 +17,8 @@ your draft dismisses the confirmation.
 
 In inline mode, Ctrl+O opens work details without changing scrollback.
 Press it again to return to your draft. Direct replies skip empty work cards.
+
+![A direct answer in the light terminal with the composer ready for a follow-up.](./reply@2x.png)
 
 In Paseo Desktop, expand a running command to see its first output. Each
 completed command shows its own results and exit status.
