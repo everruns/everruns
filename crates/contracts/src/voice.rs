@@ -72,7 +72,7 @@ pub const DEFAULT_FILLER_AFTER_MS: u64 = 1_500;
 /// Default filler line.
 pub const DEFAULT_FILLER: &str = "One moment.";
 /// Default speech-to-text model, for the caller's side in both modes.
-pub const DEFAULT_TRANSCRIPTION_MODEL: &str = "gpt-4o-transcribe";
+pub const DEFAULT_TRANSCRIPTION_MODEL: &str = "gpt-transcribe";
 /// Default text-to-speech model for cascaded channels.
 pub const DEFAULT_SPEECH_MODEL: &str = "gpt-realtime-2.1-mini";
 /// Sample rate of cascaded call audio: 16-bit little-endian PCM, mono.
@@ -94,7 +94,7 @@ pub struct VoiceChannelConfig {
     /// Speech-to-speech model id for delegated calls, e.g. `gpt-realtime-2`.
     #[serde(default = "default_model")]
     pub model: String,
-    /// Speech-to-text model for the caller; `gpt-4o-transcribe` when unset.
+    /// Speech-to-text model for the caller; `gpt-transcribe` when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transcription_model: Option<String>,
     /// Text-to-speech model for cascaded calls; `gpt-realtime-2.1-mini` when unset.

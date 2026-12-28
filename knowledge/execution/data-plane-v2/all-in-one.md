@@ -17,7 +17,7 @@ starts it natively, with no Docker. The `ghcr.io/everruns/everruns` image runs
 the same mode in one container with one volume. It has two uses: the simplest
 self-hosting there is, and a demo deployment small enough for one task.
 
-Code: `crates/server/src/all_in_one/`, `crates/agentd/src/linked.rs`,
+Code: `crates/server/src/all_in_one/`, `crates/agentd/src/install/linked.rs`,
 `crates/cli/src/commands/serve.rs`. Check: `scripts/smoke-all-in-one.sh`
 (CI job `all-in-one-smoke`).
 
