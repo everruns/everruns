@@ -11,6 +11,8 @@
 //! doppler run -- cargo test -p everruns-llm-tests --test provider_live -- --nocapture
 //! ```
 
+use std::sync::LazyLock;
+
 mod anthropic_message_threads;
 mod anthropic_native_async;
 mod anthropic_parallel_tool_calls;
@@ -31,6 +33,36 @@ mod openai_native_async;
 mod openai_parallel_tool_calls;
 mod openrouter_chat;
 mod openrouter_discovery;
+
+/// Runs one live test on the runtime every test in this binary shares.
+///
+/// Drivers share one process-wide HTTP client, and a pooled connection is
+/// driven by the runtime that opened it. `#[tokio::test]` gives each test its
+/// own runtime, so a test that finished took down connections other tests were
+/// still reading from: about 1 run in 100 lost a response that way ("error
+/// decoding response body", or an Anthropic thread replayed after the retry).
+/// A real host has one runtime, so the tests use one too. Write live tests as
+/// `#[test] fn name() { crate::live(async move { ... }) }`.
+pub(crate) fn live<F: Future>(test: F) -> F::Output {
+    static RUNTIME: LazyLock<tokio::runtime::Runtime> =
+        LazyLock::new(|| tokio::runtime::Runtime::new().unwrap());
+    RUNTIME.block_on(test)
+}
+
+/// A connection task started by one test must keep running after that test.
+#[test]
+fn tasks_outlive_the_test_that_started_them() {
+    let (request, requested) = tokio::sync::oneshot::channel::<()>();
+    let (respond, response) = tokio::sync::oneshot::channel::<()>();
+    live(async move {
+        tokio::spawn(async move {
+            requested.await.unwrap();
+            respond.send(()).unwrap();
+        });
+    });
+    request.send(()).expect("the task must still be running");
+    live(response).unwrap();
+}
 
 /// Attempts a live call gets when it dies in transport: the live matrix's
 /// budget (three attempts).

@@ -106,96 +106,104 @@ fn still(model: &str) -> ImageRequest {
     }
 }
 
-#[tokio::test]
-async fn flare_draws_a_png() {
-    let mut request = still("gpt-image-2.6-flare");
-    request.complexity = Some("low".to_string());
-    let response = create(&driver("openai", "OPENAI_API_KEY"), request).await;
-    assert!(decode(&response).starts_with(b"\x89PNG"));
-    assert!(response.usage.is_some_and(|usage| usage.output_tokens > 0));
+#[test]
+fn flare_draws_a_png() {
+    crate::live(async move {
+        let mut request = still("gpt-image-2.6-flare");
+        request.complexity = Some("low".to_string());
+        let response = create(&driver("openai", "OPENAI_API_KEY"), request).await;
+        assert!(decode(&response).starts_with(b"\x89PNG"));
+        assert!(response.usage.is_some_and(|usage| usage.output_tokens > 0));
+    })
 }
 
-#[tokio::test]
-async fn flare_animates_a_gif() {
-    let request = ImageRequest {
-        model: "gpt-image-2.6-flare".to_string(),
-        prompt: "A small blue ball bouncing on a white floor, simple flat style".to_string(),
-        quality: Some("low".to_string()),
-        output_format: Some("gif".to_string()),
-        complexity: Some("low".to_string()),
-        frame_count: Some(4),
-        frame_duration_ms: Some(150),
-        count: 1,
-        ..Default::default()
-    };
-    let response = create(&driver("openai", "OPENAI_API_KEY"), request).await;
-    let gif = decode(&response);
-    assert!(gif.starts_with(b"GIF89a"), "not a GIF");
-    use image::AnimationDecoder;
-    let frames = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(&gif))
-        .unwrap()
-        .into_frames()
-        .count();
-    assert!(frames > 1, "a GIF of {frames} frame(s) is not animated");
+#[test]
+fn flare_animates_a_gif() {
+    crate::live(async move {
+        let request = ImageRequest {
+            model: "gpt-image-2.6-flare".to_string(),
+            prompt: "A small blue ball bouncing on a white floor, simple flat style".to_string(),
+            quality: Some("low".to_string()),
+            output_format: Some("gif".to_string()),
+            complexity: Some("low".to_string()),
+            frame_count: Some(4),
+            frame_duration_ms: Some(150),
+            count: 1,
+            ..Default::default()
+        };
+        let response = create(&driver("openai", "OPENAI_API_KEY"), request).await;
+        let gif = decode(&response);
+        assert!(gif.starts_with(b"GIF89a"), "not a GIF");
+        use image::AnimationDecoder;
+        let frames = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(&gif))
+            .unwrap()
+            .into_frames()
+            .count();
+        assert!(frames > 1, "a GIF of {frames} frame(s) is not animated");
+    })
 }
 
-#[tokio::test]
-async fn sunburst_edits_with_markup() {
-    let png = |pixel: image::Rgba<u8>| {
-        let mut bytes = Vec::new();
-        image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(256, 256, pixel))
+#[test]
+fn sunburst_edits_with_markup() {
+    crate::live(async move {
+        let png = |pixel: image::Rgba<u8>| {
+            let mut bytes = Vec::new();
+            image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(256, 256, pixel))
+                .write_to(
+                    &mut std::io::Cursor::new(&mut bytes),
+                    image::ImageFormat::Png,
+                )
+                .unwrap();
+            bytes
+        };
+        let mut markup = image::RgbaImage::from_pixel(256, 256, image::Rgba([0, 0, 0, 0]));
+        for x in 96..160 {
+            for y in 96..160 {
+                markup.put_pixel(x, y, image::Rgba([255, 0, 0, 255]));
+            }
+        }
+        let mut markup_png = Vec::new();
+        image::DynamicImage::ImageRgba8(markup)
             .write_to(
-                &mut std::io::Cursor::new(&mut bytes),
+                &mut std::io::Cursor::new(&mut markup_png),
                 image::ImageFormat::Png,
             )
             .unwrap();
-        bytes
-    };
-    let mut markup = image::RgbaImage::from_pixel(256, 256, image::Rgba([0, 0, 0, 0]));
-    for x in 96..160 {
-        for y in 96..160 {
-            markup.put_pixel(x, y, image::Rgba([255, 0, 0, 255]));
-        }
-    }
-    let mut markup_png = Vec::new();
-    image::DynamicImage::ImageRgba8(markup)
-        .write_to(
-            &mut std::io::Cursor::new(&mut markup_png),
-            image::ImageFormat::Png,
-        )
-        .unwrap();
-    let request = ImageRequest {
-        model: "gpt-image-2.6-sunburst".to_string(),
-        prompt: "Put a yellow star where the red square is marked".to_string(),
-        quality: Some("low".to_string()),
-        output_format: Some("png".to_string()),
-        count: 1,
-        sources: vec![ImageInput {
-            filename: "canvas.png".to_string(),
-            media_type: "image/png".to_string(),
-            data: png(image::Rgba([240, 240, 255, 255])),
-        }],
-        markup: Some(ImageInput {
-            filename: "markup.png".to_string(),
-            media_type: "image/png".to_string(),
-            data: markup_png,
-        }),
-        ..Default::default()
-    };
-    let response = create(&driver("openai", "OPENAI_API_KEY"), request).await;
-    assert!(decode(&response).starts_with(b"\x89PNG"));
+        let request = ImageRequest {
+            model: "gpt-image-2.6-sunburst".to_string(),
+            prompt: "Put a yellow star where the red square is marked".to_string(),
+            quality: Some("low".to_string()),
+            output_format: Some("png".to_string()),
+            count: 1,
+            sources: vec![ImageInput {
+                filename: "canvas.png".to_string(),
+                media_type: "image/png".to_string(),
+                data: png(image::Rgba([240, 240, 255, 255])),
+            }],
+            markup: Some(ImageInput {
+                filename: "markup.png".to_string(),
+                media_type: "image/png".to_string(),
+                data: markup_png,
+            }),
+            ..Default::default()
+        };
+        let response = create(&driver("openai", "OPENAI_API_KEY"), request).await;
+        assert!(decode(&response).starts_with(b"\x89PNG"));
+    })
 }
 
-#[tokio::test]
-async fn openrouter_serves_flare() {
-    let response = create(
-        &driver("openrouter", "OPENROUTER_API_KEY"),
-        still("openai/gpt-image-2.6-flare"),
-    )
-    .await;
-    let bytes = decode(&response);
-    assert!(
-        bytes.starts_with(b"\x89PNG") || bytes.starts_with(b"\xff\xd8"),
-        "not an image"
-    );
+#[test]
+fn openrouter_serves_flare() {
+    crate::live(async move {
+        let response = create(
+            &driver("openrouter", "OPENROUTER_API_KEY"),
+            still("openai/gpt-image-2.6-flare"),
+        )
+        .await;
+        let bytes = decode(&response);
+        assert!(
+            bytes.starts_with(b"\x89PNG") || bytes.starts_with(b"\xff\xd8"),
+            "not an image"
+        );
+    })
 }

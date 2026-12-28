@@ -70,69 +70,78 @@ async fn tool_roundtrip(provider: Provider, model: &str, native: bool, cache: bo
     }
 }
 
-#[tokio::test]
-async fn bedrock_ergo_streamed_tool_loop_and_cache() {
-    tool_roundtrip(
-        everruns_drivers::bedrock::from_env("bedrock").expect("AWS credentials required"),
-        "global.amazon.ergo-1.0",
-        false,
-        true,
-    )
-    .await;
+#[test]
+fn bedrock_ergo_streamed_tool_loop_and_cache() {
+    crate::live(async move {
+        tool_roundtrip(
+            everruns_drivers::bedrock::from_env("bedrock").expect("AWS credentials required"),
+            "global.amazon.ergo-1.0",
+            false,
+            true,
+        )
+        .await;
+    })
 }
 
-#[tokio::test]
-async fn bedrock_ergo_native_tool_loop_and_cache() {
-    tool_roundtrip(
-        everruns_drivers::bedrock::from_env("bedrock").expect("AWS credentials required"),
-        "us.amazon.ergo-1.0",
-        true,
-        true,
-    )
-    .await;
+#[test]
+fn bedrock_ergo_native_tool_loop_and_cache() {
+    crate::live(async move {
+        tool_roundtrip(
+            everruns_drivers::bedrock::from_env("bedrock").expect("AWS credentials required"),
+            "us.amazon.ergo-1.0",
+            true,
+            true,
+        )
+        .await;
+    })
 }
 
-#[tokio::test]
-async fn openrouter_ergo_responses_tool_loop() {
-    let key = std::env::var("OPENROUTER_API_KEY").expect("OPENROUTER_API_KEY required");
-    tool_roundtrip(
-        everruns_drivers::openrouter::provider("openrouter", key),
-        "amazon/ergo-1.0",
-        false,
-        false,
-    )
-    .await;
+#[test]
+fn openrouter_ergo_responses_tool_loop() {
+    crate::live(async move {
+        let key = std::env::var("OPENROUTER_API_KEY").expect("OPENROUTER_API_KEY required");
+        tool_roundtrip(
+            everruns_drivers::openrouter::provider("openrouter", key),
+            "amazon/ergo-1.0",
+            false,
+            false,
+        )
+        .await;
+    })
 }
 
-#[tokio::test]
-async fn ergo_enforces_json_schema_on_bedrock_and_openrouter() {
-    use everruns_contracts::structured_output::ResponseFormat;
-    let bedrock = everruns_drivers::bedrock::from_env("bedrock").expect("AWS credentials required");
-    let openrouter = everruns_drivers::openrouter::provider(
-        "openrouter",
-        std::env::var("OPENROUTER_API_KEY").expect("OPENROUTER_API_KEY required"),
-    );
-    for (provider, model, native) in [
-        (bedrock.clone(), "global.amazon.ergo-1.0", false),
-        (bedrock, "us.amazon.ergo-1.0", true),
-        (openrouter, "amazon/ergo-1.0", false),
-    ] {
-        let mut config = LlmCallConfig::new(model);
-        config.prefer_non_streaming = native;
-        config.reasoning_effort = Some(ReasoningEffort::Low);
-        config.response_format = Some(ResponseFormat::json_schema(
-            "answer",
-            json!({"type":"object","properties":{"answer":{"type":"integer"}},"required":["answer"],"additionalProperties":false}),
-        ));
-        let response = provider
-            .chat_completion(
-                vec![Message::text(MessageRole::User, "What is six times seven?")],
-                &config,
-            )
-            .await
-            .expect("Ergo enforces the output schema");
-        let answer: serde_json::Value =
-            serde_json::from_str(&response.text).expect("structured JSON");
-        assert_eq!(answer, json!({"answer":42}));
-    }
+#[test]
+fn ergo_enforces_json_schema_on_bedrock_and_openrouter() {
+    crate::live(async move {
+        use everruns_contracts::structured_output::ResponseFormat;
+        let bedrock =
+            everruns_drivers::bedrock::from_env("bedrock").expect("AWS credentials required");
+        let openrouter = everruns_drivers::openrouter::provider(
+            "openrouter",
+            std::env::var("OPENROUTER_API_KEY").expect("OPENROUTER_API_KEY required"),
+        );
+        for (provider, model, native) in [
+            (bedrock.clone(), "global.amazon.ergo-1.0", false),
+            (bedrock, "us.amazon.ergo-1.0", true),
+            (openrouter, "amazon/ergo-1.0", false),
+        ] {
+            let mut config = LlmCallConfig::new(model);
+            config.prefer_non_streaming = native;
+            config.reasoning_effort = Some(ReasoningEffort::Low);
+            config.response_format = Some(ResponseFormat::json_schema(
+                "answer",
+                json!({"type":"object","properties":{"answer":{"type":"integer"}},"required":["answer"],"additionalProperties":false}),
+            ));
+            let response = provider
+                .chat_completion(
+                    vec![Message::text(MessageRole::User, "What is six times seven?")],
+                    &config,
+                )
+                .await
+                .expect("Ergo enforces the output schema");
+            let answer: serde_json::Value =
+                serde_json::from_str(&response.text).expect("structured JSON");
+            assert_eq!(answer, json!({"answer":42}));
+        }
+    })
 }

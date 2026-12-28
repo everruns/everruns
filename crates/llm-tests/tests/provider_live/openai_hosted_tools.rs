@@ -90,67 +90,75 @@ async fn stream_hosted_call(
     Ok((text, hosted, done.expect("stream completes")))
 }
 
-#[tokio::test]
-async fn openai_runs_hosted_web_search() {
-    let tools = OpenAiHostedTools {
-        web_search: Some(WebSearchTool {
-            search_context_size: Some(SearchContextSize::Low),
+#[test]
+fn openai_runs_hosted_web_search() {
+    crate::live(async move {
+        let tools = OpenAiHostedTools {
+            web_search: Some(WebSearchTool {
+                search_context_size: Some(SearchContextSize::Low),
+                ..Default::default()
+            }),
             ..Default::default()
-        }),
-        ..Default::default()
-    };
-    let prompt = "Search the web: what is the latest stable Rust release? Answer in one line.";
-    assert_hosted_call(tools, prompt, "web_search", "web_search_call").await;
+        };
+        let prompt = "Search the web: what is the latest stable Rust release? Answer in one line.";
+        assert_hosted_call(tools, prompt, "web_search", "web_search_call").await;
+    })
 }
 
-#[tokio::test]
-async fn openai_runs_hosted_code_interpreter() {
-    let tools = OpenAiHostedTools {
-        code_interpreter: Some(ContainerTool::default()),
-        ..Default::default()
-    };
-    // A familiar arithmetic answer can come from memory without a tool call.
-    // Ask for the actual container's state so execution is part of the task.
-    let prompt = "Use the code interpreter's Python tool to execute \
+#[test]
+fn openai_runs_hosted_code_interpreter() {
+    crate::live(async move {
+        let tools = OpenAiHostedTools {
+            code_interpreter: Some(ContainerTool::default()),
+            ..Default::default()
+        };
+        // A familiar arithmetic answer can come from memory without a tool call.
+        // Ask for the actual container's state so execution is part of the task.
+        let prompt = "Use the code interpreter's Python tool to execute \
         `import sys; print(sys.version)` in its container. Return the exact \
         output from that tool call only. You must execute the tool; do not \
         infer or guess the Python version.";
-    assert_hosted_call(tools, prompt, "code_interpreter", "code_interpreter_call").await;
+        assert_hosted_call(tools, prompt, "code_interpreter", "code_interpreter_call").await;
+    })
 }
 
-#[tokio::test]
-async fn openai_runs_hosted_shell() {
-    let tools = OpenAiHostedTools {
-        shell: Some(ContainerTool::default()),
-        ..Default::default()
-    };
-    let prompt = "Run `uname -s` in the shell and reply with its output only.";
-    assert_hosted_call(tools, prompt, "shell", "shell_call").await;
+#[test]
+fn openai_runs_hosted_shell() {
+    crate::live(async move {
+        let tools = OpenAiHostedTools {
+            shell: Some(ContainerTool::default()),
+            ..Default::default()
+        };
+        let prompt = "Run `uname -s` in the shell and reply with its output only.";
+        assert_hosted_call(tools, prompt, "shell", "shell_call").await;
+    })
 }
 
-#[tokio::test]
-async fn openai_runs_hosted_file_search() {
-    let store = VectorStore::create().await;
-    let tools = OpenAiHostedTools {
-        file_search: Some(FileSearchTool {
-            vector_store_ids: vec![store.id.clone()],
-            max_num_results: Some(3),
-        }),
-        ..Default::default()
-    };
-    let prompt = "Search the files: what is the code word in the document? Answer in one line.";
-    let outcome = tokio::spawn(assert_hosted_call(
-        tools,
-        prompt,
-        "file_search",
-        "file_search_call",
-    ))
-    .await;
-    // Delete the store and file even when the assertion failed.
-    store.delete().await;
-    if let Err(error) = outcome {
-        std::panic::resume_unwind(error.into_panic());
-    }
+#[test]
+fn openai_runs_hosted_file_search() {
+    crate::live(async move {
+        let store = VectorStore::create().await;
+        let tools = OpenAiHostedTools {
+            file_search: Some(FileSearchTool {
+                vector_store_ids: vec![store.id.clone()],
+                max_num_results: Some(3),
+            }),
+            ..Default::default()
+        };
+        let prompt = "Search the files: what is the code word in the document? Answer in one line.";
+        let outcome = tokio::spawn(assert_hosted_call(
+            tools,
+            prompt,
+            "file_search",
+            "file_search_call",
+        ))
+        .await;
+        // Delete the store and file even when the assertion failed.
+        store.delete().await;
+        if let Err(error) = outcome {
+            std::panic::resume_unwind(error.into_panic());
+        }
+    })
 }
 
 /// A vector store holding one small document, made for one run: the test needs
@@ -285,57 +293,59 @@ async fn run(
 
 /// Remote MCP with approval: the first response stops at an approval request,
 /// surfaced as a synthetic call; replaying the approval runs the MCP tool.
-#[tokio::test]
-async fn openai_remote_mcp_pauses_for_approval_and_resumes() {
-    let mut config = LlmCallConfig::new(LIVE_MODEL);
-    config.reasoning_effort = Some(ReasoningEffort::Low);
-    let (key, value) = OpenAiHostedTools {
-        mcp_servers: vec![McpServerTool {
-            server_label: "deepwiki".into(),
-            server_url: "https://mcp.deepwiki.com/mcp".into(),
+#[test]
+fn openai_remote_mcp_pauses_for_approval_and_resumes() {
+    crate::live(async move {
+        let mut config = LlmCallConfig::new(LIVE_MODEL);
+        config.reasoning_effort = Some(ReasoningEffort::Low);
+        let (key, value) = OpenAiHostedTools {
+            mcp_servers: vec![McpServerTool {
+                server_label: "deepwiki".into(),
+                server_url: "https://mcp.deepwiki.com/mcp".into(),
+                ..Default::default()
+            }],
             ..Default::default()
-        }],
-        ..Default::default()
-    }
-    .to_driver_option()
-    .unwrap();
-    config.driver_options.insert(key, value);
+        }
+        .to_driver_option()
+        .unwrap();
+        config.driver_options.insert(key, value);
 
-    let user = Message::text(
-        MessageRole::User,
-        "Use deepwiki to ask about repo facebook/react: what language is it written in? One line.",
-    );
-    let (_, calls, finish, response_id) = run(&config, vec![user.clone()]).await;
-    eprintln!("approval calls: {calls:?}");
-    assert_eq!(finish, "tool_calls");
-    let approval = calls
-        .iter()
-        .find(|call| call.name == OPENAI_MCP_APPROVAL_TOOL)
-        .expect("an approval request")
-        .clone();
+        let user = Message::text(
+            MessageRole::User,
+            "Use deepwiki to ask about repo facebook/react: what language is it written in? One line.",
+        );
+        let (_, calls, finish, response_id) = run(&config, vec![user.clone()]).await;
+        eprintln!("approval calls: {calls:?}");
+        assert_eq!(finish, "tool_calls");
+        let approval = calls
+            .iter()
+            .find(|call| call.name == OPENAI_MCP_APPROVAL_TOOL)
+            .expect("an approval request")
+            .clone();
 
-    // Stateless replay (approve, deny), then a `previous_response_id`
-    // continuation, which sends only the approval response.
-    for (answer, previous) in [
-        (r#"{"approve":true}"#, None),
-        ("denied", None),
-        (r#"{"approve":true}"#, response_id),
-    ] {
-        let mut assistant = Message::text(MessageRole::Assistant, "");
-        assistant.tool_calls = Some(vec![approval.clone()]);
-        let mut result = Message::text(MessageRole::Tool, answer);
-        result.tool_call_id = Some(approval.id.clone());
-        let mut config = config.clone();
-        config.previous_response_id = previous.clone();
-        let messages = vec![user.clone(), assistant, result];
-        let (text, calls, finish, _) = run(&config, messages).await;
-        eprintln!(
-            "{answer} stateful={}: {finish} {text} {calls:?}",
-            previous.is_some()
-        );
-        assert!(
-            !text.trim().is_empty() || !calls.is_empty(),
-            "turn continues"
-        );
-    }
+        // Stateless replay (approve, deny), then a `previous_response_id`
+        // continuation, which sends only the approval response.
+        for (answer, previous) in [
+            (r#"{"approve":true}"#, None),
+            ("denied", None),
+            (r#"{"approve":true}"#, response_id),
+        ] {
+            let mut assistant = Message::text(MessageRole::Assistant, "");
+            assistant.tool_calls = Some(vec![approval.clone()]);
+            let mut result = Message::text(MessageRole::Tool, answer);
+            result.tool_call_id = Some(approval.id.clone());
+            let mut config = config.clone();
+            config.previous_response_id = previous.clone();
+            let messages = vec![user.clone(), assistant, result];
+            let (text, calls, finish, _) = run(&config, messages).await;
+            eprintln!(
+                "{answer} stateful={}: {finish} {text} {calls:?}",
+                previous.is_some()
+            );
+            assert!(
+                !text.trim().is_empty() || !calls.is_empty(),
+                "turn continues"
+            );
+        }
+    })
 }

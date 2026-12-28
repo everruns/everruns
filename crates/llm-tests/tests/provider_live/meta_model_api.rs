@@ -55,97 +55,103 @@ fn config_for(
     config
 }
 
-#[tokio::test]
-async fn spark_completes_text_response() {
-    let provider = provider("meta", api_key());
-    let messages = vec![Message::text(
-        MessageRole::User,
-        "Reply with exactly: muse-live-ok",
-    )];
+#[test]
+fn spark_completes_text_response() {
+    crate::live(async move {
+        let provider = provider("meta", api_key());
+        let messages = vec![Message::text(
+            MessageRole::User,
+            "Reply with exactly: muse-live-ok",
+        )];
 
-    let response = provider
-        .chat_completion(messages, &config(vec![], None))
-        .await
-        .expect("Meta Model API should complete a text response");
+        let response = provider
+            .chat_completion(messages, &config(vec![], None))
+            .await
+            .expect("Meta Model API should complete a text response");
 
-    eprintln!("meta text response: {}", response.text);
-    assert!(
-        response.text.to_ascii_lowercase().contains("muse-live-ok"),
-        "unexpected Meta response: {}",
-        response.text
-    );
+        eprintln!("meta text response: {}", response.text);
+        assert!(
+            response.text.to_ascii_lowercase().contains("muse-live-ok"),
+            "unexpected Meta response: {}",
+            response.text
+        );
+    })
 }
 
-#[tokio::test]
-async fn spark_accepts_parallel_tool_calls() {
-    let provider = provider("meta", api_key());
-    let messages = vec![
-        Message::text(
-            MessageRole::System,
-            "Always call the supplied tools rather than guessing.",
-        ),
-        Message::text(
-            MessageRole::User,
-            "Get both the current weather and the current local time in Paris.",
-        ),
-    ];
-    let tools = vec![
-        tool("get_weather", "Get the current weather for a city."),
-        tool("get_local_time", "Get the current local time for a city."),
-    ];
+#[test]
+fn spark_accepts_parallel_tool_calls() {
+    crate::live(async move {
+        let provider = provider("meta", api_key());
+        let messages = vec![
+            Message::text(
+                MessageRole::System,
+                "Always call the supplied tools rather than guessing.",
+            ),
+            Message::text(
+                MessageRole::User,
+                "Get both the current weather and the current local time in Paris.",
+            ),
+        ];
+        let tools = vec![
+            tool("get_weather", "Get the current weather for a city."),
+            tool("get_local_time", "Get the current local time for a city."),
+        ];
 
-    let response = provider
-        .chat_completion(messages, &config(tools, Some(true)))
-        .await
-        .expect("Meta Model API should accept parallel tool calls");
-    let count = response.tool_calls.map(|calls| calls.len()).unwrap_or(0);
+        let response = provider
+            .chat_completion(messages, &config(tools, Some(true)))
+            .await
+            .expect("Meta Model API should accept parallel tool calls");
+        let count = response.tool_calls.map(|calls| calls.len()).unwrap_or(0);
 
-    eprintln!("meta parallel preference: {count} tool call(s)");
-    assert!(
-        count >= 1,
-        "expected at least one Meta tool call, got {count}"
-    );
+        eprintln!("meta parallel preference: {count} tool call(s)");
+        assert!(
+            count >= 1,
+            "expected at least one Meta tool call, got {count}"
+        );
+    })
 }
 
 /// Ember is the Meta driver's small model: it must answer and call tools
 /// through the same Responses path as Spark.
-#[tokio::test]
-async fn ember_completes_text_and_calls_a_tool() {
-    let provider = provider("meta", api_key());
+#[test]
+fn ember_completes_text_and_calls_a_tool() {
+    crate::live(async move {
+        let provider = provider("meta", api_key());
 
-    let text = provider
-        .chat_completion(
-            vec![Message::text(
-                MessageRole::User,
-                "Reply with exactly: ember-live-ok",
-            )],
-            &config_for(EMBER_MODEL, vec![], None),
-        )
-        .await
-        .expect("Muse Ember should complete a text response");
-    eprintln!("ember text response: {}", text.text);
-    assert!(
-        text.text.to_ascii_lowercase().contains("ember-live-ok"),
-        "unexpected Ember response: {}",
-        text.text
-    );
+        let text = provider
+            .chat_completion(
+                vec![Message::text(
+                    MessageRole::User,
+                    "Reply with exactly: ember-live-ok",
+                )],
+                &config_for(EMBER_MODEL, vec![], None),
+            )
+            .await
+            .expect("Muse Ember should complete a text response");
+        eprintln!("ember text response: {}", text.text);
+        assert!(
+            text.text.to_ascii_lowercase().contains("ember-live-ok"),
+            "unexpected Ember response: {}",
+            text.text
+        );
 
-    let messages = vec![
-        Message::text(
-            MessageRole::System,
-            "Always call the supplied tools rather than guessing.",
-        ),
-        Message::text(MessageRole::User, "What is the weather in Paris?"),
-    ];
-    let tools = vec![tool("get_weather", "Get the current weather for a city.")];
-    let response = provider
-        .chat_completion(messages, &config_for(EMBER_MODEL, tools, None))
-        .await
-        .expect("Muse Ember should call a tool");
-    let calls = response.tool_calls.unwrap_or_default();
-    eprintln!("ember tool calls: {calls:?}");
-    assert!(
-        calls.iter().any(|call| call.name == "get_weather"),
-        "expected Ember to call get_weather, got {calls:?}"
-    );
+        let messages = vec![
+            Message::text(
+                MessageRole::System,
+                "Always call the supplied tools rather than guessing.",
+            ),
+            Message::text(MessageRole::User, "What is the weather in Paris?"),
+        ];
+        let tools = vec![tool("get_weather", "Get the current weather for a city.")];
+        let response = provider
+            .chat_completion(messages, &config_for(EMBER_MODEL, tools, None))
+            .await
+            .expect("Muse Ember should call a tool");
+        let calls = response.tool_calls.unwrap_or_default();
+        eprintln!("ember tool calls: {calls:?}");
+        assert!(
+            calls.iter().any(|call| call.name == "get_weather"),
+            "expected Ember to call get_weather, got {calls:?}"
+        );
+    })
 }

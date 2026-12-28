@@ -16,36 +16,38 @@ use everruns_drivers::openai::completions_provider;
 
 /// A capped request must succeed and be capped — not rejected for naming the
 /// deprecated field, and not silently uncapped.
-#[tokio::test]
-async fn a_capped_completion_is_accepted_and_honoured() {
-    let api_key =
-        std::env::var("OPENAI_API_KEY").expect("OPENAI_API_KEY must be set for the live test");
+#[test]
+fn a_capped_completion_is_accepted_and_honoured() {
+    crate::live(async move {
+        let api_key =
+            std::env::var("OPENAI_API_KEY").expect("OPENAI_API_KEY must be set for the live test");
 
-    let provider = completions_provider("openai-completions", api_key);
-    let mut config = LlmCallConfig::new("gpt-6-luna");
-    config.max_tokens = Some(16);
+        let provider = completions_provider("openai-completions", api_key);
+        let mut config = LlmCallConfig::new("gpt-6-luna");
+        config.max_tokens = Some(16);
 
-    let response = provider
-        .chat_completion_non_streaming(
-            vec![Message::text(
-                MessageRole::User,
-                "Write 300 words about the sea.",
-            )],
-            &config,
-        )
-        .await
-        .expect("a capped Chat Completions request should be accepted");
+        let response = provider
+            .chat_completion_non_streaming(
+                vec![Message::text(
+                    MessageRole::User,
+                    "Write 300 words about the sea.",
+                )],
+                &config,
+            )
+            .await
+            .expect("a capped Chat Completions request should be accepted");
 
-    eprintln!(
-        "finish_reason={:?} completion_tokens={:?}",
-        response.metadata.finish_reason, response.metadata.completion_tokens
-    );
+        eprintln!(
+            "finish_reason={:?} completion_tokens={:?}",
+            response.metadata.finish_reason, response.metadata.completion_tokens
+        );
 
-    // The cap is the point: an accepted-but-ignored field would run to a
-    // natural stop well past 16 tokens.
-    assert_eq!(
-        response.metadata.finish_reason.as_deref(),
-        Some("length"),
-        "a 16-token cap on a 300-word prompt should stop on length"
-    );
+        // The cap is the point: an accepted-but-ignored field would run to a
+        // natural stop well past 16 tokens.
+        assert_eq!(
+            response.metadata.finish_reason.as_deref(),
+            Some("length"),
+            "a 16-token cap on a 300-word prompt should stop on length"
+        );
+    })
 }

@@ -70,24 +70,28 @@ async fn tool_call_count(parallel: Option<bool>) -> usize {
     response.tool_calls.map(|calls| calls.len()).unwrap_or(0)
 }
 
-#[tokio::test]
-async fn openai_avoid_caps_tool_calls_at_one() {
-    let count = tool_call_count(Some(false)).await;
-    eprintln!("openai avoid: {count} tool call(s)");
-    assert!(
-        count <= 1,
-        "avoid (disable parallel) should yield at most one tool call, got {count}"
-    );
+#[test]
+fn openai_avoid_caps_tool_calls_at_one() {
+    crate::live(async move {
+        let count = tool_call_count(Some(false)).await;
+        eprintln!("openai avoid: {count} tool call(s)");
+        assert!(
+            count <= 1,
+            "avoid (disable parallel) should yield at most one tool call, got {count}"
+        );
+    })
 }
 
-#[tokio::test]
-async fn openai_prefer_is_accepted_and_calls_tools() {
-    let count = tool_call_count(Some(true)).await;
-    eprintln!("openai prefer: {count} tool call(s)");
-    assert!(
-        count >= 1,
-        "prefer should be accepted and produce at least one tool call, got {count}"
-    );
+#[test]
+fn openai_prefer_is_accepted_and_calls_tools() {
+    crate::live(async move {
+        let count = tool_call_count(Some(true)).await;
+        eprintln!("openai prefer: {count} tool call(s)");
+        assert!(
+            count >= 1,
+            "prefer should be accepted and produce at least one tool call, got {count}"
+        );
+    })
 }
 
 /// A dropped stream says nothing about parallel-tool semantics. Use the same
@@ -114,42 +118,48 @@ where
     unreachable!("the final attempt returns its result")
 }
 
-#[tokio::test]
-async fn parallel_transport_retry_recovers_a_dropped_stream() {
-    let mut attempts = 0;
-    let result = with_transport_retries(|| {
-        attempts += 1;
-        std::future::ready(if attempts == 1 {
-            Err("error decoding response body")
-        } else {
-            Ok(2)
+#[test]
+fn parallel_transport_retry_recovers_a_dropped_stream() {
+    crate::live(async move {
+        let mut attempts = 0;
+        let result = with_transport_retries(|| {
+            attempts += 1;
+            std::future::ready(if attempts == 1 {
+                Err("error decoding response body")
+            } else {
+                Ok(2)
+            })
         })
+        .await;
+        assert_eq!(result, Ok(2));
+        assert_eq!(attempts, 2);
     })
-    .await;
-    assert_eq!(result, Ok(2));
-    assert_eq!(attempts, 2);
 }
 
-#[tokio::test]
-async fn parallel_transport_retry_still_fails_at_the_budget() {
-    let mut attempts = 0;
-    let result = with_transport_retries(|| {
-        attempts += 1;
-        std::future::ready(Err::<(), _>("error decoding response body"))
+#[test]
+fn parallel_transport_retry_still_fails_at_the_budget() {
+    crate::live(async move {
+        let mut attempts = 0;
+        let result = with_transport_retries(|| {
+            attempts += 1;
+            std::future::ready(Err::<(), _>("error decoding response body"))
+        })
+        .await;
+        assert!(result.is_err());
+        assert_eq!(attempts, TRANSPORT_ATTEMPTS);
     })
-    .await;
-    assert!(result.is_err());
-    assert_eq!(attempts, TRANSPORT_ATTEMPTS);
 }
 
-#[tokio::test]
-async fn parallel_transport_retry_does_not_hide_provider_errors() {
-    let mut attempts = 0;
-    let result = with_transport_retries(|| {
-        attempts += 1;
-        std::future::ready(Err::<(), _>("400 invalid parallel_tool_calls"))
+#[test]
+fn parallel_transport_retry_does_not_hide_provider_errors() {
+    crate::live(async move {
+        let mut attempts = 0;
+        let result = with_transport_retries(|| {
+            attempts += 1;
+            std::future::ready(Err::<(), _>("400 invalid parallel_tool_calls"))
+        })
+        .await;
+        assert!(result.is_err());
+        assert_eq!(attempts, 1);
     })
-    .await;
-    assert!(result.is_err());
-    assert_eq!(attempts, 1);
 }
