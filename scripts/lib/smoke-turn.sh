@@ -82,6 +82,29 @@ smoke_llmsim_model() {
   echo "$model"
 }
 
+# Start a session. $1 management API, $2 token, $3 agent id. The server answers
+# /health seconds before a fresh install's shard takes sessions; until then a
+# create is refused with 409 data_plane_unavailable, "try again". Only that
+# answer is retried, for up to a minute.
+smoke_create_session() {
+  local api="$1" token="$2" agent_id="$3" response status body
+  for _ in $(seq 1 30); do
+    response="$(curl -sS -w '\n%{http_code}' -X POST "$api/sessions" \
+      -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+      -d "{\"agent_id\": \"$agent_id\"}")" || return 1
+    status="${response##*$'\n'}"
+    body="${response%$'\n'*}"
+    case "$status" in
+      2??) jq -r .id <<<"$body"; return 0 ;;
+      409) grep -Eq "data_plane_unavailable|data plane did not take the session" <<<"$body" || break ;;
+      *) break ;;
+    esac
+    sleep "${SMOKE_RETRY_SECONDS:-2}"
+  done
+  printf 'session create refused (%s): %s\n' "$status" "$body" >&2
+  return 1
+}
+
 # Connect LlmSim, create an agent on it, start a session, send a message and
 # wait for the turn. $1 base URL, $2 token, $3 a name for the agent. Prints
 # the session id.
@@ -95,8 +118,7 @@ smoke_turn() {
     -d "{\"name\":\"$name\",\"system_prompt\":\"You are helpful.\",\"default_model_id\":\"$model\"}" | jq -r .id)"
   case "$agent_id" in agent_*) ;; *) fail "agent create returned '$agent_id'" ;; esac
 
-  session_id="$(curl -fsS -X POST "$api/sessions" "${auth[@]}" \
-    -d "{\"agent_id\": \"$agent_id\"}" | jq -r .id)"
+  session_id="$(smoke_create_session "$api" "$token" "$agent_id")" || fail "could not create a session"
   case "$session_id" in session_*) ;; *) fail "session create returned '$session_id'" ;; esac
   curl -fsS -X POST "$api/sessions/$session_id/messages" "${auth[@]}" \
     -d '{"message": {"role": "user", "content": [{"type": "text", "text": "Hello!"}]}}' >/dev/null \

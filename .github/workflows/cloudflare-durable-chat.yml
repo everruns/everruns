@@ -39,7 +39,7 @@ jobs:
         working-directory: examples/cloudflare-durable-chat
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: dtolnay/rust-toolchain@1.100.0
         with:
           targets: wasm32-unknown-unknown
           components: clippy

@@ -4,32 +4,25 @@ Everything here is read-only unless the user asks for a change, so run it with
 MCP `query` or the CLI. Commands are the `everruns` command language (see the
 [cli.md](cli.md)); check flags with `--help`.
 
-Start broad with a report, then drill into the agents and sessions it points at.
+Start broad with the organization's costs, then drill into the agents and
+sessions they point at.
 
-## Usage and spend: reports
+## Usage and spend
 
 ```bash
-everruns reports catalog get          # datasets, dimensions, measures, filters
-everruns reports query run --help     # one query: dataset, measures, dimensions, filters, time range
+everruns costs summary get --group-by agent,day   # this month by default; --from and --to set the window
+everruns costs summary get --agent-id <agent_id> --group-by source
+everruns agents costs get <agent_id>              # one agent, this month
+everruns sessions cost get <session_id>           # where one session's spend went
+everruns sessions stats                           # how many sessions, and their state
 ```
 
-The catalog is the source of truth; read it before writing a query. The
-datasets today:
+`--group-by` takes any of `agent`, `session`, `source` (provider and model),
+`started_by`, `basis`, `user` and `day`, comma-separated. The summary also
+counts usage that has no price and says when its groups were cut short: pass
+both on instead of presenting the total as complete.
 
-| Dataset | Answers |
-|---|---|
-| `llm_generations` | Tokens, latency, time to first token, errors by model, provider, agent or day |
-| `tool_calls` | Which tools run, how often, and how often they fail |
-| `turns`, `sessions` | Volume and outcomes of agent work |
-| `budget_postings` | Money: debits and credits against budgets |
-| `capability_usage` | Which capabilities are actually used |
-
-Group by `agent_name` or `model` and by `day` for trends. Saved reports
-(`everruns reports saved list`) are ones the organization already relies on:
-check them before building a new query.
-
-Report numbers with their time range and units, and say which dataset they
-came from.
+Report numbers with their time range and units.
 
 ## Budgets
 
@@ -46,8 +39,8 @@ confirm the subject, amount and currency with the user first, then use
 
 1. `everruns health-issues list`: problems Everruns already detected (provider
    credentials, failing integrations). `everruns health-issues get <id>` explains one.
-2. Failing work: query `turns` or `llm_generations` grouped by `agent_name` for
-   errors over the last day, then open a failing session
+2. Failing work: `everruns agents failures list <agent_id>` lists the sessions
+   with failed turns over the last day, recovered ones included. Open one
    ([debug-session.md](debug-session.md)).
 3. Per-agent checks: `everruns agents health-checks list --help`.
 

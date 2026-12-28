@@ -118,7 +118,7 @@ impl Subject for GuardrailCalibrationSubject {
             }]
         });
 
-        let hooks = GuardrailsCapability.before_tool_hooks_with_config(&config);
+        let hooks = GuardrailsCapability.before_tool_hooks(&config);
         let Some(hook) = hooks.into_iter().next() else {
             return Transcript::infra_error("guardrails contributed no pre-tool-use hook");
         };

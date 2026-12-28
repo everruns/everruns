@@ -50,11 +50,17 @@ consumer's own copy step and commits as the owner of the sync token. Each
 consumer lands it the way it lands everything else: plugins commits straight to
 main and has no branch rules, so the copy is pushed to main; landing's main
 ruleset requires a pull request (and its Cloudflare preview builds from one), so
-the copy opens a pull request that merges itself once landing's CI is green.
+the script opens a pull request there, closes older sync ones it supersedes, and
+merges it once landing's checks pass.
 The token is `SKILLS_SYNC_GITHUB_TOKEN` in Doppler: a fine-grained token with
 contents and pull-request write on plugins and landing, owned by a maintainer so
-commits carry a human identity. Without "Allow auto-merge" in landing's
-settings the PR stays open and landing's drift check keeps reporting it.
+commits carry a human identity. GitHub's auto-merge does not work here: it
+refuses a pull request that no required check holds back, and landing has none.
+When landing's checks fail, the workflow fails and the pull request stays open.
+
+A skill may only name commands in `crates/cli/contract.golden`;
+[`scripts/test-public-skill-commands.sh`](../../scripts/test-public-skill-commands.sh)
+fails the pull request that removes a command a skill still teaches.
 
 ## Rules for skill text
 

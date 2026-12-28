@@ -60,21 +60,38 @@ def severity_rank(severity: str) -> int:
 
 def get(repo: str, path: str, token: str) -> tuple[int, object]:
     """Return (status, parsed body). Error statuses come back rather than raise
-    so a 403 can be reported as a permission regression, not as "no alerts"."""
-    request = urllib.request.Request(
-        f"{API}/repos/{repo}/{path}",
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28",
-            "User-Agent": "everruns-security-alerts",
-        },
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            return response.status, json.load(response)
-    except urllib.error.HTTPError as error:
-        return error.code, None
+    so a 403 can be reported as a permission regression, not as "no alerts".
+
+    Follows `Link: rel="next"` to the end: a single page tops out at 100, and
+    this report said "100 open" for as long as there were more than that."""
+    url: str | None = f"{API}/repos/{repo}/{path}"
+    items: list = []
+    while url:
+        request = urllib.request.Request(
+            url,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "User-Agent": "everruns-security-alerts",
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                items.extend(json.load(response))
+                url = next_page(response.headers.get("Link"))
+        except urllib.error.HTTPError as error:
+            return error.code, None
+    return 200, items
+
+
+def next_page(link: str | None) -> str | None:
+    """The `rel="next"` URL of a `Link` header, or None on the last page."""
+    for part in (link or "").split(","):
+        url, _, params = part.partition(";")
+        if 'rel="next"' in params:
+            return url.strip().removeprefix("<").removesuffix(">")
+    return None
 
 
 def summarize(counts: Counter) -> str:

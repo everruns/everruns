@@ -10,6 +10,7 @@ PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 cd "$PROJECT_ROOT"
 
 python3 - <<'PY'
+import json
 import sys
 
 sys.path.insert(0, "scripts")
@@ -160,6 +161,46 @@ check("unexpected code-scanning status is fatal", ok is False and "500" in lines
 
 lines, ok = with_stub(500, None, r.dependabot_section)
 check("unexpected Dependabot status is fatal", ok is False and "500" in lines[0])
+
+
+# More than one page: the count is the total, not the page size.
+import io
+import urllib.error
+
+
+class FakeResponse(io.BytesIO):
+    def __init__(self, body, link=None):
+        super().__init__(json.dumps(body).encode())
+        self.headers = {"Link": link} if link else {}
+
+
+def with_pages(pages, fn):
+    original = r.urllib.request.urlopen
+
+    def urlopen(request, timeout):
+        page = pages[request.full_url]
+        if isinstance(page, int):
+            raise urllib.error.HTTPError(request.full_url, page, "", {}, None)
+        return FakeResponse(*page)
+
+    r.urllib.request.urlopen = urlopen
+    try:
+        return fn()
+    finally:
+        r.urllib.request.urlopen = original
+
+
+first = f"{r.API}/repos/o/r/alerts"
+second = f"{r.API}/repositories/1/alerts?after=x"
+link = f'<{first}>; rel="prev", <{second}>; rel="next"'
+status, items = with_pages(
+    {first: ([1, 2], link), second: ([3],)}, lambda: r.get("o/r", "alerts", "token")
+)
+check("every page is read", (status, items) == (200, [1, 2, 3]), f"{status} {items}")
+status, items = with_pages(
+    {first: ([1, 2], link), second: 403}, lambda: r.get("o/r", "alerts", "token")
+)
+check("a page that fails is not a partial count", (status, items) == (403, None))
 
 if failures:
     print(f"\n{len(failures)} check(s) failed")
