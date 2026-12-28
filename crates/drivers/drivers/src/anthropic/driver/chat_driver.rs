@@ -1298,10 +1298,12 @@ impl ChatDriver for AnthropicChatDriver {
             .url("models")
             .ok_or_else(|| AgentLoopError::config("Anthropic provider has no base URL"))?;
         let resolved = endpoint.resolve("GET", url, &[]).await?;
-        let mut request = self
-            .client()
-            .get(&resolved.url)
-            .header("anthropic-version", ANTHROPIC_VERSION);
+        let mut request = everruns_contracts::http_transport::streaming_request(
+            reqwest::Method::GET,
+            &resolved.url,
+        )
+        .map_err(|e| AgentLoopError::config(e.to_string()))?
+        .header("anthropic-version", ANTHROPIC_VERSION);
         for (name, value) in resolved.headers {
             request = request.header(name, value);
         }
