@@ -372,7 +372,7 @@ fn snapshot_changed(
     memo.changed((session_id, turn_id), hasher.finish())
 }
 
-pub(super) async fn emit_capability_usage_snapshot(
+pub(crate) async fn emit_capability_usage_snapshot(
     emitter: &dyn EventEmitter,
     registry: &CapabilityRegistry,
     session_id: SessionId,

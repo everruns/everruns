@@ -112,17 +112,19 @@ async fn park_and_record_result(runtime: &InProcessRuntime, session_id: SessionI
 /// `ready` input is delivered at the next reason's start. `late` input
 /// "arrives while the first reason runs": it becomes ready at that reason's
 /// end, where a reason that would finish takes it.
-struct TestInbox<'a> {
+pub(super) struct TestInbox<'a> {
     runtime: &'a InProcessRuntime,
     ready: Mutex<Vec<AcceptedTurnInput>>,
     late: Mutex<Vec<AcceptedTurnInput>>,
-    closed: AtomicBool,
+    pub(super) closed: AtomicBool,
     takes: AtomicUsize,
     parks: AtomicUsize,
+    /// The holder is draining.
+    pub(super) hand_off: AtomicBool,
 }
 
 impl<'a> TestInbox<'a> {
-    fn new(
+    pub(super) fn new(
         runtime: &'a InProcessRuntime,
         ready: Vec<AcceptedTurnInput>,
         late: Vec<AcceptedTurnInput>,
@@ -134,6 +136,7 @@ impl<'a> TestInbox<'a> {
             closed: AtomicBool::new(false),
             takes: AtomicUsize::new(0),
             parks: AtomicUsize::new(0),
+            hand_off: AtomicBool::new(false),
         }
     }
 
@@ -156,6 +159,10 @@ impl<'a> TestInbox<'a> {
 
 #[async_trait]
 impl TurnInbox for TestInbox<'_> {
+    fn should_hand_off(&self) -> bool {
+        self.hand_off.load(Ordering::SeqCst)
+    }
+
     async fn take(&self, session_id: SessionId) -> Result<Vec<MessageId>> {
         self.takes.fetch_add(1, Ordering::SeqCst);
         let inputs: Vec<_> = self.ready.lock().unwrap().drain(..).collect();
@@ -231,7 +238,7 @@ async fn resume_from_log(
         .expect("turn resumes")
 }
 
-fn count_events(events: &[everruns_core::events::Event], event_type: &str) -> usize {
+pub(super) fn count_events(events: &[everruns_core::events::Event], event_type: &str) -> usize {
     events
         .iter()
         .filter(|event| event.data.event_type() == event_type)

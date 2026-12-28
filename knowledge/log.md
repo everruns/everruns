@@ -1,5 +1,11 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-28
+
+- [Execution backends](framework/execution-backends.md): a trusted host can run a session's turns on
+  a loop of its own (`TurnLoop`), settled by the same code as the built-in one.
+  [Threat model](security/threat-model.md): TM-TOOL-071.
+
 ## 2026-12-27
 
 - [Wake checks](runtime-resources/wake-checks.md): triggers and schedules decide with a script,

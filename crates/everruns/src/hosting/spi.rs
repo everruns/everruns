@@ -3,7 +3,7 @@
 //! These are the supported Framework paths for host implementers. Their type
 //! identity is shared with Core, but hosts need no direct Core dependency. This
 //! surface is experimental alongside session hosting. It exposes storage ports,
-//! not the actor driver, planner, turn loop or runtime construction.
+//! not the actor driver, planner or runtime construction.
 //!
 //! Use one authority for admission, journals, receipts and epochs. Reader ports
 //! must refuse mutations; executor ports must check an unexpired epoch inside
@@ -47,6 +47,18 @@ pub mod storage {
 /// Durable approval request interpretation shared with Engine.
 pub mod approval {
     pub use everruns_contracts::tool_approval_types::ToolApprovalRequired;
+}
+/// Run a session's turns on a loop of the host's own. Set it in the
+/// activation hook, as `backends.extensions.hooks.turn_loop`; the Engine keeps
+/// its state in the session's records unless the host sets a store.
+#[cfg(any(not(target_arch = "wasm32"), feature = "turn-loop"))]
+pub mod turn_loop {
+    pub use everruns_contracts::tool_types::ToolCall;
+    pub use everruns_core::AssembledTurnContext;
+    pub use everruns_core::host::{
+        HostExtensions, LoopEnd, LoopOutput, LoopStep, LoopTurn, StepInput, TurnDrive, TurnLoop,
+        TurnLoopStore,
+    };
 }
 pub use everruns_contracts::ASK_USER_TOOL_NAME;
 pub use everruns_core::host::{

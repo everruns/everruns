@@ -121,9 +121,12 @@ default = []
 engine = []
 builtins = ["dep:chrono-tz"]
 ui-capabilities = ["builtins"]
-host = ["engine", "dep:zip", "dep:fs2", "dep:ignore", "dep:libc", "tokio/fs", "tokio/io-util"]
+host = ["engine", "turn-loop", "dep:zip", "dep:fs2", "dep:ignore", "dep:libc", "tokio/fs", "tokio/io-util"]
 execution-host = ["engine", "dep:zip"]
 actor-runtime = ["execution-host", "builtins"]
+# A host's own turn loop (`host::TurnLoop`). Part of `host`; a portable host opts
+# in, because isolates have a small upload limit.
+turn-loop = ["engine"]
 direct-egress = ["host", "dep:reqwest", "reqwest/blocking", "dep:ed25519-dalek"]
 process = ["host", "tokio/process", "tokio/time"]
 native-containment = ["process", "dep:tree-sitter", "dep:tree-sitter-bash", "dep:landlock", "dep:libc", "dep:seccompiler"]
@@ -193,7 +196,8 @@ name = "agent_package"
 required-features = ["agent-package-fs"]
 
 [package.metadata.docs.rs]
-features = ["agent-package-fs"]
+# `host` documents the extension points a trusted host implements.
+features = ["agent-package-fs", "host"]
 
 [[bench]]
 name = "compaction_semantics"

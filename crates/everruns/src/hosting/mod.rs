@@ -27,6 +27,8 @@ pub use everruns_contracts::runtime::input_context::InputContext;
 mod live_deltas;
 pub use live_deltas::{LiveAttempt, LiveDelta, LiveDeltaSink};
 mod settled_store;
+#[cfg(any(not(target_arch = "wasm32"), feature = "turn-loop"))]
+mod turn_loop_store;
 #[cfg(not(target_arch = "wasm32"))]
 pub use configuration::DirectoryEnvironmentFactory;
 #[doc(hidden)]

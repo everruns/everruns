@@ -95,6 +95,17 @@ pub(crate) async fn run(
                 everruns_core::host::in_process_internal_org_id(&organization),
             )));
     }
+    #[cfg(any(not(target_arch = "wasm32"), feature = "turn-loop"))]
+    {
+        let extensions = &mut backends.extensions;
+        if extensions.hooks.turn_loop.is_some() && extensions.stores.turn_loop.is_none() {
+            extensions.stores.turn_loop =
+                Some(Arc::new(super::turn_loop_store::EpochTurnLoopStore {
+                    epoch: epoch.clone(),
+                    session,
+                }));
+        }
+    }
     let live = engine.hosted_live_controls(session).await?;
     let event_sink: Arc<dyn everruns_core::host::events::EventSink> = match epoch.live_deltas() {
         Some(deltas) => Arc::new(super::live_deltas::LiveDeltaTee::new(

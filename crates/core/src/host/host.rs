@@ -41,6 +41,7 @@ use everruns_contracts::driver_registry::DriverRegistry;
 use everruns_contracts::tool_types::ToolDefinition;
 use everruns_contracts::typed_id::{AgentId, HarnessId, MessageId, ModelId, SessionId, TurnId};
 use everruns_contracts::user_facing_error::{ErrorDisclosure, UserFacingError};
+use std::ops::ControlFlow;
 use std::sync::Arc;
 use tracing::warn;
 
@@ -243,6 +244,20 @@ pub trait RuntimeHostAdapter: Send + Sync + Clone + 'static {
 
     fn reasoning_control(&self, _session_id: SessionId) -> ReasoningControl {
         ReasoningControl::default()
+    }
+
+    /// The loop that runs this host's turns in place of the built-in
+    /// reason/act loop; `None` keeps the built-in one. Read once when a
+    /// turn is driven or resumed. See [`TurnLoop`](crate::host::TurnLoop).
+    #[cfg(feature = "turn-loop")]
+    fn turn_loop(&self) -> Option<Arc<dyn crate::host::TurnLoop>> {
+        None
+    }
+
+    /// Where [`turn_loop`](Self::turn_loop) keeps its own state.
+    #[cfg(feature = "turn-loop")]
+    fn turn_loop_store(&self) -> Option<Arc<dyn crate::host::TurnLoopStore>> {
+        None
     }
 
     /// Type-erased tool services supplied by layers above the host.
@@ -962,77 +977,11 @@ pub(super) async fn run_reason<A: RuntimeHostAdapter>(
 ) -> everruns_contracts::error::Result<ReasonResult> {
     let adapter = &lifecycle.adapter;
     let org_id = lifecycle.org_id;
-    if let Some(blocker) =
-        detect_dependency_blocker(adapter, org_id, input.harness_id, input.agent_id).await?
-    {
-        lifecycle
-            .dependency_blocked(
-                input.context.turn_id,
-                input.context.input_message_id,
-                blocker,
-            )
-            .await?;
-        return Ok(blocked_reason_result(
-            blocker.message().to_string(),
-            "dependency_unavailable",
-        ));
-    }
-
-    let phase = PhaseServices::resolve(adapter, org_id, input.context.session_id, input.agent_id);
-    let budget_steer =
-        match crate::host::budget_gate::before_reason(adapter, &phase.policies, &input).await? {
-            crate::host::budget_gate::BeforeReason::Stop(stopped) => return Ok(*stopped),
-            crate::host::budget_gate::BeforeReason::Go { steer } => steer,
-        };
-
-    // A `Block` aborts the turn via the `dependency_blocked` failure path. Hosts pass the
-    // original input and later synthetic user messages, so every one crosses this boundary.
-    let mut user_prompt_message_overrides = Vec::new();
-    // Portable `additional_context` per prompt message, delivered with that
-    // message on this model request only (Agent Plugins §7.3.5 leaves
-    // persistence to the client; stored history keeps the original input).
-    let mut prompt_hook_context: Vec<(MessageId, &'static str, Vec<String>)> = Vec::new();
-    let mut prompt_hooks = None;
-    if !prompt_message_ids.is_empty()
-        && let Some(hooks) = PromptHooks::for_reason(adapter, &phase, &input).await
-    {
-        for message_id in prompt_message_ids {
-            let original = adapter
-                .message_store()
-                .get(phase.session_id, message_id)
-                .await?
-                .map(|m| m.content_to_llm_string())
-                .unwrap_or_default();
-            match hooks.check(&original).await {
-                crate::lifecycle_hooks::UserPromptDecision::Block {
-                    reason,
-                    user_message,
-                } => {
-                    lifecycle
-                        .user_prompt_blocked(
-                            input.context.turn_id,
-                            input.context.input_message_id,
-                            &reason,
-                            user_message.as_deref(),
-                        )
-                        .await?;
-                    return Ok(blocked_reason_result(
-                        user_message.unwrap_or(reason),
-                        "blocked_by_user_prompt_hook",
-                    ));
-                }
-                crate::lifecycle_hooks::UserPromptDecision::Continue { message, context } => {
-                    if message != original {
-                        user_prompt_message_overrides.push((message_id, message));
-                    }
-                    if !context.is_empty() {
-                        prompt_hook_context.push((message_id, "UserPromptSubmit", context));
-                    }
-                }
-            }
-        }
-        prompt_hooks = Some(hooks);
-    }
+    let admission = match step_admission::admit(lifecycle, &input, prompt_message_ids).await? {
+        ControlFlow::Continue(admission) => admission,
+        ControlFlow::Break(stopped) => return Ok(stopped),
+    };
+    let phase = &admission.phase;
     // Validate the executor-side registry before ReasonAtom exposes its tool
     // definitions to the model. This catches host wiring errors as
     // configuration failures instead of late tool-call failures.
@@ -1045,7 +994,7 @@ pub(super) async fn run_reason<A: RuntimeHostAdapter>(
         .await?;
     let validation_capabilities = load_execution_capabilities(
         adapter,
-        &phase,
+        phase,
         execution_capabilities::Surface::Model(&turn_inputs.snapshot),
     )
     .await?;
@@ -1060,7 +1009,7 @@ pub(super) async fn run_reason<A: RuntimeHostAdapter>(
         .is_some();
     let validation_services = runtime_tool_context_services(
         adapter,
-        &phase,
+        phase,
         Some(Arc::new(validation_capabilities.tool_registry.clone())),
         None,
         RuntimeToolCapabilityContext {
@@ -1072,9 +1021,9 @@ pub(super) async fn run_reason<A: RuntimeHostAdapter>(
         .tool_registry
         .validate_context_services(&validation_services)?;
 
-    reason_surface::augment_reason_tools(adapter, &phase, &mut turn_inputs.mcp_tool_definitions)
+    reason_surface::augment_reason_tools(adapter, phase, &mut turn_inputs.mcp_tool_definitions)
         .await?;
-    let hidden = reason_surface::hidden_reason_capabilities(adapter, &phase).await?;
+    let hidden = reason_surface::hidden_reason_capabilities(adapter, phase).await?;
     let reason_capability_registry =
         reason_surface::reason_capability_registry(adapter, query_history_allowed, &hidden);
     let context_resolver = crate::host::runtime_context::StoreTurnContextResolver::new(
@@ -1142,7 +1091,7 @@ pub(super) async fn run_reason<A: RuntimeHostAdapter>(
     if let Some(store) = recovery.compaction_checkpoint_store.clone() {
         atom = atom.with_compaction_checkpoint_store(store);
     }
-    if let Some(handle) = phase.effort.live {
+    if let Some(handle) = phase.effort.live.clone() {
         atom = atom.with_reasoning_effort_handle(handle);
     }
     if let Some(utility_llm_service) = validation_services.utility_llm_service.clone() {
@@ -1203,54 +1152,7 @@ pub(super) async fn run_reason<A: RuntimeHostAdapter>(
         ..input
     };
 
-    if !user_prompt_message_overrides.is_empty() {
-        for (message_id, message_override) in user_prompt_message_overrides {
-            let message = assembled
-                .messages
-                .iter_mut()
-                .find(|message| message.id == message_id)
-                .ok_or_else(|| {
-                    everruns_contracts::error::AgentLoopError::config(
-                        "user_prompt_submit mutation: input message not found in assembled context",
-                    )
-                })?;
-
-            // Apply enforcement mutations to provider context only, retaining
-            // persisted history as an audit record of the original content.
-            message
-                .content
-                .retain(|part| !matches!(part, ContentPart::Text(_)));
-            message
-                .content
-                .insert(0, ContentPart::text(message_override));
-        }
-    }
-    // Portable `SessionStart` runs once, before the first model request of a
-    // root session: the first reason of a session that has no reply yet.
-    if let Some(hooks) = &prompt_hooks
-        && input.iteration <= 1
-        && !hooks.session_start.is_empty()
-        && !crate::lifecycle_hooks::has_reply(&assembled.messages)
-    {
-        let context = hooks.session_start_context().await;
-        if !context.is_empty() {
-            prompt_hook_context
-                .insert(0, (input.context.input_message_id, "SessionStart", context));
-        }
-    }
-    for (message_id, event, context) in prompt_hook_context {
-        append_hook_context(&mut assembled.messages, message_id, event, &context);
-    }
-    // A usage policy's rate rule saw this work spending fast: tell the model
-    // on this request only, on the newest message (stored history is
-    // untouched; the `budget.warning` event records the note).
-    if let Some(note) = budget_steer
-        && let Some(last) = assembled.messages.last_mut()
-    {
-        last.content.push(ContentPart::text(format!(
-            "<usage_check>\n{note}\n</usage_check>"
-        )));
-    }
+    admission.apply(&input, &mut assembled).await?;
     // A model switch is otherwise visible only in `llm.generation`, which is
     // diagnostic and off the reading path. Mark it here, where every host —
     // the durable worker and the in-process framework runtime alike — resolves
@@ -1288,6 +1190,11 @@ fn append_hook_context(
         context.join("\n\n")
     )));
 }
+
+#[path = "host/step_admission.rs"]
+mod step_admission;
+#[cfg(feature = "turn-loop")]
+pub(super) use step_admission::open_model_step;
 
 #[path = "host/act_backend.rs"]
 mod act_backend;

@@ -32,7 +32,7 @@ failure domains; it does not select a different recovery protocol. See
 
 - **Port orchestration over injected services.** `everruns-contracts` and
   `everruns-core` with default features disabled, including the optional
-  `engine`, `execution-host` and `actor-runtime` features, build for wasm32.
+  `engine`, `execution-host`, `actor-runtime` and `turn-loop` features, build for wasm32.
   The portable host composes the same runtime and recovery implementation files
   as native hosts. Native filesystem/process backends, default socket/TLS transports and server
   hosting stay native. See [Shared Durable Object Execution](durable-object-native.md)
