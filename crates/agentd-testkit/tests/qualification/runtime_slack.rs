@@ -378,6 +378,7 @@ pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input
         stop_when: None,
         stop_reason: None,
         budget: None,
+        check: None,
     };
     let (status, reply) = request(
         &fleet.http,

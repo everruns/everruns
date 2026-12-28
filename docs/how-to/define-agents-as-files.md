@@ -163,6 +163,9 @@ message = "CI finished on {{github.repository}}"
 script = { script = "scan-ci-log", wake_agent_on_output = true }
 ```
 
+- A trigger's config takes the same fields as the API, `wake_if` included:
+  `wake_if = { question = "Is this finding real?", threshold = 0.6 }`. Removing
+  it from the file removes it from the trigger.
 - Names follow the saved-script rules: lowercase letters, digits, `_` and `-`,
   starting with a letter. `input_schema`, when present, is an object schema.
 - Import creates or updates each script by name. Scripts the agent saved for

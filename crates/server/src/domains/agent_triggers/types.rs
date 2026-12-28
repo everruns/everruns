@@ -7,6 +7,7 @@
 use crate::domains::agent_triggers::record::{AgentTriggerType, TriggerEventFilter};
 use chrono::{DateTime, Utc};
 use everruns_contracts::runtime::saved_scripts::ScriptRun;
+use everruns_contracts::runtime::wake_check::WakeIf;
 use everruns_core::channel::SessionBinding;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -72,10 +73,17 @@ pub struct CreateAgentTriggerRequest {
     /// Message content or `{{template}}` sent when the trigger fires.
     #[schema(example = "Run the daily digest")]
     pub message: String,
-    /// Schedule and webhook only: a saved script the trigger runs instead of
-    /// asking the model. The run is recorded under `message`.
+    /// Schedule, webhook and GitHub only: a saved script the trigger runs
+    /// instead of asking the model. The run is recorded under `message`. With
+    /// a target conversation the script is a check: it must set
+    /// `wake_agent_on_output` or `wake_agent_on_failure`, or come with `wake_if`.
     #[serde(default)]
     pub script: Option<ScriptRun>,
+    /// Yes/no question a decision model answers about each event, after the
+    /// filter and the script. The agent wakes only when the probability of
+    /// yes reaches the threshold; a check that breaks wakes it.
+    #[serde(default)]
+    pub wake_if: Option<WakeIf>,
     /// Schedule and GitHub only: the agent's channel whose conversation each run speaks
     /// in, instead of a session of the trigger's own. Needs
     /// `target_binding_key`.
@@ -164,6 +172,9 @@ pub struct UpdateAgentTriggerRequest {
     /// trigger asks the model again.
     #[serde(default)]
     pub script: Option<ScriptRun>,
+    /// Replacement wake question. An empty question removes it.
+    #[serde(default)]
+    pub wake_if: Option<WakeIf>,
     /// Replacement target channel. An empty string removes the target, so
     /// runs use a session of the trigger's own again.
     #[serde(default)]

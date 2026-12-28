@@ -3856,7 +3856,7 @@
               "oneOf": [
                 {
                   "$ref": "#/$defs/ScriptRun",
-                  "description": "Schedule and webhook only: a saved script the trigger runs instead of\nasking the model. The run is recorded under `message`."
+                  "description": "Schedule, webhook and GitHub only: a saved script the trigger runs\ninstead of asking the model. The run is recorded under `message`. With\na target conversation the script is a check: it must set\n`wake_agent_on_output` or `wake_agent_on_failure`, or come with `wake_if`."
                 },
                 {
                   "type": "null"
@@ -3906,6 +3906,17 @@
             "trigger_type": {
               "$ref": "#/$defs/AgentTriggerType",
               "description": "Trigger kind. Omitted values retain the schedule API default."
+            },
+            "wake_if": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/WakeIf",
+                  "description": "Yes/no question a decision model answers about each event, after the\nfilter and the script. The agent wakes only when the probability of\nyes reaches the threshold; a check that breaks wakes it."
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
@@ -4009,6 +4020,26 @@
           "required": [
             "path",
             "any_of"
+          ],
+          "type": "object"
+        },
+        "WakeIf": {
+          "description": "One yes/no question the organization's decision model answers before the\nagent wakes.",
+          "properties": {
+            "question": {
+              "description": "The question, answered yes to wake the agent.",
+              "example": "Does this comment ask the maintainers to do something?",
+              "type": "string"
+            },
+            "threshold": {
+              "description": "Wake at this probability of yes or above, from 0 to 1.",
+              "example": 0.5,
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "question"
           ],
           "type": "object"
         }
@@ -23625,8 +23656,39 @@
                 "string",
                 "null"
               ]
+            },
+            "wake_if": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/WakeIf",
+                  "description": "Replacement wake question. An empty question removes it."
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
+          "type": "object"
+        },
+        "WakeIf": {
+          "description": "One yes/no question the organization's decision model answers before the\nagent wakes.",
+          "properties": {
+            "question": {
+              "description": "The question, answered yes to wake the agent.",
+              "example": "Does this comment ask the maintainers to do something?",
+              "type": "string"
+            },
+            "threshold": {
+              "description": "Wake at this probability of yes or above, from 0 to 1.",
+              "example": 0.5,
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "question"
+          ],
           "type": "object"
         }
       },

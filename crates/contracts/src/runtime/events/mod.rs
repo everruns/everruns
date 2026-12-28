@@ -23,6 +23,7 @@ mod timer_data;
 mod tool_data;
 mod turn_data;
 mod usage;
+mod wake_check_data;
 
 pub use compaction_data::*;
 pub use file_voice_data::*;
@@ -38,6 +39,7 @@ pub use timer_data::*;
 pub use tool_data::*;
 pub use turn_data::*;
 pub use usage::*;
+pub use wake_check_data::*;
 
 // Input events
 pub const INPUT_MESSAGE: &str = "input.message";
@@ -78,6 +80,8 @@ pub const TURN_COMPLETION_CHECKED: &str = "turn.completion_checked";
 pub const TURN_CREDIT_SHORTFALL: &str = "turn.credit_shortfall";
 /// The agent reported a problem with its task or environment (`report_problem`).
 pub const AGENT_PROBLEM_REPORTED: &str = "agent.problem_reported";
+/// A wake check ran before the agent's model, and woke it or let it sleep.
+pub const WAKE_CHECKED: &str = "wake.checked";
 
 // Atom lifecycle events
 pub const REASON_STARTED: &str = "reason.started";
@@ -219,6 +223,7 @@ pub const VALID_EVENT_TYPES: &[&str] = &[
     TURN_COMPLETION_CHECKED,
     TURN_CREDIT_SHORTFALL,
     AGENT_PROBLEM_REPORTED,
+    WAKE_CHECKED,
     REASON_STARTED,
     REASON_COMPLETED,
     REASON_RECOVERED,
@@ -713,6 +718,8 @@ pub enum EventData {
     TurnCreditShortfall(TurnCreditShortfallData),
     /// The agent reported a problem with its task or environment.
     AgentProblemReported(AgentProblemReportedData),
+    /// A wake check decided whether the agent wakes.
+    WakeChecked(WakeCheckedData),
 
     // Session events
     SessionStarted(SessionStartedData),
@@ -935,6 +942,7 @@ event_data_kinds! {
     TurnCompletionChecked(TurnCompletionCheckedData) = TURN_COMPLETION_CHECKED,
     TurnCreditShortfall(TurnCreditShortfallData) = TURN_CREDIT_SHORTFALL,
     AgentProblemReported(AgentProblemReportedData) = AGENT_PROBLEM_REPORTED,
+    WakeChecked(WakeCheckedData) = WAKE_CHECKED,
 
     // Atom lifecycle events
     ReasonStarted(ReasonStartedData) = REASON_STARTED,
@@ -1047,6 +1055,7 @@ impl_from_event_data! {
     TurnCompletionCheckedData => TurnCompletionChecked,
     TurnCreditShortfallData => TurnCreditShortfall,
     AgentProblemReportedData => AgentProblemReported,
+    WakeCheckedData => WakeChecked,
     ReasonStartedData => ReasonStarted,
     ReasonCompletedData => ReasonCompleted,
     ReasonRecoveredData => ReasonRecovered,

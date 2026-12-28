@@ -522,10 +522,10 @@ pub struct TriggerRun<'a> {
     pub key: Option<String>,
     pub text: &'a str,
     pub origin: &'a everruns_core::message::MessageOrigin,
-    /// The saved script the run runs instead of the model (Shell Code Mode
-    /// D9), carried as the message's reserved script-run metadata; the
-    /// shard's turn runs it as a worker's does.
-    pub script: Option<&'a everruns_contracts::runtime::saved_scripts::ScriptRun>,
+    /// Reserved metadata naming what runs before or instead of the model: a
+    /// saved script (Shell Code Mode D9) or a wake check. The shard's turn
+    /// runs it as a worker's does.
+    pub before_model: Option<(String, serde_json::Value)>,
 }
 
 /// A session schedule's fire into `session`, when its org's data plane runs
@@ -592,11 +592,8 @@ impl TriggerRun<'_> {
         };
         let mut body =
             serde_json::json!({ "id": message, "text": self.text, "origin": self.origin });
-        if let Some(run) = self.script {
-            body["metadata"] = serde_json::json!({
-                everruns_contracts::runtime::saved_scripts::SCRIPT_RUN_METADATA_KEY:
-                    serde_json::to_value(run).map_err(anyhow::Error::from)?,
-            });
+        if let Some((key, value)) = &self.before_model {
+            body["metadata"] = serde_json::json!({ key: value });
         }
         for_org(cp, self.org_id)
             .await?

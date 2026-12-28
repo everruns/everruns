@@ -91,6 +91,9 @@ pub struct TriggerEventRoute<'a> {
     pub session_source: crate::domains::sessions::record::SessionSource,
     /// Saved script the event runs instead of asking the model.
     pub script: Option<&'a everruns_contracts::runtime::saved_scripts::ScriptRun>,
+    /// Question a decision model answers before the agent wakes
+    /// (`wake_check`).
+    pub wake_if: Option<&'a everruns_contracts::runtime::wake_check::WakeIf>,
     /// A channel conversation the run speaks in instead of a session of the
     /// trigger's own (schedule triggers with a target).
     pub channel: Option<ChannelRun<'a>>,
@@ -256,6 +259,7 @@ pub async fn dispatch_trigger_event(
         message_service,
         &route,
         &event,
+        delivery.id,
         request_id,
     )
     .await;
@@ -283,6 +287,12 @@ pub async fn dispatch_trigger_event(
         .ok()
         .and_then(|r| r.input_message_id)
         .map(|id| id.uuid());
+    if result.is_err()
+        && route.channel.is_some()
+        && let Err(error) = db.end_trigger_hand_off(delivery.id).await
+    {
+        tracing::warn!(%error, delivery_id = %delivery.id, "failed run may still be handed off");
+    }
     if let Err(error) = db
         .finish_agent_trigger_delivery(
             delivery.id,
@@ -305,6 +315,7 @@ async fn run(
     message_service: &MessageService,
     route: &TriggerEventRoute<'_>,
     event: &TriggerEvent,
+    delivery: uuid::Uuid,
     request_id: Option<String>,
 ) -> Result<AgentTriggerInvocationResult, CommandError> {
     let rendered_message = render_message_template(route.message_template, &event.context);
@@ -318,7 +329,8 @@ async fn run(
         .map(|run| super::script_target::rendered(run, &event.context));
     let trigger = route.trigger;
     let agent = route.agent;
-    if let Some(channel) = &route.channel {
+    let check = super::wake_check::check(script.clone(), route.wake_if, route.channel.is_some());
+    if let Some(channel) = route.channel.as_ref().filter(|_| check.is_none()) {
         let (session_id, created_session) = super::channel_target::run(
             db,
             channel,
@@ -326,6 +338,7 @@ async fn run(
             trigger.id,
             rendered_message,
             request_id,
+            None,
         )
         .await?;
         return Ok(AgentTriggerInvocationResult {
@@ -334,6 +347,20 @@ async fn run(
             created_session,
         });
     }
+    // A checked event for a conversation waits on its delivery; the check runs
+    // in a session of its own (`wake_check::hand_off` posts it).
+    let session_mode = if route.channel.is_some() {
+        db.hold_trigger_hand_off(delivery, &rendered_message)
+            .await?;
+        SessionBinding::Ephemeral
+    } else {
+        route.session_mode
+    };
+    let before_model = match (&check, &script) {
+        (Some(check), _) => check.metadata(),
+        (None, Some(script)) => script.metadata(),
+        (None, None) => None,
+    };
     let execution_context =
         resolve_trigger_execution_context(db, trigger.org_id, agent, trigger).await?;
     let (session_id, created_session) = find_or_create_trigger_session(
@@ -344,7 +371,7 @@ async fn run(
         &execution_context,
         TriggerSessionRoute {
             trigger_id: trigger.id,
-            session_mode: route.session_mode,
+            session_mode,
             subject: event.subject.as_deref(),
             source: route.session_source,
         },
@@ -360,7 +387,7 @@ async fn run(
         execution_context.harness_id,
         execution_context.owner_principal_id,
         rendered_message,
-        script.as_ref(),
+        before_model,
         request_id,
     )
     .await?;

@@ -186,7 +186,9 @@ impl StorageBackend {
     }
 
     /// The final answer of the turn that `input_message_id` started, if that
-    /// turn has finished one: the message content, as stored.
+    /// turn has finished one: the message content, as stored. A fire its wake
+    /// check skipped has none: nothing woke, so it says nothing about runs that
+    /// go nowhere.
     pub async fn turn_final_output(
         &self,
         session_id: Uuid,
@@ -197,10 +199,15 @@ impl StorageBackend {
              FROM events
              WHERE session_id = $1 AND event_type = 'output.message.completed'
                AND context->>'input_message_id' = $2
+               AND NOT EXISTS (
+                   SELECT 1 FROM wake_check_results r
+                    WHERE r.session_id = $1 AND r.input_message_id = $3
+                      AND r.result->>'outcome' = 'skipped')
              ORDER BY sequence DESC LIMIT 1",
         )
         .bind(session_id)
         .bind(input_message_id.to_string())
+        .bind(input_message_id)
         .fetch_optional(self.database().pool())
         .await?)
     }

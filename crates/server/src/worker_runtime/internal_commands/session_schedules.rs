@@ -83,6 +83,7 @@ impl<T: InternalCommandTransport> SessionScheduleStore for CommandSessionSchedul
                     "max_runs": bounds.max_runs,
                     "stop_when": bounds.stop_when,
                     "budget_usd": bounds.budget_usd,
+                    "check": bounds.check,
                 }),
             )
             .await

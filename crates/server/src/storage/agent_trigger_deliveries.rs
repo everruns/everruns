@@ -32,6 +32,20 @@ pub struct AgentTriggerDeliveryRow {
     pub sender_association: Option<String>,
 }
 
+/// A checked event claimed for its channel conversation
+/// (`domains::agent_triggers::wake_check`).
+#[derive(Debug, Clone, FromRow)]
+pub struct PendingHandOffRow {
+    pub id: Uuid,
+    pub org_id: i64,
+    pub trigger_id: TriggerId,
+    pub created_at: DateTime<Utc>,
+    /// The trigger's rendered message.
+    pub text: String,
+    /// What the check decided; none when it never reported.
+    pub result: Option<serde_json::Value>,
+}
+
 #[derive(Debug, Clone)]
 pub struct CreateAgentTriggerDeliveryRow {
     pub org_id: i64,

@@ -513,6 +513,7 @@ impl everruns_core::session_services::SessionScheduleStore for TestScheduleStore
             stop_when: None,
             stop_reason: None,
             budget: None,
+            check: None,
         };
         self.schedules.lock().unwrap().push(schedule.clone());
         Ok(schedule)

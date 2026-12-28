@@ -20,7 +20,7 @@ use everruns_contracts::typed_id::{LeasedResourceId, ScheduleId, SessionId};
 const SESSION_SCHEDULE_COLUMNS: &str = "id, public_id, org_id, session_id, owner_principal_id, \
      resolved_owner_user_id, description, cron_expression, scheduled_at, timezone, enabled, \
      next_trigger_at, last_triggered_at, trigger_count, claimed_by, claimed_at, created_at, \
-     updated_at, deleted_at, ends_at, max_runs, stop_when, stop_reason";
+     updated_at, deleted_at, ends_at, max_runs, stop_when, stop_reason, wake_check";
 
 const LEASED_RESOURCE_COLUMNS: &str = "id, public_id, org_id, session_id, provider, \
      resource_type, external_id, display_name, status, owner_user_id, connection_id, \
@@ -41,8 +41,8 @@ impl Database {
 
         let row = sqlx::query_as::<_, SessionScheduleRow>(sqlx::AssertSqlSafe(format!(
             r#"
-            INSERT INTO session_schedules (id, public_id, org_id, session_id, owner_principal_id, resolved_owner_user_id, description, cron_expression, scheduled_at, timezone, next_trigger_at, ends_at, max_runs, stop_when)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+            INSERT INTO session_schedules (id, public_id, org_id, session_id, owner_principal_id, resolved_owner_user_id, description, cron_expression, scheduled_at, timezone, next_trigger_at, ends_at, max_runs, stop_when, wake_check)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
             RETURNING {SESSION_SCHEDULE_COLUMNS}
             "#
         )))
@@ -60,6 +60,7 @@ impl Database {
         .bind(input.ends_at)
         .bind(input.max_runs)
         .bind(&input.stop_when)
+        .bind(&input.wake_check)
         .fetch_one(&self.pool)
         .await?;
 
@@ -103,8 +104,8 @@ impl Database {
         let public_id = id.to_string();
         let row = sqlx::query_as::<_, SessionScheduleRow>(sqlx::AssertSqlSafe(format!(
             r#"
-            INSERT INTO session_schedules (id, public_id, org_id, session_id, owner_principal_id, resolved_owner_user_id, description, cron_expression, scheduled_at, timezone, next_trigger_at, ends_at, max_runs, stop_when)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+            INSERT INTO session_schedules (id, public_id, org_id, session_id, owner_principal_id, resolved_owner_user_id, description, cron_expression, scheduled_at, timezone, next_trigger_at, ends_at, max_runs, stop_when, wake_check)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
             RETURNING {SESSION_SCHEDULE_COLUMNS}
             "#
         )))
@@ -122,6 +123,7 @@ impl Database {
         .bind(input.ends_at)
         .bind(input.max_runs)
         .bind(&input.stop_when)
+        .bind(&input.wake_check)
         .fetch_one(&mut *tx)
         .await?;
 

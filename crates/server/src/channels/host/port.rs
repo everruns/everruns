@@ -278,6 +278,16 @@ impl ChannelSessionPort for ServerChannelPort {
             crate::channels::slack::session_schedules::take_scheduled_message_id(
                 &mut message.metadata,
             );
+        // Only a session schedule's fire may carry a wake check through a
+        // channel; anyone else's input loses the key.
+        let wake_check = message
+            .metadata
+            .as_mut()
+            .and_then(|metadata| {
+                metadata
+                    .remove_entry(everruns_contracts::runtime::wake_check::WAKE_CHECK_METADATA_KEY)
+            })
+            .filter(|_| scheduled_message_id.is_some());
         // A durable input id also names Slack schedule messages. Only the
         // email intake receipt authorizes consuming an inbox delivery.
         if let Some(intake) = email_intake_id {
@@ -367,12 +377,15 @@ impl ChannelSessionPort for ServerChannelPort {
                     .await?;
             }
             let cp = self.messages.data_plane();
+            if let Some((key, value)) = wake_check {
+                message = message.with_metadata(key, value);
+            }
             return dp.send(&cp, &message, Some(id), &event_metadata).await;
         }
         let tags = (!message.tags.is_empty()).then_some(message.tags);
         let created = self
             .messages
-            .create(
+            .create_with_wake_check(
                 CreateMessageContext {
                     runtime_subject_principal_id: subject,
                     org_id: context.org_id,
@@ -395,6 +408,7 @@ impl ChannelSessionPort for ServerChannelPort {
                     external_actor: message.external_actor,
                     client_message_id,
                 },
+                wake_check,
             )
             .await
             .map_err(ChannelError::Other)?;

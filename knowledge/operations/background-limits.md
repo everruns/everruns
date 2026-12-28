@@ -39,6 +39,8 @@ capacity or an explicit unavailable error; it never invents an empty count.
 - Agent ceiling: 7 days and 96 runs. At the 5 minute minimum interval 96 runs
   is 8 hours, so a longer wait needs a longer interval.
 - One-shot schedules fire once (`max_runs` 1).
+- A fire whose [wake check](../runtime-resources/wake-checks.md) skipped still
+  counts as a run, but not as one that achieved nothing for runaway detection.
 - The limits are visible to the model before it calls, in the tool
   description and as `maximum` in the argument schema, again in validation
   errors, and the tool result echoes what was granted.

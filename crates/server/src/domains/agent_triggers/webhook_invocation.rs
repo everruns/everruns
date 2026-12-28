@@ -151,6 +151,7 @@ pub(super) async fn dispatch_webhook(
             filter: config.filter.as_ref(),
             session_source: crate::domains::sessions::record::SessionSource::Webhook,
             script: config.script.as_ref(),
+            wake_if: config.wake_if.as_ref(),
             channel: None,
         },
         event,

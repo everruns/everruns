@@ -71,6 +71,16 @@ impl std::fmt::Debug for SavedScripts {
 /// only the platform, for a trigger that targets a script, can set it.
 pub const SCRIPT_RUN_METADATA_KEY: &str = "everruns_script_run";
 
+impl ScriptRun {
+    /// The reserved metadata entry that makes a message run this script.
+    pub fn metadata(&self) -> Option<(String, Value)> {
+        Some((
+            SCRIPT_RUN_METADATA_KEY.to_string(),
+            serde_json::to_value(self).ok()?,
+        ))
+    }
+}
+
 /// A saved script a trigger runs instead of sending its message to the model.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

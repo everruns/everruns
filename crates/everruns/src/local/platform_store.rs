@@ -115,12 +115,15 @@ pub trait LocalSessionRunner: Send + Sync {
     /// `origin` is the schedule origin the server's scheduler writes too
     /// (`SessionSchedule::fire_origin`); runners that admit metadata store it
     /// on the input, since the engine recognizes scheduled turns by it.
+    /// `check` is the schedule's wake check, stored the same way; a runner
+    /// that ignores it wakes the agent at every occurrence.
     async fn deliver_occurrence(
         &self,
         session_id: SessionId,
         content: &str,
         _occurrence: everruns_contracts::typed_id::MessageId,
         _origin: &everruns_contracts::message_origin::MessageOrigin,
+        _check: Option<&everruns_contracts::runtime::wake_check::WakeCheck>,
     ) -> Result<()> {
         self.send_message(session_id, content).await
     }

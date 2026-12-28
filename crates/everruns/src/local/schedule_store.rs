@@ -246,6 +246,7 @@ impl LocalScheduleStore {
             stop_when: None,
             stop_reason: None,
             budget: None,
+            check: None,
         };
         if schedule.cron_expression.is_some() {
             schedule.next_trigger_at = Some(next_cron_trigger(&schedule, now)?);
@@ -796,6 +797,7 @@ impl SessionScheduleStore for LocalScheduleStore {
         schedule.ends_at = bounds.ends_at;
         schedule.max_runs = bounds.max_runs;
         schedule.stop_when = bounds.stop_when;
+        schedule.check = bounds.check;
         let snapshot = serde_json::to_string(&schedule)
             .map_err(|e| ScheduleLimitError::Store(AgentLoopError::from(LocalError::from(e))))?;
         let metadata_json = serde_json::to_string(&Value::Object(Default::default()))

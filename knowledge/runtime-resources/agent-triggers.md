@@ -96,6 +96,10 @@ A schedule or webhook trigger with a `script` runs that
 dispatched with a reserved script-run marker, and that turn makes one `bash`
 call and no model call ([tools in shell D9](../execution/shell-code-mode.md)).
 
+A trigger with a `wake_if` question, or with a script in front of a channel
+conversation, checks the event before the agent's model runs; see
+[wake checks](wake-checks.md).
+
 ## Event pipeline
 
 Every trigger fire is an event, and every event takes one path, owned by

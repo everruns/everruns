@@ -96,6 +96,11 @@ pub(super) async fn reserve(
     let Some(target) = config.target.as_ref() else {
         return Ok(None);
     };
+    // A checked occurrence runs in a session of the trigger's own first
+    // (`wake_check`), like any trigger without a conversation.
+    if config.script.is_some() || config.wake_if.is_some() {
+        return Ok(None);
+    }
     let cp = crate::domains::data_plane::ControlPlane::from_env(db.clone());
     if !crate::domains::data_plane::sessions::on_data_plane(&cp, agent.org_id).await?
         || crate::domains::data_plane::sessions::runs_on_custom_worker(db, Some(agent.id)).await?

@@ -429,6 +429,18 @@ pub(super) async fn execute_with_fallback(call: Call<'_>) -> CallOutcome {
             };
         }
     }
+    // A message with a wake check reaches the model only when it passes.
+    match super::wake_check::before_model(atom, context, &mut assembled).await {
+        Ok(None) => {}
+        ended => {
+            return CallOutcome {
+                disclosure,
+                error_context,
+                error_hooks,
+                result: ended.map(Option::unwrap_or_default),
+            };
+        }
+    }
     let mut balance_checked = true;
     if let Some(check) = credit_check {
         match super::phase::credit::before_call(atom, context, &assembled, check).await {

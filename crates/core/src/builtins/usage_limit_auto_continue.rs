@@ -363,6 +363,7 @@ mod tests {
                 stop_when: None,
                 stop_reason: None,
                 budget: None,
+                check: None,
             })
         }
 

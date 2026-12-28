@@ -350,6 +350,7 @@ async fn cancel_monitor_task_cancels_linked_schedule() {
             ends_at: None,
             max_runs: None,
             stop_when: None,
+            wake_check: None,
         })
         .await
         .unwrap();
@@ -757,6 +758,7 @@ async fn cancel_terminal_monitor_task_skips_executor() {
             ends_at: None,
             max_runs: None,
             stop_when: None,
+            wake_check: None,
         })
         .await
         .unwrap();

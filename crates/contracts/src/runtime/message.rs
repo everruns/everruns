@@ -887,6 +887,7 @@ pub fn strip_reserved_message_metadata(
         map.remove(CLIENT_MESSAGE_ID_METADATA_KEY);
         map.remove(TRUSTED_PROVENANCE_METADATA_KEY);
         map.remove(super::saved_scripts::SCRIPT_RUN_METADATA_KEY);
+        map.remove(super::wake_check::WAKE_CHECK_METADATA_KEY);
         if map.is_empty() {
             *metadata = None;
         }
