@@ -67,6 +67,8 @@ mod memory;
 mod namespaces;
 #[path = "install/stream_batches.rs"]
 mod stream_batches;
+#[path = "install/triggers.rs"]
+mod triggers;
 use memory::{MEMORY_BUDGET_MB, memory_context};
 
 fn config(data: &std::path::Path, dev: bool, auth: Auth) -> ServeConfig {

@@ -381,6 +381,7 @@ impl Node {
         tokio::spawn(self.clone().catchup_loop());
         tokio::spawn(self.clone().register_loop());
         tokio::spawn(self.clone().rebalance_loop());
+        tokio::spawn(crate::triggers::trigger_loop(self.clone()));
         tokio::spawn(self.clone().slot_cleanup_loop());
         tokio::spawn(self.clone().control_loop());
         tokio::spawn(self.clone().tenants_loop());
