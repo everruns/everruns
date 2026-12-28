@@ -158,91 +158,95 @@ fn assert_thread(response: &LlmResponse, previous: Option<&LlmResponse>, native_
 #[rstest]
 #[case::streaming(false)]
 #[case::native_json(true)]
-#[tokio::test]
-async fn real_threads_retain_context_across_delta_only_turns(#[case] native_json: bool) {
-    let (provider, _) = live_provider();
-    let config = config(native_json);
-    let token = uuid::Uuid::new_v4().to_string();
-    let mut messages = remember(&token);
-    let mut previous = call(&provider, &messages, &config).await;
-    assert_thread(&previous, None, native_json);
-    for _ in 0..2 {
-        append_assistant(&mut messages, &previous);
-        messages.push(Message::text(
-            MessageRole::User,
-            "Return only the token I asked you to remember.",
-        ));
-        let response = call(&provider, &messages, &config).await;
-        assert_thread(&response, Some(&previous), native_json);
-        assert!(
-            !response.metadata.request_body.as_ref().unwrap()["messages"]
-                .to_string()
-                .contains(&token),
-            "the token must come from provider state, not the outgoing delta"
+#[test]
+fn real_threads_retain_context_across_delta_only_turns(#[case] native_json: bool) {
+    crate::live(async move {
+        let (provider, _) = live_provider();
+        let config = config(native_json);
+        let token = uuid::Uuid::new_v4().to_string();
+        let mut messages = remember(&token);
+        let mut previous = call(&provider, &messages, &config).await;
+        assert_thread(&previous, None, native_json);
+        for _ in 0..2 {
+            append_assistant(&mut messages, &previous);
+            messages.push(Message::text(
+                MessageRole::User,
+                "Return only the token I asked you to remember.",
+            ));
+            let response = call(&provider, &messages, &config).await;
+            assert_thread(&response, Some(&previous), native_json);
+            assert!(
+                !response.metadata.request_body.as_ref().unwrap()["messages"]
+                    .to_string()
+                    .contains(&token),
+                "the token must come from provider state, not the outgoing delta"
+            );
+            assert!(
+                response.text.contains(&token),
+                "provider must recover the token from its thread"
+            );
+            previous = response;
+        }
+        println!(
+            "live threads: native_json={native_json}, create + two delta continuations retained context"
         );
-        assert!(
-            response.text.contains(&token),
-            "provider must recover the token from its thread"
-        );
-        previous = response;
-    }
-    println!(
-        "live threads: native_json={native_json}, create + two delta continuations retained context"
-    );
+    })
 }
 
-#[tokio::test]
-async fn real_thread_continues_with_tool_result_without_resending_tools() {
-    let (provider, _) = live_provider();
-    let mut config = config(false);
-    config.tools = vec![ToolDefinition::function(
-        "lookup_code",
-        "Return the synthetic verification code.",
-        json!({"type":"object","properties":{},"additionalProperties":false}),
-    )];
-    let mut messages = vec![
-        Message::text(
-            MessageRole::System,
-            "Call lookup_code exactly once to answer. After its result, return the code verbatim and do not call tools again.",
-        ),
-        Message::text(
-            MessageRole::User,
-            "What is the verification code? Use lookup_code.",
-        ),
-    ];
-    let first = call(&provider, &messages, &config).await;
-    assert_thread(&first, None, false);
-    assert!(first.metadata.request_body.as_ref().unwrap()["tools"].is_array());
-    let calls = first
-        .tool_calls
-        .as_ref()
-        .expect("real model must call the tool");
-    assert_eq!(
-        first.metadata.provider_finish_reason.as_deref(),
-        Some("tool_use")
-    );
-    assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].name, "lookup_code");
-    let token = uuid::Uuid::new_v4().to_string();
-    append_assistant(&mut messages, &first);
-    let mut result = Message::text(MessageRole::Tool, &token);
-    result.tool_call_id = Some(calls[0].id.clone());
-    messages.push(result);
-    let second = call(&provider, &messages, &config).await;
-    assert_thread(&second, Some(&first), false);
-    let body = second.metadata.request_body.as_ref().unwrap();
-    assert_eq!(body["messages"][0]["content"][0]["type"], "tool_result");
-    assert_eq!(
-        body["messages"][0]["content"][0]["tool_use_id"],
-        calls[0].id
-    );
-    assert!(second.text.contains(&token));
-    assert_eq!(
-        second.metadata.provider_finish_reason.as_deref(),
-        Some("end_turn")
-    );
-    assert!(second.tool_calls.as_ref().is_none_or(Vec::is_empty));
-    println!("live threads: tool-result delta accepted with tools and assistant call omitted");
+#[test]
+fn real_thread_continues_with_tool_result_without_resending_tools() {
+    crate::live(async move {
+        let (provider, _) = live_provider();
+        let mut config = config(false);
+        config.tools = vec![ToolDefinition::function(
+            "lookup_code",
+            "Return the synthetic verification code.",
+            json!({"type":"object","properties":{},"additionalProperties":false}),
+        )];
+        let mut messages = vec![
+            Message::text(
+                MessageRole::System,
+                "Call lookup_code exactly once to answer. After its result, return the code verbatim and do not call tools again.",
+            ),
+            Message::text(
+                MessageRole::User,
+                "What is the verification code? Use lookup_code.",
+            ),
+        ];
+        let first = call(&provider, &messages, &config).await;
+        assert_thread(&first, None, false);
+        assert!(first.metadata.request_body.as_ref().unwrap()["tools"].is_array());
+        let calls = first
+            .tool_calls
+            .as_ref()
+            .expect("real model must call the tool");
+        assert_eq!(
+            first.metadata.provider_finish_reason.as_deref(),
+            Some("tool_use")
+        );
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].name, "lookup_code");
+        let token = uuid::Uuid::new_v4().to_string();
+        append_assistant(&mut messages, &first);
+        let mut result = Message::text(MessageRole::Tool, &token);
+        result.tool_call_id = Some(calls[0].id.clone());
+        messages.push(result);
+        let second = call(&provider, &messages, &config).await;
+        assert_thread(&second, Some(&first), false);
+        let body = second.metadata.request_body.as_ref().unwrap();
+        assert_eq!(body["messages"][0]["content"][0]["type"], "tool_result");
+        assert_eq!(
+            body["messages"][0]["content"][0]["tool_use_id"],
+            calls[0].id
+        );
+        assert!(second.text.contains(&token));
+        assert_eq!(
+            second.metadata.provider_finish_reason.as_deref(),
+            Some("end_turn")
+        );
+        assert!(second.tool_calls.as_ref().is_none_or(Vec::is_empty));
+        println!("live threads: tool-result delta accepted with tools and assistant call omitted");
+    })
 }
 
 async fn raw_request(body: &Value) -> (reqwest::StatusCode, Value) {
@@ -266,62 +270,66 @@ async fn raw_request(body: &Value) -> (reqwest::StatusCode, Value) {
     )
 }
 
-#[tokio::test]
-async fn real_consumed_thread_replays_history_then_continues_again() {
-    let (provider, requests) = live_provider();
-    let config = config(true);
-    let token = uuid::Uuid::new_v4().to_string();
-    let mut messages = remember(&token);
-    let first = call(&provider, &messages, &config).await;
-    assert_thread(&first, None, true);
+#[test]
+fn real_consumed_thread_replays_history_then_continues_again() {
+    crate::live(async move {
+        let (provider, requests) = live_provider();
+        let config = config(true);
+        let token = uuid::Uuid::new_v4().to_string();
+        let mut messages = remember(&token);
+        let first = call(&provider, &messages, &config).await;
+        assert_thread(&first, None, true);
 
-    // Consume the ID outside this driver, reproducing a response lost by a
-    // client after the server committed it. Both the success and the subsequent
-    // rejection below come from Anthropic, not an injected error fixture.
-    let mut continuation = first.metadata.request_body.clone().unwrap();
-    continuation.as_object_mut().unwrap().remove("system");
-    continuation.as_object_mut().unwrap().remove("tools");
-    continuation["thread"] =
-        json!({"type":"continue","previous_message_id":first.metadata.response_id});
-    continuation["messages"] =
-        json!([{"role":"user","content":"Return only the token I asked you to remember."}]);
-    let (status, response) = raw_request(&continuation).await;
-    assert!(
-        status.is_success(),
-        "real continuation rejected: {status} {response}"
-    );
-    assert_eq!(response["stop_reason"], "end_turn");
-    assert!(response["content"].to_string().contains(&token));
-    let (status, error) = raw_request(&continuation).await;
-    assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{error}");
-    assert_eq!(
-        error["error"]["details"]["error_code"], "thread_already_continued",
-        "{error}"
-    );
+        // Consume the ID outside this driver, reproducing a response lost by a
+        // client after the server committed it. Both the success and the subsequent
+        // rejection below come from Anthropic, not an injected error fixture.
+        let mut continuation = first.metadata.request_body.clone().unwrap();
+        continuation.as_object_mut().unwrap().remove("system");
+        continuation.as_object_mut().unwrap().remove("tools");
+        continuation["thread"] =
+            json!({"type":"continue","previous_message_id":first.metadata.response_id});
+        continuation["messages"] =
+            json!([{"role":"user","content":"Return only the token I asked you to remember."}]);
+        let (status, response) = raw_request(&continuation).await;
+        assert!(
+            status.is_success(),
+            "real continuation rejected: {status} {response}"
+        );
+        assert_eq!(response["stop_reason"], "end_turn");
+        assert!(response["content"].to_string().contains(&token));
+        let (status, error) = raw_request(&continuation).await;
+        assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{error}");
+        assert_eq!(
+            error["error"]["details"]["error_code"], "thread_already_continued",
+            "{error}"
+        );
 
-    append_assistant(&mut messages, &first);
-    messages.push(Message::text(
-        MessageRole::User,
-        "Return only the token I asked you to remember.",
-    ));
-    let replay = call(&provider, &messages, &config).await;
-    assert_thread(&replay, None, true);
-    assert!(replay.text.contains(&token));
-    let attempts = requests.lock().unwrap().clone();
-    assert_eq!(
-        attempts.len(),
-        3,
-        "create, rejected continue, exactly one replay"
-    );
-    assert_eq!(attempts[1]["thread"], continuation["thread"]);
-    assert_eq!(attempts[1]["messages"].as_array().unwrap().len(), 1);
-    assert_eq!(attempts[2]["messages"].as_array().unwrap().len(), 3);
-    assert!(attempts[2]["messages"].to_string().contains(&token));
+        append_assistant(&mut messages, &first);
+        messages.push(Message::text(
+            MessageRole::User,
+            "Return only the token I asked you to remember.",
+        ));
+        let replay = call(&provider, &messages, &config).await;
+        assert_thread(&replay, None, true);
+        assert!(replay.text.contains(&token));
+        let attempts = requests.lock().unwrap().clone();
+        assert_eq!(
+            attempts.len(),
+            3,
+            "create, rejected continue, exactly one replay"
+        );
+        assert_eq!(attempts[1]["thread"], continuation["thread"]);
+        assert_eq!(attempts[1]["messages"].as_array().unwrap().len(), 1);
+        assert_eq!(attempts[2]["messages"].as_array().unwrap().len(), 3);
+        assert!(attempts[2]["messages"].to_string().contains(&token));
 
-    append_assistant(&mut messages, &replay);
-    messages.push(Message::text(MessageRole::User, "Repeat the token only."));
-    let last = call(&provider, &messages, &config).await;
-    assert_thread(&last, Some(&replay), true);
-    assert!(last.text.contains(&token));
-    println!("live threads: real thread_already_continued -> full replay -> delta continuation");
+        append_assistant(&mut messages, &replay);
+        messages.push(Message::text(MessageRole::User, "Repeat the token only."));
+        let last = call(&provider, &messages, &config).await;
+        assert_thread(&last, Some(&replay), true);
+        assert!(last.text.contains(&token));
+        println!(
+            "live threads: real thread_already_continued -> full replay -> delta continuation"
+        );
+    })
 }

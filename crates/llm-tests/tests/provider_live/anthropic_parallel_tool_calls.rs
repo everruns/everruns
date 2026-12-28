@@ -68,22 +68,26 @@ async fn tool_call_count(parallel: Option<bool>) -> usize {
     response.tool_calls.map(|calls| calls.len()).unwrap_or(0)
 }
 
-#[tokio::test]
-async fn anthropic_avoid_caps_tool_calls_at_one() {
-    let count = tool_call_count(Some(false)).await;
-    eprintln!("anthropic avoid: {count} tool call(s)");
-    assert!(
-        count <= 1,
-        "avoid (disable_parallel_tool_use) should yield at most one tool call, got {count}"
-    );
+#[test]
+fn anthropic_avoid_caps_tool_calls_at_one() {
+    crate::live(async move {
+        let count = tool_call_count(Some(false)).await;
+        eprintln!("anthropic avoid: {count} tool call(s)");
+        assert!(
+            count <= 1,
+            "avoid (disable_parallel_tool_use) should yield at most one tool call, got {count}"
+        );
+    })
 }
 
-#[tokio::test]
-async fn anthropic_prefer_is_accepted_and_calls_tools() {
-    let count = tool_call_count(Some(true)).await;
-    eprintln!("anthropic prefer: {count} tool call(s)");
-    assert!(
-        count >= 1,
-        "prefer should be accepted and produce at least one tool call, got {count}"
-    );
+#[test]
+fn anthropic_prefer_is_accepted_and_calls_tools() {
+    crate::live(async move {
+        let count = tool_call_count(Some(true)).await;
+        eprintln!("anthropic prefer: {count} tool call(s)");
+        assert!(
+            count >= 1,
+            "prefer should be accepted and produce at least one tool call, got {count}"
+        );
+    })
 }

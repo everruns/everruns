@@ -65,26 +65,27 @@ impl NativeAsyncExecutor for LiveLookups {
 }
 
 /// Bounded synthetic acceptance: no repository content is sent to the provider.
-#[tokio::test]
-async fn native_async_astra_live_function_and_custom_calls() {
-    let key = std::env::var("OPENAI_API_KEY").expect("OPENAI_API_KEY is required");
-    // Each attempt starts from a fresh journal and executor, so a retried run
-    // proves the whole flow again rather than resuming a half-finished one.
-    let (_directory, executor, coordinator, text) = 'attempts: {
-        for attempt in 1..=TRANSPORT_ATTEMPTS {
-            let directory = tempfile::tempdir().unwrap();
-            let executor = Arc::new(LiveLookups(std::sync::Mutex::new(Default::default())));
-            let mut coordinator = NativeAsyncCoordinator::open(
-                Box::new(FileNativeAsyncJournal::open(directory.path()).unwrap()),
-                executor.clone(),
-                2,
-                true,
-            )
-            .await
-            .unwrap();
-            let mut text = String::new();
-            let key = key.clone();
-            let outcome = tokio::time::timeout(std::time::Duration::from_secs(90), coordinator.run(
+#[test]
+fn native_async_astra_live_function_and_custom_calls() {
+    crate::live(async move {
+        let key = std::env::var("OPENAI_API_KEY").expect("OPENAI_API_KEY is required");
+        // Each attempt starts from a fresh journal and executor, so a retried run
+        // proves the whole flow again rather than resuming a half-finished one.
+        let (_directory, executor, coordinator, text) = 'attempts: {
+            for attempt in 1..=TRANSPORT_ATTEMPTS {
+                let directory = tempfile::tempdir().unwrap();
+                let executor = Arc::new(LiveLookups(std::sync::Mutex::new(Default::default())));
+                let mut coordinator = NativeAsyncCoordinator::open(
+                    Box::new(FileNativeAsyncJournal::open(directory.path()).unwrap()),
+                    executor.clone(),
+                    2,
+                    true,
+                )
+                .await
+                .unwrap();
+                let mut text = String::new();
+                let key = key.clone();
+                let outcome = tokio::time::timeout(std::time::Duration::from_secs(90), coordinator.run(
                 4,
                 move |delivery, latest| {
                     let mut options = NativeAsyncTools::default().function("lookup")
@@ -103,46 +104,49 @@ async fn native_async_astra_live_function_and_custom_calls() {
                 },
                 |event| if let LlmStreamEvent::TextDelta(delta) = event { text.push_str(&delta); },
             )).await.expect("bounded live acceptance timed out");
-            match outcome {
-                Ok(_) => break 'attempts (directory, executor, coordinator, text),
-                Err(error)
-                    if attempt < TRANSPORT_ATTEMPTS
-                        && is_transient_transport(&error.to_string()) =>
-                {
-                    eprintln!(
-                        "native async attempt {attempt}/{TRANSPORT_ATTEMPTS} lost to transport: {error}; retrying"
-                    );
-                }
-                Err(error) => {
-                    panic!("native async attempt {attempt}/{TRANSPORT_ATTEMPTS} failed: {error:?}")
+                match outcome {
+                    Ok(_) => break 'attempts (directory, executor, coordinator, text),
+                    Err(error)
+                        if attempt < TRANSPORT_ATTEMPTS
+                            && is_transient_transport(&error.to_string()) =>
+                    {
+                        eprintln!(
+                            "native async attempt {attempt}/{TRANSPORT_ATTEMPTS} lost to transport: {error}; retrying"
+                        );
+                    }
+                    Err(error) => {
+                        panic!(
+                            "native async attempt {attempt}/{TRANSPORT_ATTEMPTS} failed: {error:?}"
+                        )
+                    }
                 }
             }
-        }
-        unreachable!("the last attempt either succeeds or panics")
-    };
-    let state = coordinator.checkpoint();
-    assert!(state.can_complete(), "all outputs need provider receipts");
-    assert_eq!(state.calls.len(), 2, "both requested tools must run once");
-    assert!(state.calls.values().all(|pending| pending.call.is_async()));
-    assert!(state.calls.values().any(
+            unreachable!("the last attempt either succeeds or panics")
+        };
+        let state = coordinator.checkpoint();
+        assert!(state.can_complete(), "all outputs need provider receipts");
+        assert_eq!(state.calls.len(), 2, "both requested tools must run once");
+        assert!(state.calls.values().all(|pending| pending.call.is_async()));
+        assert!(state.calls.values().any(
         |pending| matches!(&pending.call, NativeToolCall::Function {name, ..} if name == "lookup")
     ));
-    assert!(state.calls.values().any(|pending| matches!(&pending.call, NativeToolCall::Custom {name, input, ..} if name == "raw_lookup" && !input.is_empty())));
-    for (id, pending) in &state.calls {
-        assert_eq!(
-            executor.0.lock().unwrap().get(id),
-            Some(&pending.call),
-            "persisted raw call must match executor input exactly"
+        assert!(state.calls.values().any(|pending| matches!(&pending.call, NativeToolCall::Custom {name, input, ..} if name == "raw_lookup" && !input.is_empty())));
+        for (id, pending) in &state.calls {
+            assert_eq!(
+                executor.0.lock().unwrap().get(id),
+                Some(&pending.call),
+                "persisted raw call must match executor input exactly"
+            );
+            assert!(
+                text.contains(&format!("result for {id}")),
+                "final response must use each original-call output"
+            );
+        }
+        println!(
+            "live Astra: function/custom calls delivered; {} responses; all original-call outputs reflected",
+            state.completed_responses
         );
-        assert!(
-            text.contains(&format!("result for {id}")),
-            "final response must use each original-call output"
-        );
-    }
-    println!(
-        "live Astra: function/custom calls delivered; {} responses; all original-call outputs reflected",
-        state.completed_responses
-    );
+    })
 }
 
 #[test]
