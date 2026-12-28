@@ -26,7 +26,7 @@ sandbox, and each mount's access is limited to its own session and sandbox.
 
 Self-hosted installs [turn it on](/agentd/production/#sandbox-file-mounts) by giving the deployment a public address the
 provider can reach (`publicUrl` in the Helm chart, `PUBLIC_APP_URL` in Docker
-Compose). Sandboxes created before that, and other providers, keep the
+Compose), and a shared private data-plane link token. Sandboxes created before that, and other providers, keep the
 copy-in behavior with [`keep_file`](/features/sandbox-templates/#keep-files-from-a-sandbox).
 The all-in-one `everruns` image also includes the mount client for its CPU
 architecture.

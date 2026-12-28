@@ -112,16 +112,14 @@ impl Default for OrgSandboxes {
 }
 
 impl OrgSandboxes {
-    /// Mount sessions' files from `link` instead of pushing them (tests;
-    /// otherwise `AGENTD_FSD_SANDBOX_URL`). First call wins.
+    /// Mount sessions' files from the executor's configured link instead of
+    /// pushing them. First call wins.
     pub fn mount_from(&self, link: Option<crate::sandbox_mount::FsdLink>) {
         let _ = self.fsd.set(link);
     }
 
     fn fsd(&self) -> Option<&crate::sandbox_mount::FsdLink> {
-        self.fsd
-            .get_or_init(crate::sandbox_mount::FsdLink::from_env)
-            .as_ref()
+        self.fsd.get().and_then(Option::as_ref)
     }
 
     /// Open provider keys through `material` from now on.
@@ -600,9 +598,12 @@ impl ShardSandboxSync {
         fresh: bool,
     ) -> std::result::Result<&'static str, ToolExecutionResult> {
         let session = call.context.session_id;
-        if let Some(link) = self.sandboxes.fsd()
-            && crate::sandbox_mount::wanted(state, &call.config.provider, fresh)
-        {
+        if let Some(link) = crate::sandbox_mount::select_link(
+            state,
+            &call.config.provider,
+            fresh,
+            self.sandboxes.fsd(),
+        )? {
             let tenant = self.files.owner(session).await.map_err(tool_error)?;
             let root = root(state);
             if let crate::sandbox_mount::Outcome::Mounted(kind) =

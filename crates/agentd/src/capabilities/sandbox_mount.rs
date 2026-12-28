@@ -6,7 +6,8 @@
 //!
 //! Decisions:
 //! - Opt in per deployment: `AGENTD_FSD_SANDBOX_URL` names where sandboxes
-//!   reach fsd. Unset, every sandbox is pushed to as before.
+//!   reach fsd; the shared link token is required. Without both, new
+//!   sandboxes use pushes as before.
 //! - Chosen once per sandbox, when it is created: only a fresh sandbox
 //!   mounts, since a mount hides whatever the folder held. A sandbox that
 //!   started with pushes keeps them for its life.
@@ -55,14 +56,18 @@ pub struct FsdLink {
 }
 
 impl FsdLink {
-    /// From `AGENTD_FSD_SANDBOX_URL`, signing with the data plane's key.
-    pub fn from_env() -> Option<Self> {
+    /// From the configured public URL, signing with the executor's actual fleet token.
+    pub(crate) fn from_env(link_token: Option<&str>) -> Option<Self> {
         let url = std::env::var(FSD_SANDBOX_URL_ENV).ok()?;
         let url = url.trim().trim_end_matches('/').to_owned();
-        (!url.is_empty()).then(|| Self {
-            url,
-            key: crate::fsd::signing_key(),
-        })
+        if url.is_empty() {
+            return None;
+        }
+        let Some(key) = crate::fsd::key_from(link_token) else {
+            tracing::warn!("Sandbox file mounts disabled: configure AGENTD_DP_TOKEN");
+            return None;
+        };
+        Some(Self { url, key })
     }
 }
 
@@ -179,6 +184,25 @@ pub(crate) fn wanted(state: &SessionSandboxState, provider: &str, fresh: bool) -
         Some(record) => record.mode == "mount",
         None => fresh && MOUNTING.contains(&provider),
     }
+}
+
+/// New sandboxes can start with pushes when mounts are unavailable. An existing
+/// mount must fail the call instead of silently switching its workspace mode.
+pub(crate) fn select_link<'a>(
+    state: &SessionSandboxState,
+    provider: &str,
+    fresh: bool,
+    link: Option<&'a FsdLink>,
+) -> Result<Option<&'a FsdLink>, ToolExecutionResult> {
+    if !wanted(state, provider, fresh) {
+        return Ok(None);
+    }
+    if link.is_none() && wanted(state, provider, false) {
+        return Err(ToolExecutionResult::tool_error(
+            "Sandbox workspace mount is unavailable; configure AGENTD_FSD_SANDBOX_URL and AGENTD_DP_TOKEN",
+        ));
+    }
+    Ok(link)
 }
 
 fn shell_quote(value: &str) -> String {
@@ -712,6 +736,23 @@ mod tests {
         );
         assert!(wanted(&replaced, "daytona", true));
         assert!(MountRecord::of(&replaced).is_none());
+    }
+
+    #[test]
+    fn missing_mount_link_never_switches_an_existing_mount_to_pushes() {
+        let new = state("sbx-1", json!({}));
+        assert!(select_link(&new, "daytona", true, None).unwrap().is_none());
+        let mounting = state(
+            "sbx-1",
+            json!({ MOUNT_KEY: { "sandbox": "sbx-1", "mode": "mount", "mounted": false } }),
+        );
+        assert!(select_link(&mounting, "daytona", false, None).is_err());
+        let link = link();
+        assert!(
+            select_link(&mounting, "daytona", false, Some(&link))
+                .unwrap()
+                .is_some()
+        );
     }
 
     #[test]
