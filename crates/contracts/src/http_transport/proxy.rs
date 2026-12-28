@@ -19,29 +19,44 @@ struct ProxyTransport {
 }
 
 pub(super) async fn execute(request: HttpRequest) -> Result<HttpResponse, HttpError> {
-    static TRANSPORT: OnceLock<ProxyTransport> = OnceLock::new();
-    let transport = TRANSPORT.get_or_init(|| ProxyTransport {
-        matcher: Matcher::from_env(),
-        clients: Mutex::new(HashMap::new()),
-    });
-    let Some(proxy) = transport.matcher.intercept(request.uri()) else {
-        return HttpTransport::execute(
-            &crate::driver_helpers::shared_streaming_http_client(),
-            request,
-        )
-        .await;
-    };
-
-    // THREAT[TM-API-013]: credentials never reach the proxy for a blocked
-    // destination, including IP literals which bypass a DNS resolver entirely.
-    // Pins cannot control the proxy's connection: its operator owns that check.
-    crate::url_validation::validate_safe_url(&request.uri().to_string())
-        .map_err(|_| HttpError::new("provider destination blocked by network policy", false))?;
-    let client = transport.client(proxy)?;
+    let client = shared().for_destination(request.uri())?;
     HttpTransport::execute(&client, request).await
 }
 
+/// Build a native streaming request for this destination only. Keep the selected
+/// client private so a driver cannot reuse a proxy for a different destination.
+pub fn streaming_request(
+    method: reqwest::Method,
+    url: &str,
+) -> Result<reqwest::RequestBuilder, HttpError> {
+    let invalid = || HttpError::new("invalid provider URL", false);
+    let url = reqwest::Url::parse(url).map_err(|_| invalid())?;
+    let uri = url.as_str().parse().map_err(|_| invalid())?;
+    Ok(shared().for_destination(&uri)?.request(method, url))
+}
+
+fn shared() -> &'static ProxyTransport {
+    static TRANSPORT: OnceLock<ProxyTransport> = OnceLock::new();
+    TRANSPORT.get_or_init(|| ProxyTransport {
+        matcher: Matcher::from_env(),
+        clients: Mutex::new(HashMap::new()),
+    })
+}
+
 impl ProxyTransport {
+    fn for_destination(&self, uri: &http::Uri) -> Result<reqwest::Client, HttpError> {
+        let Some(proxy) = self.matcher.intercept(uri) else {
+            return Ok(crate::driver_helpers::shared_streaming_http_client());
+        };
+
+        // THREAT[TM-API-013]: credentials never reach the proxy for a blocked
+        // destination, including IP literals which bypass a DNS resolver entirely.
+        // Pins cannot control the proxy's connection: its operator owns that check.
+        crate::url_validation::validate_safe_url(&uri.to_string())
+            .map_err(|_| HttpError::new("provider destination blocked by network policy", false))?;
+        self.client(proxy)
+    }
+
     fn client(&self, proxy: Intercept) -> Result<reqwest::Client, HttpError> {
         if !matches!(proxy.uri().scheme_str(), Some("http" | "https")) {
             return Err(HttpError::new(
@@ -71,5 +86,27 @@ impl ProxyTransport {
             .map_err(|_| HttpError::new("provider proxy client initialization failed", false))?;
         clients.insert(key, client.clone());
         Ok(client)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_forward_proxy_is_only_used_for_public_destinations() {
+        let transport = ProxyTransport {
+            matcher: Matcher::builder()
+                .https("http://proxy.internal:3128")
+                .build(),
+            clients: Mutex::new(HashMap::new()),
+        };
+        for url in ["https://127.0.0.1/messages", "https://169.254.169.254/"] {
+            assert!(transport.for_destination(&url.parse().unwrap()).is_err());
+        }
+        assert!(transport.clients.lock().unwrap().is_empty());
+        let uri = "https://api.anthropic.com/v1/messages".parse().unwrap();
+        transport.for_destination(&uri).unwrap();
+        assert_eq!(transport.clients.lock().unwrap().len(), 1);
     }
 }

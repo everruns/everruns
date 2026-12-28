@@ -1,7 +1,6 @@
 // Anthropic Messages driver. Streaming and whole responses share request
 // construction, reasoning replay and accounting; event listeners own OTel.
 
-use reqwest::Client;
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -233,14 +232,6 @@ impl AnthropicChatDriver {
             retry_config: LlmRetryConfig::default(),
             async_tools: None,
         }
-    }
-
-    /// The process-wide streaming HTTP client, resolved per request rather than
-    /// held as a field. Building it loads the platform trust store (~1.3 ms),
-    /// which would otherwise land in `Agent::build` on the startup path; after
-    /// the first request this is a `OnceLock` read and an `Arc` clone.
-    fn client(&self) -> Client {
-        driver_helpers::shared_streaming_http_client()
     }
 
     /// Configure retry behavior for rate limit errors
