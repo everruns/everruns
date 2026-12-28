@@ -47,6 +47,19 @@ pub fn json_len(value: &impl serde::Serialize) -> usize {
     count.0
 }
 
+/// Whether a shard's `sandbox` report (`work`) says its session is at work: a
+/// turn runs or is due, or a detached tool call does. `None` when it does not
+/// say.
+pub fn at_work(work: &Value) -> Option<bool> {
+    let is = |name: &str| work[name].as_bool().unwrap_or(false);
+    Some(
+        work["turn_running"].as_bool()?
+            || is("detached")
+            || is("owed")
+            || work["inbox"].as_u64().unwrap_or(0) > 0,
+    )
+}
+
 /// One of an org's sessions on its data plane.
 pub struct SessionPlane {
     pub plane: Box<dyn DataPlane>,

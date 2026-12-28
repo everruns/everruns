@@ -1,5 +1,6 @@
 use crate::domains::common::{CommandError, Ctx};
-use crate::domains::sessions::record::Session;
+use crate::domains::data_plane::session_plane::{self, SessionPlane};
+use crate::domains::sessions::record::{Session, SessionActivity, SessionStatus};
 use crate::storage::StorageBackend;
 use everruns_contracts::typed_id::HarnessId;
 use everruns_core::host::TurnBackend;
@@ -55,4 +56,46 @@ pub async fn get_session(
         .get(&ctx.caller, session_id.uuid(), user_id)
         .await?
         .ok_or_else(|| CommandError::not_found("Session"))
+}
+
+/// How long a session read waits for the shard to say whether a turn runs.
+const LIVE_STATUS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Show a data plane session as running while its shard says it is at work.
+///
+/// Decision: the stored status of such a session moves only when a turn ends
+/// (the feed carries finished turns), so it read "idle, completed" through
+/// every running turn, and a hung turn could not be told from a finished one.
+/// Reading one session asks its shard; lists keep the stored status. A shard
+/// that does not answer leaves the stored status in place.
+pub async fn show_running_turn(
+    ctx: &Ctx,
+    session_id: everruns_contracts::typed_id::SessionId,
+    session: &mut Session,
+) {
+    if !matches!(session.status, SessionStatus::Started | SessionStatus::Idle) {
+        return;
+    }
+    let work = async {
+        let Some(plane) = SessionPlane::of(&ctx.db, ctx.org_id(), session_id).await? else {
+            return anyhow::Ok(false);
+        };
+        let report = plane
+            .read(&everruns_contracts::session_commands::SANDBOX)
+            .await?;
+        Ok(session_plane::at_work(&report["work"]).unwrap_or(false))
+    };
+    match tokio::time::timeout(LIVE_STATUS_TIMEOUT, work).await {
+        Ok(Ok(true)) => {
+            session.status = SessionStatus::Active;
+            session.activity = SessionActivity::Running;
+        }
+        Ok(Ok(false)) => {}
+        Ok(Err(error)) => {
+            tracing::debug!(%session_id, %error, "the shard did not say whether a turn runs");
+        }
+        Err(_) => {
+            tracing::debug!(%session_id, "the shard did not say in time whether a turn runs");
+        }
+    }
 }

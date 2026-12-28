@@ -121,7 +121,10 @@ impl Tool for DaytonaExecTool {
         // sandbox creation to extend Daytona's inactivity timer.
         let heartbeat_ctx = context.clone();
         let heartbeat_state = state.clone();
-        let heartbeat = tokio::spawn(async move {
+        // Dropped with this call, however it ends: a cancelled exec must not
+        // leave a task renewing the lease forever.
+        let mut heartbeat = tokio::task::JoinSet::new();
+        heartbeat.spawn(async move {
             loop {
                 debug!("Heartbeat: renewing Everruns sandbox lease during exec");
                 if let Err(e) = touch_sandbox_lease(&heartbeat_ctx, &heartbeat_state, None).await {
@@ -152,7 +155,7 @@ impl Tool for DaytonaExecTool {
             .await;
         drop(tx); // Close the channel so the emitter task finishes.
         let _ = emitter.await;
-        heartbeat.abort();
+        drop(heartbeat);
 
         match result {
             Ok(result) => {

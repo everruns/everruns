@@ -2,6 +2,8 @@
 
 ## 2026-12-28
 
+- [Session sandbox](runtime-resources/session-sandbox.md): every sandbox request and start has a time
+  limit, and a data plane session reads as running while its shard is at work.
 - [CI build time](project/ci-build-time.md): closed-PR cache cleanup runs when main moves;
   GitHub blocks `pull_request_target` by default in public repositories.
 - [Provider egress](security/threat-model.md) covers the native Anthropic Messages proxy path under TM-API-013.

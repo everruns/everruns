@@ -678,7 +678,9 @@ impl Command for GetSession {
 
     async fn execute(self, ctx: &Ctx) -> Result<Session, CommandError> {
         let session_id = q::parse_session_id(&self.session_id)?;
-        q::get_session(ctx, session_id, ctx.caller.user_id).await
+        let mut session = q::get_session(ctx, session_id, ctx.caller.user_id).await?;
+        q::show_running_turn(ctx, session_id, &mut session).await;
+        Ok(session)
     }
 }
 

@@ -254,6 +254,28 @@ period past its idle limit while its session is not running a turn, and skips
 delete, status) time out after two minutes, so a call Daytona never answers
 fails instead of holding its caller.
 
+### Nothing waits without a limit
+
+A sandbox call always ends: it finishes, fails, or times out. This matters most
+right after a lost sandbox is replaced, when a provider's proxy can accept a
+request and leave it unanswered (Daytona, 2026-12-28: a short command and its
+turn hung for 86 minutes; nothing took the turn over, since an executor keeps
+renewing its claim on a turn it still runs).
+
+- Every request into a sandbox has its own limit. Downloads and command logs are
+  limited by silence rather than total time, so large files still stream. A
+  command therefore ends close to its own timeout even when a poll for its
+  output is never answered; one unanswered poll does not fail the command.
+- Making a sandbox ready (start, replace, mount, init) has one overall limit
+  that also releases the session's lifecycle lock, so a later call can try
+  again. It is the backstop for a provider that does not limit its own calls.
+- A task that renews a lease during a command ends with the command, also when
+  the command is cancelled.
+
+A data plane session reads as running while its shard says it is at work. The
+stored status only moves when a turn ends, so it is what session lists show and
+the fallback when the shard does not answer.
+
 ## State and cleanup
 
 Hosted managed-Sandbox state is queryable product state in `sandboxes`,

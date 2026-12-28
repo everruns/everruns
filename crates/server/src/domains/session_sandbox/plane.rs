@@ -42,7 +42,7 @@ use everruns_contracts::typed_id::SessionId;
 use everruns_core::session_services::{KeyInfo, SecretInfo, SessionStorageStore};
 
 use crate::domains::common::CommandError;
-use crate::domains::data_plane::session_plane::SessionPlane;
+use crate::domains::data_plane::session_plane::{self, SessionPlane};
 use crate::domains::sandbox_templates::record::SandboxTargetKind;
 use crate::domains::sandbox_templates::resolution::capability_for_sandbox;
 use crate::domains::sandboxes::events;
@@ -144,12 +144,7 @@ fn sandbox_use(
     now: chrono::DateTime<chrono::Utc>,
 ) -> Option<Use> {
     let unused = (now - newest).to_std().unwrap_or_default();
-    let is = |name: &str| work[name].as_bool().unwrap_or(false);
-    let at_work = work["turn_running"].as_bool()?
-        || is("detached")
-        || is("owed")
-        || work["inbox"].as_u64().unwrap_or(0) > 0;
-    Some(if at_work {
+    Some(if session_plane::at_work(work)? {
         if unused >= crate::background::sandbox_idle_sweep::STALE_TURN {
             Use::StaleTurn
         } else {

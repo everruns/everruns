@@ -1052,7 +1052,10 @@ impl SessionSandboxProvider for KubernetesSandboxProvider {
         let heartbeat_config = config.clone();
         let heartbeat_instance = instance.clone();
         let heartbeat_state = state.clone();
-        let heartbeat = tokio::spawn(async move {
+        // Dropped with this call, however it ends: a cancelled exec must not
+        // leave a task renewing the lease forever.
+        let mut heartbeat = tokio::task::JoinSet::new();
+        heartbeat.spawn(async move {
             loop {
                 tokio::time::sleep(LEASE_HEARTBEAT_INTERVAL).await;
                 if let Err(err) = refresh_lease(
@@ -1078,7 +1081,7 @@ impl SessionSandboxProvider for KubernetesSandboxProvider {
                 ..Default::default()
             })
             .await;
-        heartbeat.abort();
+        drop(heartbeat);
         let output = result.map_err(tool_error)?;
         refresh_lease(context, config, instance, &state).await?;
         let payload = ExecToolResultPayload::new(
