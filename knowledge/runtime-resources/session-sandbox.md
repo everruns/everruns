@@ -258,9 +258,9 @@ fails instead of holding its caller.
 
 A sandbox call always ends: it finishes, fails, or times out. This matters most
 right after a lost sandbox is replaced, when a provider's proxy can accept a
-request and never answer it (seen on Daytona, 2026-12-28: the shell call and its
-turn hung for good, since an executor keeps renewing its claim on a turn it
-still runs).
+request and leave it unanswered (Daytona, 2026-12-28: a short command and its
+turn hung for 86 minutes; nothing took the turn over, since an executor keeps
+renewing its claim on a turn it still runs).
 
 - Every request into a sandbox has its own limit. Downloads and command logs are
   limited by silence rather than total time, so large files still stream. A

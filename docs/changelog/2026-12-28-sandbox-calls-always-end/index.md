@@ -8,9 +8,9 @@ products: [platform]
 surfaces: [agent, api]
 ---
 
-An agent could wait forever on its sandbox. When a Daytona sandbox accepted a
-request and never answered it, for example just after a lost sandbox was
-replaced, the shell call never finished and the turn never ended.
+An agent could wait on its sandbox without limit. When a Daytona sandbox
+accepted a request and did not answer it, for example just after a lost sandbox
+was replaced, a short command could hold the turn for more than an hour.
 
 Every request into a sandbox now has a time limit. A command ends close to its
 own timeout, large file downloads still stream for as long as data arrives, and

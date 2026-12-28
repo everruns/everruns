@@ -44,10 +44,10 @@ const UPLOAD_MIN_BYTES_PER_SEC: u64 = 256 * 1024;
 /// How long a sandbox may stay silent.
 ///
 /// Decision: no toolbox request waits without a limit. Daytona's proxy can
-/// keep a request to a sandbox open and never answer it (seen on a sandbox
-/// recreated a moment earlier). The exec deadline is checked between
-/// requests, so one such request used to hold the tool call, the session's
-/// sandbox lock and the turn forever.
+/// keep a request to a sandbox open without answering it. The exec deadline
+/// is checked between requests, so one such request holds the tool call, the
+/// session's sandbox lock and the turn for as long as the proxy does (a
+/// one-second command took 86 minutes on a sandbox recreated a moment earlier).
 #[derive(Debug, Clone, Copy)]
 struct ToolboxLimits {
     /// One control call (session, command status, file list), start to end.
