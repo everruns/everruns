@@ -66,14 +66,16 @@ export default defineConfig({
     },
   ],
 
-  // Run local dev server before starting tests
+  // Locally, tests share the dev server. CI builds the console first: over a whole run `next dev`
+  // grows past 10 GB and stops answering for half a minute while it saves its cache to disk, which
+  // timed out whichever test was running.
   webServer: useExternalServer
     ? undefined
     : {
-        command: "pnpm run dev",
+        command: process.env.CI ? "pnpm run e2e:serve" : "pnpm run dev",
         url: baseURL,
         env: { ...process.env, AUTH_MODE: process.env.AUTH_MODE ?? "none" },
         reuseExistingServer: !process.env.CI,
-        timeout: 120 * 1000,
+        timeout: (process.env.CI ? 600 : 120) * 1000,
       },
 });
