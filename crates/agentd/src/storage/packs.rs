@@ -319,6 +319,19 @@ impl Store {
     /// Delete the packs no restore point inside `window` can name (module
     /// decisions). Fleet-wide; the directory shard's leader runs it.
     pub async fn sweep_packs(&self, window: Duration, now_ms: i64) -> anyhow::Result<Swept> {
+        self.sweep_packs_retaining(window, now_ms, HashSet::new())
+            .await
+    }
+
+    /// Additional protection only, not deletion authority or a writer fence.
+    /// The baseline root checks still run; no ordinary caller activates replay
+    /// preparation until durable source selection and all-writer fencing pass.
+    pub(crate) async fn sweep_packs_retaining(
+        &self,
+        window: Duration,
+        now_ms: i64,
+        mut live: HashSet<PackId>,
+    ) -> anyhow::Result<Swept> {
         let horizon = now_ms - (window + PACK_GRACE).as_millis() as i64;
         // Packs first: one written after this list is no candidate.
         let mut packs: Vec<_> = self
@@ -342,7 +355,6 @@ impl Store {
         else {
             return Ok(swept);
         };
-        let mut live: HashSet<PackId> = HashSet::new();
         let shards = self
             .inner
             .list_with_delimiter(Some(&self.key("shards")))

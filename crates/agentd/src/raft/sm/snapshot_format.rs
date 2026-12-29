@@ -219,11 +219,10 @@ pub(super) fn decode_snapshot_file(dir: &Path) -> io::Result<Option<(Meta, Shard
     decode_snapshot_reader(io::BufReader::with_capacity(1 << 20, file), 1 << 20).map(Some)
 }
 
-fn decode_snapshot_reader(
+fn decode_snapshot_reader<T: serde::de::DeserializeOwned>(
     mut input: impl BufRead,
     buffer: usize,
-) -> io::Result<(Meta, ShardState)> {
-    use serde::Deserialize as _;
+) -> io::Result<(Meta, T)> {
     let (meta, seal) = read_header(&mut input)?;
     let mut body = io::BufReader::with_capacity(
         buffer,
@@ -235,7 +234,7 @@ fn decode_snapshot_reader(
     );
     let state = {
         let mut decoder = serde_json::Deserializer::from_reader(&mut body);
-        let state = ShardState::deserialize(&mut decoder).map_err(io::Error::other)?;
+        let state = T::deserialize(&mut decoder).map_err(io::Error::other)?;
         decoder.end().map_err(io::Error::other)?;
         state
     };
@@ -247,10 +246,18 @@ fn decode_snapshot_reader(
 
 /// A fully verified state, never an intermediate value while integrity is pending.
 pub(crate) fn decode_archived_reader(input: impl BufRead) -> anyhow::Result<ShardState> {
-    let (_, mut state) = decode_snapshot_reader(input, 64 << 10)?;
+    let (_, mut state): (_, ShardState) = decode_snapshot_reader(input, 64 << 10)?;
     crate::protocol::ensure_supported(state.active_protocol_version())?;
     state.resolve_definitions();
     Ok(state)
+}
+
+/// A read-only projection still consumes and verifies the complete sealed
+/// body, including ignored fields and transport EOF, before returning it.
+pub(crate) fn project_archived_reader<T: serde::de::DeserializeOwned>(
+    input: impl BufRead,
+) -> anyhow::Result<(Meta, T)> {
+    decode_snapshot_reader(input, 64 << 10).map_err(Into::into)
 }
 
 /// Seed preserves the exact body and metadata, including unknown legacy fields.

@@ -50,6 +50,7 @@ pub const SNAPSHOT_COPIES: usize = 3;
 
 const HOUR_MS: i64 = 3_600_000;
 const LOG_V2: &[u8] = b"AGENTD-LOG-V2 ";
+pub(crate) mod log_reader;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct LogHeader {
@@ -295,7 +296,11 @@ impl Store {
         .await
     }
 
-    async fn with_archived_reader<T, F>(&self, copy: &SnapshotCopy, decode: F) -> anyhow::Result<T>
+    pub(crate) async fn with_archived_reader<T, F>(
+        &self,
+        copy: &SnapshotCopy,
+        decode: F,
+    ) -> anyhow::Result<T>
     where
         T: Send + 'static,
         F: Fn(Box<dyn std::io::BufRead + Send>) -> anyhow::Result<T>
@@ -481,7 +486,7 @@ impl Store {
         log_body(self.get(self.log_key(shard, inc, first, last)).await?)
     }
 
-    fn log_key(&self, shard: u32, inc: u64, first: u64, last: u64) -> Path {
+    pub(crate) fn log_key(&self, shard: u32, inc: u64, first: u64, last: u64) -> Path {
         self.key(&format!(
             "shards/{shard}/log/i{inc}/{first:020}-{last:020}.json"
         ))

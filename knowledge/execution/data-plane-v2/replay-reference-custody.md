@@ -28,6 +28,24 @@ that the source was admitted or the referenced objects exist. Failed preparation
 returns no manifest. Interrupted page publication may leave unselected pages;
 no orphan cleanup is enabled.
 
+The [retained-WAL preparation](../../../crates/agentd/src/storage/replay_manifest/retained.rs)
+enumerates logical entry roots beyond a selected base. Its off-path source
+adapter streams a verified base projection and legacy/current WAL, reconstructs
+completed multipart commands, binds observed source bytes and requires an
+independent minimum shipment witness. That witness is not an upper cutoff:
+newer observed ranges remain covered. Explicit work budgets and unresolved
+legacy assemblies refuse preparation without producing a partial closure.
+No pages, pins or other metadata are written to the primary store.
+
+This preparation covers typed packs, not every object family or possible future
+admission. Compatible unknown JSON fields do not establish future-schema
+coverage. A source observation is not a selected root or an online writer fence.
+The additive collector hook can only retain extra objects; ordinary collection
+still uses its existing roots. Its quiesced-writer fixture proves historical
+replay, real orphan reclamation, repeat recovery and eventual collection once a
+durable replacement subsumes the logical entry. It does not authorize activating
+online replay collection or sparse archive cadence.
+
 The current cursor is process-local. Durable mark progress, publication fsync
 ordering and a root-registry transaction are not supplied by this API. File-store
 reopen fixtures prove readable immutable pages, not power-loss durability or
