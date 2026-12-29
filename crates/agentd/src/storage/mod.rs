@@ -8,6 +8,7 @@ pub mod prompt_packs;
 pub mod prompt_parts;
 pub(crate) mod read_cpu;
 pub mod repack;
+pub mod replay_manifest;
 pub mod restore;
 pub mod restore_points;
 pub mod ship;

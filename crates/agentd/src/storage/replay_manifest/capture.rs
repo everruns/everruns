@@ -1,0 +1,165 @@
+//! Scoped synchronous capture. Outside `encode` these hooks do no I/O and
+//! preserve the existing wire bytes; no recursive scan of arbitrary JSON.
+use std::cell::RefCell;
+use std::io::{self, Write};
+
+use super::*;
+
+thread_local! { static CAPTURE: RefCell<Option<Builder>> = const { RefCell::new(None) }; }
+
+struct Builder {
+    // THREAT[TM-DOS-066]: one page resident; explicit finite spool-page budget.
+    spool: File,
+    pending: Vec<PackId>,
+    tail: Option<PageRef>,
+    pages: u32,
+    references: u64,
+    limit: u32,
+    failed: bool,
+}
+
+impl Builder {
+    fn flush(&mut self) -> anyhow::Result<()> {
+        anyhow::ensure!(!self.failed, "manifest capture previously failed");
+        if self.pending.is_empty() {
+            return Ok(());
+        }
+        anyhow::ensure!(self.pages < self.limit, "manifest page budget exhausted");
+        self.pending.sort_unstable();
+        self.pending.dedup();
+        let page = Page {
+            version: VERSION,
+            previous: self.tail.clone(),
+            packs: std::mem::take(&mut self.pending),
+        };
+        let bytes = serde_json::to_vec(&page)?;
+        let reference = page_ref(&bytes)?;
+        self.spool.write_all(&(bytes.len() as u32).to_le_bytes())?;
+        self.spool.write_all(&bytes)?;
+        self.pages += 1;
+        self.references += page.packs.len() as u64;
+        self.tail = Some(reference);
+        self.pending = Vec::with_capacity(PAGE_REFS);
+        Ok(())
+    }
+}
+
+struct Reset;
+impl Drop for Reset {
+    fn drop(&mut self) {
+        CAPTURE.with(|capture| {
+            capture.borrow_mut().take();
+        });
+    }
+}
+
+pub(crate) fn record(pack: PackId) -> Result<(), &'static str> {
+    CAPTURE.with(|capture| {
+        let mut capture = capture.borrow_mut();
+        let Some(builder) = capture.as_mut() else {
+            return Ok(());
+        };
+        if builder.failed {
+            return Err("manifest capture previously failed");
+        }
+        builder.pending.push(pack);
+        if builder.pending.len() == PAGE_REFS {
+            // Never expose IDs, input JSON or private spool paths in errors.
+            if builder.flush().is_err() {
+                builder.failed = true;
+                return Err("manifest page capture failed");
+            }
+        }
+        Ok(())
+    })
+}
+
+/// Raw multipart strings do not establish their typed dependency closure.
+/// Both new capture and any future consumer must fail closed at this boundary.
+pub(crate) fn opaque<S: serde::Serializer>(text: &str, serializer: S) -> Result<S::Ok, S::Error> {
+    if CAPTURE.with(|capture| {
+        if let Some(builder) = capture.borrow_mut().as_mut() {
+            builder.failed = true;
+            true
+        } else {
+            false
+        }
+    }) {
+        return Err(serde::ser::Error::custom(
+            "multipart dependency witness required",
+        ));
+    }
+    serializer.serialize_str(text)
+}
+
+struct Hashed<W> {
+    output: W,
+    hash: Sha256,
+    bytes: u64,
+}
+impl<W: Write> Write for Hashed<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let count = self.output.write(bytes)?;
+        self.hash.update(&bytes[..count]);
+        self.bytes = self
+            .bytes
+            .checked_add(count as u64)
+            .ok_or_else(|| io::Error::other("manifest source too large"))?;
+        Ok(count)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.output.flush()
+    }
+}
+
+/// Serialize once to the caller's writer, spooling at most one page of typed
+/// pack refs at a time. No output is published or made into a collector root.
+/// On error the caller must discard its partial source output too. There is
+/// no automatic default activation; invoke on a blocking serialization worker.
+pub(super) fn encode<T: Serialize + ?Sized, W: Write>(
+    source: &T,
+    output: W,
+    limits: Limits,
+) -> anyhow::Result<Prepared> {
+    anyhow::ensure!(
+        limits.pages <= MAX_PAGES,
+        "manifest budget exceeds hard limit"
+    );
+    anyhow::ensure!(
+        CAPTURE.with(|capture| capture.borrow().is_none()),
+        "nested manifest capture"
+    );
+    let builder = Builder {
+        spool: tempfile::tempfile()?,
+        pending: Vec::with_capacity(PAGE_REFS),
+        tail: None,
+        pages: 0,
+        references: 0,
+        limit: limits.pages,
+        failed: false,
+    };
+    CAPTURE.with(|capture| *capture.borrow_mut() = Some(builder));
+    let _reset = Reset;
+    let mut output = Hashed {
+        output,
+        hash: Sha256::new(),
+        bytes: 0,
+    };
+    serde_json::to_writer(&mut output, source)?;
+    output.flush()?;
+    let mut builder = CAPTURE
+        .with(|capture| capture.borrow_mut().take())
+        .ok_or_else(|| anyhow::anyhow!("manifest capture absent"))?;
+    builder.flush()?;
+    Ok(Prepared {
+        spool: builder.spool,
+        manifest: Manifest {
+            version: VERSION,
+            source_sha256: output.hash.finalize().into(),
+            source_bytes: output.bytes,
+            tail: builder.tail,
+            pages: builder.pages,
+            references: builder.references,
+        },
+    })
+}
