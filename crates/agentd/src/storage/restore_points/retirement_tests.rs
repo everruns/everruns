@@ -53,18 +53,18 @@ async fn fixture(store: Store, unretire: bool) {
         );
         assert!(store.get(store.segment_key(session, live)).await.is_ok());
         assert!(store.get(store.messages_key(session, live)).await.is_ok());
-        assert!(
-            store
-                .get(store.segment_key(session, garbage))
-                .await
-                .is_err()
-        );
-        assert!(
-            store
-                .get(store.messages_key(session, garbage))
-                .await
-                .is_err()
-        );
+        for key in [
+            store.segment_key(session, garbage),
+            store.messages_key(session, garbage),
+        ] {
+            assert!(
+                matches!(
+                    store.inner.head(&key).await,
+                    Err(object_store::Error::NotFound { .. })
+                ),
+                "canonical orphan must be physically absent"
+            );
+        }
         let again = store
             .collect(0, true, Duration::from_secs(3600), now_ms() + 3 * HOUR_MS)
             .await
