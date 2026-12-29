@@ -218,7 +218,7 @@ impl GeminiChatDriver {
                 captured,
             ));
         }
-        let events = response.bytes_stream().eventsource();
+        let events = everruns_contracts::event_stream_bytes::event_stream(response.bytes_stream());
         Ok(driver_helpers::attach_request_body(
             Box::pin(futures::stream::unfold(
                 (events, state),
