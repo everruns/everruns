@@ -594,7 +594,7 @@ mod tests {
         let mut registry = DriverRegistry::new();
         register_driver(&mut registry);
         let config = ProviderConfig::for_provider("cf-account", DriverId::Cloudflare)
-            .with_api_key(r#"{"api_key":"test-token","account_id":"acct123"}"#);
+            .with_credentials([("api_key", "test-token"), ("account_id", "acct123")]);
         let account = registry.create_provider(&config).unwrap();
         assert!(account.supports_service(ServiceKind::Extractions));
         assert!(account.supports_service(ServiceKind::Chat));
