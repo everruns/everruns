@@ -7,9 +7,11 @@ use std::path::{Path, PathBuf};
 use everruns::sqlite::{self, OptionalExtension, params};
 use uuid::Uuid;
 
+mod fences;
 mod frames;
 mod objects;
 mod sources;
+pub(super) use sources::WalPublication;
 
 #[derive(Clone)]
 pub(super) struct Catalog {
@@ -36,7 +38,7 @@ pub(super) enum Phase {
     Prepared = 0,
     Queued = 1,
     Fencing = 2,
-    Aborted = 3,
+    Retired = 3,
     Complete = 4,
 }
 
@@ -48,6 +50,11 @@ pub(super) struct Intent {
 impl Catalog {
     /// Called only by explicit generation preparation, never default Store::open.
     pub(super) fn create(directory: &Path) -> anyhow::Result<Self> {
+        super::filesystem::require_native(&File::open(
+            directory
+                .parent()
+                .ok_or_else(|| anyhow::anyhow!("custody parent absent"))?,
+        )?)?;
         // A partially prepared generation must not be mistaken for an active
         // one. Never repair or replace an existing directory during opening.
         std::fs::DirBuilder::new().mode(0o700).create(directory)?;
@@ -101,6 +108,7 @@ impl Catalog {
                  PRIMARY KEY(intent,seq));",
         )?;
         sources::schema(&tx)?;
+        fences::schema(&tx)?;
         let store = *Uuid::new_v4().as_bytes();
         tx.execute("INSERT INTO metadata VALUES(1,?1,1)", params![&store])?;
         tx.commit()?;
@@ -170,6 +178,7 @@ impl Catalog {
             .read(true)
             .write(true)
             .open(self.directory.join("gate"))?;
+        super::filesystem::require_native(&lock)?;
         lock.lock()?;
         // No CREATE flag: losing metadata can never reset queued uncertainty.
         let db = sqlite::open_posix_existing(self.directory.join("catalog.db"))?;
@@ -188,6 +197,7 @@ impl Catalog {
             db.prepare("SELECT i.id,i.source,i.phase,i.prepared_at,i.touched_at,i.store,i.epoch,i.scope,i.frame_count,i.next_frame,i.frame_at,d.object FROM intents i LEFT JOIN dependencies d ON d.intent=i.id LIMIT 0")?;
             db.prepare("SELECT intent,seq,sha256,bytes,assigned FROM frames LIMIT 0")?;
             sources::validate(&db)?;
+            fences::validate(&db)?;
         }
         let gate = Gate {
             _lock: lock,
@@ -314,7 +324,7 @@ impl Gate {
     pub(super) fn fencing(&mut self, id: Uuid, now_ms: i64) -> anyhow::Result<()> {
         self.identity()?;
         let changed = self.db.execute(
-            "UPDATE intents SET phase=2,touched_at=?2 WHERE id=?1 AND phase=1 AND store=(SELECT store FROM metadata) AND epoch=(SELECT epoch FROM metadata) AND scope IS ?3",
+            "UPDATE intents SET phase=2,touched_at=?2 WHERE id=?1 AND phase IN(1,2) AND store=(SELECT store FROM metadata) AND epoch=(SELECT epoch FROM metadata) AND scope IS ?3",
             params![id.as_bytes(), now_ms, self.scope.as_ref().map(|scope| scope.as_slice())],
         )?;
         anyhow::ensure!(changed == 1, "custody intent cannot be fenced");
@@ -332,7 +342,7 @@ impl Gate {
                         0 => Ok(Phase::Prepared),
                         1 => Ok(Phase::Queued),
                         2 => Ok(Phase::Fencing),
-                        3 => Ok(Phase::Aborted),
+                        3 => Ok(Phase::Retired),
                         4 => Ok(Phase::Complete),
                         _ => Err(sqlite::Error::InvalidQuery),
                     }

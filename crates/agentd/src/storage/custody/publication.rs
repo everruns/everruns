@@ -3,6 +3,64 @@
 use super::{catalog::Catalog, command::Limited, objects::LocalObjects};
 use crate::{store::Store, types::Entry};
 use sha2::{Digest, Sha256};
+use std::io::Write;
+
+pub(super) struct Encoded {
+    pub(super) payload: object_store::PutPayload,
+    pub(super) sha256: [u8; 32],
+    pub(super) entry_hashes: Vec<[u8; 32]>,
+}
+struct EntryWriter<'a> {
+    output: &'a mut Limited,
+    hash: Sha256,
+}
+impl Write for EntryWriter<'_> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let count = self.output.write(bytes)?;
+        self.hash.update(&bytes[..count]);
+        Ok(count)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.output.flush()
+    }
+}
+/// Same compact JSON array as the existing shipping entry point, encoded
+/// once. Per-record seals reject conflicting overlapping ranges without a
+/// second serialization, body buffer, or string/payload inspection.
+pub(super) fn encode(entries: &[Entry]) -> anyhow::Result<Encoded> {
+    anyhow::ensure!(
+        !entries.is_empty() && entries.len() <= 4096,
+        "publication entry budget exceeded"
+    );
+    let mut output = Limited {
+        bytes: Vec::new(),
+        limit: 64 << 20,
+    };
+    let mut entry_hashes = Vec::with_capacity(entries.len());
+    output.write_all(b"[")?;
+    for (n, entry) in entries.iter().enumerate() {
+        if n > 0 {
+            output.write_all(b",")?;
+        }
+        let mut writer = EntryWriter {
+            output: &mut output,
+            hash: Sha256::new(),
+        };
+        serde_json::to_writer(&mut writer, entry)?;
+        entry_hashes.push(writer.hash.finalize().into());
+    }
+    output.write_all(b"]")?;
+    let payload = crate::restore_points::log_payload(output.bytes)?;
+    let mut hash = Sha256::new();
+    for part in payload.iter() {
+        hash.update(part);
+    }
+    Ok(Encoded {
+        payload,
+        sha256: hash.finalize().into(),
+        entry_hashes,
+    })
+}
 
 pub(super) async fn log(
     catalog: &Catalog,
@@ -20,26 +78,20 @@ pub(super) async fn log(
             !entries.is_empty() && entries.len() <= 4096,
             "publication entry budget exceeded"
         );
-        let mut output = Limited {
-            bytes: Vec::new(),
-            limit: 64 << 20,
-        };
-        serde_json::to_writer(&mut output, &entries)?;
-        let payload = crate::restore_points::log_payload(output.bytes)?;
-        let hash = {
-            let mut h = Sha256::new();
-            for b in payload.iter() {
-                h.update(b);
-            }
-            <[u8; 32]>::from(h.finalize())
-        };
+        let encoded = encode(&entries)?;
         let first = entries[0].log_id.index;
         let last = entries[entries.len() - 1].log_id.index;
         let key = super::relative(&store, &store.log_key(shard, incarnation, first, last))?;
         let objects = LocalObjects::open(&store)?;
-        gate.stage_log(&key, hash, payload.content_length(), &entries)?;
-        objects.publish(&key, &payload, hash)?;
-        gate.source_live(&key, hash)?;
+        gate.stage_log(super::catalog::WalPublication {
+            name: &key,
+            sha256: encoded.sha256,
+            bytes: encoded.payload.content_length(),
+            entries: &entries,
+            entry_hashes: &encoded.entry_hashes,
+        })?;
+        objects.publish(&key, &encoded.payload, encoded.sha256)?;
+        gate.source_live(&key, encoded.sha256)?;
         Ok::<_, anyhow::Error>(())
     })
     .await?

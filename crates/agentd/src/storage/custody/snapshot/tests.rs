@@ -85,16 +85,17 @@ fn natural_checkpoint_encoding_captures_large_typed_closure_and_exact_multipart_
         last_membership: Default::default(),
         snapshot_id: "captured".into(),
     };
-    let captured = write(
-        &gate,
-        2,
-        &root.path().join("captured"),
-        &meta,
-        &state,
-        1000,
-        10,
-    )
-    .unwrap();
+    let binding = gate.frame_identity().unwrap();
+    let context = prepare(&gate, 2, &state, 1000, 10, 64 << 20).unwrap();
+    assert!(prepare(&gate, 2, &state, 1000, 10, 1).is_err());
+    drop(gate);
+    // Preparation borrows only the immutable state. Another actor can make
+    // progress before/during the long encoding; no store-wide Gate is held.
+    let progress = catalog.gate().unwrap();
+    drop(progress);
+    let captured = context.write(&root.path().join("captured"), &meta).unwrap();
+    assert_eq!(captured.binding, binding);
+    let gate = catalog.gate().unwrap();
     assert_eq!(captured.parents, BTreeSet::from([id]));
     assert_eq!(captured.legacy.len(), 1);
     let mut named = BTreeSet::new();
@@ -136,33 +137,11 @@ fn natural_checkpoint_encoding_captures_large_typed_closure_and_exact_multipart_
     assert_eq!(reopened.state.read().parts[&id].data, state.parts[&id].data);
     let mut corrupt = state.clone();
     corrupt.parts.get_mut(&id).unwrap().data.push('x');
-    assert!(
-        write(
-            &gate,
-            2,
-            &root.path().join("rejected"),
-            &meta,
-            &corrupt,
-            1000,
-            10
-        )
-        .is_err()
-    );
+    assert!(prepare(&gate, 2, &corrupt, 1000, 10, 64 << 20).is_err());
     assert!(!root.path().join("rejected/current.snap").exists());
     let other = catalog.scoped(2, 4);
     drop(gate);
-    assert!(
-        write(
-            &other.gate().unwrap(),
-            2,
-            &root.path().join("wrong-scope"),
-            &meta,
-            &state,
-            1000,
-            10
-        )
-        .is_err()
-    );
+    assert!(prepare(&other.gate().unwrap(), 2, &state, 1000, 10, 64 << 20).is_err());
 }
 
 #[test]
@@ -181,23 +160,7 @@ fn unknown_legacy_assembly_is_not_empty_and_default_capture_stays_fail_closed() 
             data: "unknown legacy prefix".into(),
         },
     );
-    let meta = crate::sm::Meta {
-        last_log_id: None,
-        last_membership: Default::default(),
-        snapshot_id: "unknown".into(),
-    };
-    assert!(
-        write(
-            &catalog.gate().unwrap(),
-            0,
-            &root.path().join("snapshot"),
-            &meta,
-            &state,
-            10,
-            10
-        )
-        .is_err()
-    );
+    assert!(prepare(&catalog.gate().unwrap(), 0, &state, 10, 10, 64 << 20).is_err());
     assert!(replay_manifest::encode_state(&state, std::io::sink(), Limits { pages: 10 }).is_err());
     assert!(
         replay_manifest::capture::encode_witnessed(

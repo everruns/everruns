@@ -12,24 +12,33 @@ pub(super) struct Captured {
     pub(super) packs: Prepared,
     pub(super) legacy: BTreeSet<LegacySegment>,
     pub(super) parents: BTreeSet<uuid::Uuid>,
+    pub(super) binding: ([u8; 16], i64, [u8; 12]),
 }
 
-pub(super) fn write(
+/// An immutable state view plus bounded metadata witnesses. It borrows no
+/// Gate: encoding a large checkpoint must not hold the store-wide admission
+/// lock. Publication must revalidate this binding and durable referents under
+/// a fresh Gate; preparation/encoding alone never creates a collector root.
+pub(super) struct Context<'a> {
+    state: &'a ShardState,
+    legacy: BTreeSet<LegacySegment>,
+    occurrences: u64,
+    opaque: Vec<[u8; 32]>,
+    pages: u32,
+    binding: ([u8; 16], i64, [u8; 12]),
+}
+
+pub(super) fn prepare<'a>(
     gate: &Gate,
     shard: u32,
-    directory: &Path,
-    meta: &crate::sm::Meta,
-    state: &ShardState,
+    state: &'a ShardState,
     max_references: usize,
     pages: u32,
-) -> anyhow::Result<Captured> {
+    max_assembly_bytes: usize,
+) -> anyhow::Result<Context<'a>> {
     gate.verify_scope(shard, state.incarnation)?;
-    anyhow::ensure!(
-        meta.last_log_id == state.last_applied,
-        "snapshot boundary differs"
-    );
     crate::protocol::ensure_supported(state.active_protocol_version())?;
-    let through = meta.last_log_id.map_or(0, |log| log.index);
+    let through = state.last_applied.map_or(0, |log| log.index);
     let mut legacy = BTreeSet::new();
     let mut occurrences = 0_u64;
     for (session, segments) in state
@@ -66,24 +75,58 @@ pub(super) fn write(
         "snapshot parent budget exceeded"
     );
     let mut opaque = Vec::with_capacity(state.parts.len());
+    let mut remaining = max_assembly_bytes;
     for (id, assembly) in &state.parts {
+        remaining = remaining
+            .checked_sub(assembly.data.len())
+            .ok_or_else(|| anyhow::anyhow!("snapshot assembly byte budget exceeded"))?;
         opaque.push(gate.assembly_witness(*id, assembly, through)?);
     }
-    let packs = crate::sm::write_snapshot_using(directory, meta, |output| {
-        replay_manifest::capture::encode_witnessed(
-            state,
-            output,
-            Limits { pages },
-            occurrences,
-            &opaque,
-        )
-        .map_err(std::io::Error::other)
-    })?;
-    Ok(Captured {
-        packs,
+    Ok(Context {
+        state,
         legacy,
-        parents: state.parts.keys().copied().collect(),
+        occurrences,
+        opaque,
+        pages,
+        binding: gate.frame_identity()?,
     })
+}
+
+impl Context<'_> {
+    pub(super) fn write(
+        self,
+        directory: &Path,
+        meta: &crate::sm::Meta,
+    ) -> anyhow::Result<Captured> {
+        let Self {
+            state,
+            legacy,
+            occurrences,
+            opaque,
+            pages,
+            binding,
+        } = self;
+        anyhow::ensure!(
+            meta.last_log_id == state.last_applied && meta.last_membership == state.membership,
+            "snapshot boundary differs"
+        );
+        let packs = crate::sm::write_snapshot_using(directory, meta, |output| {
+            replay_manifest::capture::encode_witnessed(
+                state,
+                output,
+                Limits { pages },
+                occurrences,
+                &opaque,
+            )
+            .map_err(std::io::Error::other)
+        })?;
+        Ok(Captured {
+            packs,
+            legacy,
+            parents: state.parts.keys().copied().collect(),
+            binding,
+        })
+    }
 }
 
 #[cfg(test)]

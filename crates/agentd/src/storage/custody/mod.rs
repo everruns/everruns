@@ -16,7 +16,9 @@ fn relative(store: &crate::store::Store, key: &object_store::path::Path) -> anyh
     Ok(key.to_string())
 }
 mod append;
+mod collector;
 mod dispatch;
+mod filesystem;
 mod objects;
 mod publication;
 mod snapshot;

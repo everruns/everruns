@@ -44,5 +44,42 @@ pub(super) async fn write(
     Ok((written.data, written.log_id.index))
 }
 
+/// A retry here creates only another harmless barrier; it never re-dispatches
+/// the uncertain command. Phase 2 rejects all new frame assignments first.
+pub(super) async fn fence(
+    catalog: &Catalog,
+    raft: &Raft,
+    id: uuid::Uuid,
+    now: i64,
+) -> anyhow::Result<u64> {
+    let gate = catalog.acquire().await?;
+    let gate = tokio::task::spawn_blocking(move || {
+        let mut gate = gate;
+        gate.fencing(id, now)?;
+        Ok::<_, anyhow::Error>(gate)
+    })
+    .await??;
+    let sent = tokio::time::timeout(
+        std::time::Duration::from_secs(1),
+        raft.client_write_ff(Command::Batch {
+            commands: Vec::new(),
+        }),
+    )
+    .await;
+    drop(gate);
+    let received = sent.map_err(|_| anyhow::anyhow!("fence enqueue uncertain"))??;
+    let written = received
+        .await
+        .map_err(|_| anyhow::anyhow!("fence commit response lost"))??;
+    anyhow::ensure!(
+        matches!(written.data,Response::Batch{ref responses} if responses.is_empty()),
+        "unexpected fence response"
+    );
+    let gate = catalog.acquire().await?;
+    let index = written.log_id.index;
+    tokio::task::spawn_blocking(move || gate.record_fence(id, written.log_id)).await??;
+    Ok(index)
+}
+
 #[cfg(test)]
 mod tests;

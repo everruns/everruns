@@ -74,6 +74,7 @@ impl LocalObjects {
             .read(true)
             .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
             .open(path)?;
+        super::filesystem::require_native(&root)?;
         Ok(Self { root })
     }
 
@@ -128,6 +129,29 @@ impl LocalObjects {
             "custody referent changed during sync"
         );
         Ok(before)
+    }
+
+    /// Match the candidate discovered by the real collector. An atomic
+    /// replacement that changes metadata is not the marked object. The full
+    /// native inode stamp is checked again immediately before unlink.
+    pub(super) fn candidate(
+        &self,
+        key: &str,
+        meta: &object_store::ObjectMeta,
+    ) -> anyhow::Result<Stamp> {
+        let (parent, name) = self.parent(key)?;
+        let file = open_at(&parent, &name, false)?;
+        let stamp = Stamp::of(&file)?;
+        anyhow::ensure!(
+            stamp.bytes == meta.size
+                && stamp.modified
+                    == (
+                        meta.last_modified.timestamp(),
+                        i64::from(meta.last_modified.timestamp_subsec_nanos())
+                    ),
+            "collector candidate changed after listing"
+        );
+        Ok(stamp)
     }
 
     /// Atomically publish an immutable, already source-bound object. The

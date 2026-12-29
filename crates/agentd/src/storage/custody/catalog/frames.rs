@@ -79,7 +79,9 @@ impl<'a> Frame<'a> {
 }
 
 impl Gate {
-    fn frame_identity(&self) -> anyhow::Result<([u8; 16], i64, [u8; 12])> {
+    pub(in crate::storage::custody) fn frame_identity(
+        &self,
+    ) -> anyhow::Result<([u8; 16], i64, [u8; 12])> {
         let (store, epoch) = self.identity()?;
         Ok((
             store,
@@ -149,7 +151,7 @@ impl Gate {
             "SELECT source,frame_count,next_frame,frame_at,phase FROM intents WHERE id=?1 AND scope=?2 AND store=?3 AND epoch=?4",
             params![id.as_bytes(),&identity.2,&identity.0,identity.1],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?;
         anyhow::ensure!(
-            matches!(phase, 1 | 2 | 4)
+            matches!(phase, 1 | 2 | 3 | 4)
                 && assembly.next > 0
                 && assembly.next < assembly.total
                 && assembly.total == total
@@ -265,7 +267,7 @@ impl Gate {
             .try_into()
             .map_err(|_| anyhow::anyhow!("invalid custody source binding"))?;
         anyhow::ensure!(
-            matches!(phase, 1 | 2 | 4)
+            matches!(phase, 1 | 2 | 3 | 4)
                 && frame.seq < next
                 && frame.total == count
                 && frame.at_ms == at
@@ -291,6 +293,10 @@ impl Gate {
                 "custody frame already belongs to another log record"
             );
         } else {
+            // Once fencing starts, no delayed/never-appended request may
+            // acquire a WAL identity. Exact existing log replication remains
+            // valid, including after custody transferred or was retired.
+            anyhow::ensure!(phase == 1, "fenced frame cannot acquire a WAL identity");
             self.db.execute(
                 "UPDATE frames SET assigned=?3 WHERE intent=?1 AND seq=?2",
                 params![frame.id.as_bytes(), frame.seq, identity],
@@ -303,16 +309,12 @@ impl Gate {
     pub(in crate::storage::custody) fn bind_entries(
         &self,
         entries: &[crate::types::Entry],
-        legacy_through: u64,
     ) -> anyhow::Result<()> {
         self.identity()?;
         let tx = self.db.unchecked_transaction()?;
         anyhow::ensure!(entries.len() <= 4096, "custody WAL entry batch exceeded");
         for entry in entries {
             let mut remaining = 4096;
-            if entry.log_id.index <= legacy_through {
-                continue;
-            }
             if let openraft::EntryPayload::Normal(command) = &entry.payload {
                 let mut seen = std::collections::BTreeSet::new();
                 bind_command(self, command, entry.log_id, 0, &mut remaining, &mut seen)?;

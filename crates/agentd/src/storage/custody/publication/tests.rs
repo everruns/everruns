@@ -27,22 +27,21 @@ async fn interrupted_publication_survives_reopen_and_conflicting_retry_never_cle
         payload: openraft::EntryPayload::Normal(frames[0].clone()),
     };
     let entries = vec![entry];
-    let payload =
-        crate::restore_points::log_payload(serde_json::to_vec(&entries).unwrap()).unwrap();
-    let hash = {
-        let mut h = Sha256::new();
-        for b in payload.iter() {
-            h.update(b);
-        }
-        <[u8; 32]>::from(h.finalize())
-    };
+    let encoded = encode(&entries).unwrap();
+    let hash = encoded.sha256;
     let key = crate::storage::custody::relative(&store, &store.log_key(2, 3, 4, 4)).unwrap();
-    gate.stage_log(&key, hash, payload.content_length(), &entries)
-        .unwrap();
+    gate.stage_log(crate::storage::custody::catalog::WalPublication {
+        name: &key,
+        sha256: hash,
+        bytes: encoded.payload.content_length(),
+        entries: &entries,
+        entry_hashes: &encoded.entry_hashes,
+    })
+    .unwrap();
     assert!(gate.transfer(id, 3).is_err(), "pending is not published");
     LocalObjects::open(&store)
         .unwrap()
-        .publish(&key, &payload, hash)
+        .publish(&key, &encoded.payload, hash)
         .unwrap();
     // Crash boundary: file is durable but source_live transaction has not run.
     drop(gate);
@@ -70,6 +69,58 @@ async fn interrupted_publication_survives_reopen_and_conflicting_retry_never_cle
         }])
         .unwrap()
     );
+}
+
+#[tokio::test]
+async fn overlapping_ranges_must_preserve_entry_bytes_not_only_raft_log_identity() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(url::Url::from_directory_path(root.path()).unwrap().as_str()).unwrap();
+    let catalog = Catalog::create(&root.path().join("custody"))
+        .unwrap()
+        .scoped(0, 0);
+    let entry = |index, through| Entry {
+        log_id: openraft::LogId::new(openraft::CommittedLeaderId::new(1, 1), index),
+        payload: openraft::EntryPayload::Normal(Command::FeedAcked {
+            through: (through, 0),
+        }),
+    };
+    log(&catalog, &store, 0, 0, vec![entry(5, 1)])
+        .await
+        .unwrap();
+    assert!(
+        log(&catalog, &store, 0, 0, vec![entry(5, 2), entry(6, 3)])
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        store.shipped(0, 0).await.unwrap(),
+        [(5, 5)],
+        "no conflicting physical range was published"
+    );
+    let correct = vec![entry(5, 1), entry(6, 3)];
+    log(&catalog, &store, 0, 0, correct.clone()).await.unwrap();
+    assert_eq!(
+        store.get_log(0, 0, 5, 6).await.unwrap().as_ref(),
+        serde_json::to_vec(&correct).unwrap()
+    );
+}
+
+#[tokio::test]
+async fn index_zero_is_not_an_implicit_legacy_reference_bypass() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(url::Url::from_directory_path(root.path()).unwrap().as_str()).unwrap();
+    let catalog = Catalog::create(&root.path().join("custody"))
+        .unwrap()
+        .scoped(0, 0);
+    let entry = Entry {
+        log_id: openraft::LogId::new(openraft::CommittedLeaderId::new(1, 1), 0),
+        payload: openraft::EntryPayload::Normal(Command::Stored {
+            session: everruns_contracts::typed_id::SessionId::new(),
+            seg: crate::store::SegRef::legacy(1, 2, 0),
+        }),
+    };
+    assert!(log(&catalog, &store, 0, 0, vec![entry]).await.is_err());
+    assert!(store.shipped(0, 0).await.unwrap().is_empty());
 }
 
 #[tokio::test]

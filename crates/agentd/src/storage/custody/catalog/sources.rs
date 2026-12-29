@@ -5,6 +5,14 @@ use super::*;
 use crate::state::Command;
 use crate::types::{Entry, LogId};
 
+pub(in crate::storage::custody) struct WalPublication<'a> {
+    pub name: &'a str,
+    pub sha256: [u8; 32],
+    pub bytes: usize,
+    pub entries: &'a [Entry],
+    pub entry_hashes: &'a [[u8; 32]],
+}
+
 pub(super) fn schema(tx: &sqlite::QueryConnection) -> anyhow::Result<()> {
     tx.execute_batch(
         "CREATE TABLE sources(
@@ -21,7 +29,14 @@ pub(super) fn schema(tx: &sqlite::QueryConnection) -> anyhow::Result<()> {
          CREATE TABLE source_frames(
              source TEXT NOT NULL REFERENCES sources(name) ON DELETE CASCADE,
              intent BLOB NOT NULL, seq INTEGER NOT NULL, assigned BLOB NOT NULL CHECK(length(assigned)=24),
-             PRIMARY KEY(source,intent,seq));"
+             PRIMARY KEY(source,intent,seq));
+         CREATE TABLE source_entries(
+             source TEXT NOT NULL REFERENCES sources(name) ON DELETE CASCADE,
+             scope BLOB NOT NULL CHECK(length(scope)=12),
+             idx INTEGER NOT NULL CHECK(idx>=0), log BLOB NOT NULL CHECK(length(log)=24),
+             entry_sha BLOB NOT NULL CHECK(length(entry_sha)=32),
+             PRIMARY KEY(source,idx));
+         CREATE INDEX source_entry_scope ON source_entries(scope,idx);"
     )?;
     Ok(())
 }
@@ -30,10 +45,11 @@ pub(super) fn validate(db: &sqlite::QueryConnection) -> anyhow::Result<()> {
     db.prepare("SELECT name,sha256,bytes,scope,first_index,last_index,live FROM sources LIMIT 0")?;
     db.prepare("SELECT source,object,through_index FROM source_refs LIMIT 0")?;
     db.prepare("SELECT source,intent,seq,assigned FROM source_frames LIMIT 0")?;
+    db.prepare("SELECT source,scope,idx,log,entry_sha FROM source_entries LIMIT 0")?;
     Ok(())
 }
 
-fn log_bytes(log: LogId) -> [u8; 24] {
+pub(super) fn log_bytes(log: LogId) -> [u8; 24] {
     let mut bytes = [0; 24];
     bytes[..8].copy_from_slice(&log.leader_id.term.to_le_bytes());
     bytes[8..16].copy_from_slice(&log.leader_id.node_id.to_le_bytes());
@@ -48,11 +64,15 @@ impl Gate {
     /// roots from strings or silently treats unframed refs as an empty set.
     pub(in crate::storage::custody) fn stage_log(
         &mut self,
-        name: &str,
-        sha256: [u8; 32],
-        bytes: usize,
-        entries: &[Entry],
+        source: WalPublication<'_>,
     ) -> anyhow::Result<()> {
+        let WalPublication {
+            name,
+            sha256,
+            bytes,
+            entries,
+            entry_hashes,
+        } = source;
         self.identity()?;
         let scope = self
             .scope
@@ -61,8 +81,18 @@ impl Gate {
             !entries.is_empty() && entries.len() <= 4096,
             "source entry budget exceeded"
         );
+        anyhow::ensure!(
+            entry_hashes.len() == entries.len(),
+            "source entry witnesses differ"
+        );
         let first = entries[0].log_id.index;
         let last = entries[entries.len() - 1].log_id.index;
+        let shard = u32::from_le_bytes(scope[..4].try_into()?);
+        let incarnation = u64::from_le_bytes(scope[4..].try_into()?);
+        anyhow::ensure!(
+            name == format!("shards/{shard}/log/i{incarnation}/{first:020}-{last:020}.json"),
+            "source name does not match stream and range"
+        );
         anyhow::ensure!(
             entries
                 .iter()
@@ -70,7 +100,7 @@ impl Gate {
                 .all(|(n, e)| first.checked_add(n as u64) == Some(e.log_id.index)),
             "source WAL range is not contiguous"
         );
-        self.bind_entries(entries, 0)?;
+        self.bind_entries(entries)?;
         let tx = self
             .db
             .transaction_with_behavior(sqlite::TransactionBehavior::Immediate)?;
@@ -93,7 +123,24 @@ impl Gate {
             source: name,
             intents: std::collections::BTreeMap::new(),
         };
-        for entry in entries {
+        for (entry, entry_sha) in entries.iter().zip(entry_hashes) {
+            let assigned = log_bytes(entry.log_id);
+            let conflict: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM source_entries WHERE scope=?1 AND idx=?2 AND (log!=?3 OR entry_sha!=?4))",
+                params![&scope, i64::try_from(entry.log_id.index)?, &assigned,entry_sha],
+                |r| r.get(0),
+            )?;
+            anyhow::ensure!(!conflict, "conflicting committed primary WAL identity");
+            tx.execute(
+                "INSERT OR IGNORE INTO source_entries VALUES(?1,?2,?3,?4,?5)",
+                params![
+                    name,
+                    &scope,
+                    i64::try_from(entry.log_id.index)?,
+                    &assigned,
+                    entry_sha
+                ],
+            )?;
             if let openraft::EntryPayload::Normal(command) = &entry.payload {
                 copy.walk(command, entry.log_id, 0, &mut 4096)?;
             }

@@ -232,7 +232,7 @@ fn a_duplicate_inside_one_wal_record_is_rejected_atomically() {
             commands: vec![frames[0].clone(), frames[0].clone()],
         }),
     };
-    assert!(gate.bind_entries(&[entry], 0).is_err());
+    assert!(gate.bind_entries(&[entry]).is_err());
     // The first assignment was rolled back too, rather than leaving a ghost
     // log binding from the rejected append batch.
     gate.bind_frame(&frames[0], log(5)).unwrap();

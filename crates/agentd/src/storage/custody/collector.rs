@@ -1,0 +1,44 @@
+//! The real pack collector with a final native conditional unlink. Root
+//! lookup is indexed metadata, not replay of every historical snapshot/WAL.
+//! This is not default activation: all writers/sources must first qualify.
+use super::{catalog::Catalog, objects::LocalObjects};
+use crate::{packs::Swept, store::Store};
+use std::collections::HashSet;
+use std::time::Duration;
+
+pub(super) async fn packs(
+    catalog: &Catalog,
+    store: &Store,
+    window: Duration,
+    now: i64,
+) -> anyhow::Result<Swept> {
+    store
+        .sweep_packs_using(window, now, HashSet::new(), |meta| {
+            let catalog = catalog.clone();
+            let store = store.clone();
+            async move {
+                let gate = catalog.acquire().await?;
+                tokio::task::spawn_blocking(move || {
+                    let key = super::relative(&store, &meta.location)?;
+                    // Query again at deletion time: neither an earlier mark nor
+                    // a stale list may override a later admitted/published root.
+                    if gate.protected(&key)? {
+                        return Ok(false);
+                    }
+                    let local = LocalObjects::open(&store)?;
+                    let stamp = match local.candidate(&key, &meta) {
+                        Err(e)
+                            if e.downcast_ref::<std::io::Error>()
+                                .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+                        {
+                            return Ok(false);
+                        }
+                        result => result?,
+                    };
+                    local.unlink(&gate, &key, stamp)
+                })
+                .await?
+            }
+        })
+        .await
+}

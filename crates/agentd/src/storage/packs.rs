@@ -330,8 +330,29 @@ impl Store {
         &self,
         window: Duration,
         now_ms: i64,
-        mut live: HashSet<PackId>,
+        live: HashSet<PackId>,
     ) -> anyhow::Result<Swept> {
+        self.sweep_packs_using(window, now_ms, live, |meta| async move {
+            self.inner.delete(&meta.location).await?;
+            Ok(true)
+        })
+        .await
+    }
+
+    /// Candidate discovery and the baseline live-root checks remain shared.
+    /// A guarded local caller revalidates custody at the final unlink, rather
+    /// than treating an earlier mark as authority to delete a new reference.
+    pub(crate) async fn sweep_packs_using<F, Fut>(
+        &self,
+        window: Duration,
+        now_ms: i64,
+        mut live: HashSet<PackId>,
+        mut remove: F,
+    ) -> anyhow::Result<Swept>
+    where
+        F: FnMut(object_store::ObjectMeta) -> Fut,
+        Fut: std::future::Future<Output = anyhow::Result<bool>>,
+    {
         let horizon = now_ms - (window + PACK_GRACE).as_millis() as i64;
         // Packs first: one written after this list is no candidate.
         let mut packs: Vec<_> = self
@@ -425,8 +446,11 @@ impl Store {
             let old = meta.last_modified.timestamp_millis() < horizon;
             match PackId::from_path(&meta.location) {
                 Some(id) if old && !live.contains(&id) => {
-                    self.inner.delete(&meta.location).await?;
-                    swept.deleted += 1;
+                    if remove(meta).await? {
+                        swept.deleted += 1;
+                    } else {
+                        swept.kept += 1;
+                    }
                 }
                 _ => swept.kept += 1,
             }
