@@ -119,14 +119,14 @@ and inventory discovery must be separable from the application's dependency
 graph. Registration alone does not supply platform persistence or orchestration.
 
 [Brave Search](../../crates/integrations/src/brave_search/framework.rs) is the reference
-implementation. Its [acceptance test](../../crates/everruns/tests/brave_search_framework.rs)
+implementation. Its [acceptance test](../../crates/everruns/tests/consolidated/brave_search_framework.rs)
 checks schema parity, execution through the public Engine, and credential
 separation. GitHub follows the same boundary through its
 [Framework adapter](../../crates/integrations/src/github/framework.rs): application-owned
 credentials are resolved per operation, and complete vendor operations and schemas
 are shared with the hosted adapter. Writes are explicit opt-ins; managed sandbox
 checkout and control-plane identity selection remain host concerns. Its
-[facade acceptance tests](../../crates/everruns/tests/github_framework.rs) cover
+[facade acceptance tests](../../crates/everruns/tests/consolidated/github_framework.rs) cover
 execution, rotation, write policy and secret isolation. Other integrations adopt
 this boundary as they gain Framework support; this does not imply the entire hosted catalog is executable by default.
 
@@ -590,7 +590,7 @@ explicitly; Server management/history, billing and durable scoring workers remai
 Server concerns. Online grading validates retained evidence against terminal turn
 counts and reports incompleteness rather than scoring a partial successful slice.
 
-The [service acceptance suite](../../crates/everruns/tests/service_parity.rs) checks
+The [service acceptance suite](../../crates/everruns/tests/consolidated/service_parity.rs) checks
 execution through the public Engine, persistence, scope checks, replay/recovery and
 shared projections. Public configuration and runnable real-model examples live in
 the [application service guides](../../docs/framework/service-integrations.md).

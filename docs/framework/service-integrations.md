@@ -25,7 +25,7 @@ These are application execution features. Cloud account selection, integration m
 Each guide links a complete example that uses a real model. For model-free verification, acceptance tests use scripted models against real Engine sessions and mock vendor endpoints:
 
 ```bash
-cargo test -p everruns --features github,mcp-auth,sql-database,knowledge,slack-actions,channels,triggers,evaluation --test service_parity --test github_framework
+cargo test -p everruns --features github,mcp-auth,sql-database,knowledge,slack-actions,channels,triggers,evaluation --test consolidated
 ```
 
 ## Shared implementations and host boundaries

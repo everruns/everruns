@@ -213,7 +213,7 @@ status and short allowlisted identifiers, never provider text). When the window
 expires, even on an attempt that never answered or after executor loss, the
 terminal error names both the exhausted budget and that cause, so a shared-pool
 429, an outage and a network timeout stay distinguishable.
-The [Framework tests](../../crates/everruns/tests/hibernation.rs) cover reopening,
+The [Framework tests](../../crates/everruns/tests/consolidated/hibernation.rs) cover reopening,
 policy limits, cancellation and the backend-free default Engine.
 
 Synchronous memory sessions retain their selected Environment across frontend

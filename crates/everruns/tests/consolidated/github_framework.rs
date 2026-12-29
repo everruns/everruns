@@ -1,4 +1,3 @@
-#![cfg(feature = "github")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use everruns::capability::{self, Context, Definition};

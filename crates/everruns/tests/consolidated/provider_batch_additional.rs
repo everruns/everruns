@@ -1,5 +1,4 @@
 //! End-to-end native batch protocol peers. No paid provider requests.
-#![cfg(all(feature = "mistral", feature = "fireworks", feature = "groq"))]
 use everruns::{
     LlmCallConfig, Provider,
     batch::{Batch, BatchError, BatchItemError, BatchRequest, BatchStatus, BatchTicket},

@@ -2,7 +2,6 @@
 // The hosted product registry supplies both `background_execution` (EVE-885)
 // and the real background-capable `bashkit_shell` tool, so this file needs the
 // product's environment integrations compiled in.
-#![cfg(feature = "environment-capabilities")]
 
 // EVE-501: integration tests for the `background_execution` capability.
 //
