@@ -28,6 +28,9 @@ pub struct Pushed {
     /// `created`, `updated`, `unchanged`, `deleted`.
     pub outcome: &'static str,
     pub revision: u64,
+    /// What the install says will not work yet, such as a missing provider.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 /// The agent definitions in `dir`: (id, definition), by id.
@@ -168,6 +171,12 @@ pub async fn push(
             id: id.clone(),
             outcome,
             revision,
+            warnings: body["warnings"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|warning| warning.as_str().map(str::to_owned))
+                .collect(),
         });
     }
     if prune {
@@ -190,6 +199,7 @@ pub async fn push(
                 id: id.to_owned(),
                 outcome: "deleted",
                 revision: entry["revision"].as_u64().unwrap_or(0),
+                warnings: Vec::new(),
             });
         }
     }

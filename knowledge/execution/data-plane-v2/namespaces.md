@@ -27,7 +27,7 @@ controller can have.
 
 ## The model
 
-- A namespace owns its agents, secrets, settings and sessions. Names are unique
+- A namespace owns its agents, providers, secrets, settings and sessions. Names are unique
   inside it. A session uses and calls only its own namespace's agents and
   secrets (key order: session, agent, namespace; no install-wide fallback).
 - A namespace's generic properties: `open` (closed: no new turn, schedule or
@@ -70,6 +70,25 @@ controller can have.
   directory shard's lease, and stored as the secret's next revision
   (`mcp.rs`). That works under any controller, which agentd must. Tokens
   that act as the turn's person still come from the controller per use.
+
+## Model providers (2026-12-29)
+
+- A provider is an object of its own between an agent and a secret
+  ([`install/providers.rs`](../../../crates/agentd/src/install/providers.rs)):
+  the agent names the provider, the provider names a driver and a secret. Keys
+  rotate and endpoints change without a new agent revision.
+- An agent or session may override the key and nothing else, so a narrower key
+  never has to repeat the endpoint it is for.
+- An agent may be pushed before its provider. That push warns instead of
+  failing, since controllers create the two in either order.
+- One driver can accept several kinds of credential, so a secret's value is a
+  string or an object of strings, checked by the driver when it is used.
+- [Model listing](../../../crates/agentd/src/execution/model_listing.rs) runs on
+  an executor, the only role that opens secrets. Executors take no incoming
+  calls, so the directory shard's leader holds the request until one picks it
+  up.
+- `bind` on a secret is deprecated and writes the same record. The control
+  plane still pushes its connections that way.
 
 ## Schedule triggers (2026-12-27)
 

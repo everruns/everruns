@@ -107,6 +107,7 @@ pub fn shard_router(node: Arc<Node>) -> Router {
             post(crate::install_stream::tail::shard_feed_tail),
         )
         .with_state(node.clone())
+        .merge(crate::model_listing::router(node.clone()))
         .merge(admin_router(node))
 }
 

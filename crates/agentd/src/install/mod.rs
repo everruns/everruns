@@ -37,6 +37,9 @@
 //!   stream record about it, beside its namespace. agentd sets one label
 //!   itself: `agentd.agent`, the pushed agent a session was created from
 //!   (`agentd.` names are agentd's own).
+//! - A model provider is an object of its own that uses a secret, and
+//!   agents name it (`providers.rs`). A secret's `bind` still makes one: a
+//!   deprecated shorthand.
 //! - Model keys can be scoped narrower than a namespace: to one agent
 //!   (`.../agents/{agent}/secrets/{name}`) or one session
 //!   (`/v1/sessions/{session}/secrets/{name}`), so callers need not share
@@ -77,6 +80,7 @@ use crate::group::{GroupOp, GroupView};
 use crate::state::{Command, Response};
 
 mod namespaces;
+mod providers;
 use namespaces::*;
 
 type ApiError = (StatusCode, String);
@@ -126,6 +130,8 @@ pub struct Install {
     pub store: Option<crate::store::Store>,
     /// Who may call the API (`install_auth.rs`).
     pub auth: crate::install_auth::Auth,
+    /// The models each provider listed lately.
+    models: providers::Models,
 }
 
 impl Install {
@@ -141,6 +147,7 @@ impl Install {
             enabled: Mutex::default(),
             store,
             auth,
+            models: Default::default(),
         })
     }
 
@@ -429,6 +436,7 @@ pub fn routes() -> Router<Arc<Gateway>> {
         .merge(crate::inspect::routes())
         .merge(crate::cluster::controller::routes())
         .merge(crate::namespace_sessions::routes())
+        .merge(providers::routes())
         // What this install runs (injected runtime services, feed features),
         // for a controller deciding what to send.
         .route("/v1/capabilities", get(crate::gateway_dp::capabilities))
@@ -530,15 +538,14 @@ async fn push_agent(
         .transpose()
         .map_err(|e| (StatusCode::BAD_REQUEST, format!("catalog: {e}")))?;
     let install = pushing(gateway, caller).await?;
+    let warnings = providers::agent_warnings(gateway, &org, &package).await?;
     let current = gateway.agent_revision(&org, agent).await.ok();
     if current
         .as_ref()
         .is_some_and(|c| c.package == package && c.card == card)
     {
         let revision = current.map_or(0, |c| c.revision);
-        return Ok(Json(
-            json!({ "id": agent, "revision": revision, "changed": false }),
-        ));
+        return Ok(Json(pushed(agent, revision, false, warnings)));
     }
     let revision = current.map_or(0, |c| c.revision) + 1;
     let change = ConfigChange::Agent(crate::dp::AgentDefinition {
@@ -549,9 +556,16 @@ async fn push_agent(
         card,
     });
     install.push(gateway, &org, vec![change.to_value()]).await?;
-    Ok(Json(
-        json!({ "id": agent, "revision": revision, "changed": true }),
-    ))
+    Ok(Json(pushed(agent, revision, true, warnings)))
+}
+
+/// A push's answer; `warnings` only when there are some.
+fn pushed(agent: &str, revision: u64, changed: bool, warnings: Vec<String>) -> Value {
+    let mut answer = json!({ "id": agent, "revision": revision, "changed": changed });
+    if !warnings.is_empty() {
+        answer["warnings"] = warnings.into();
+    }
+    answer
 }
 
 async fn read_agent(gateway: &Gateway, ns: &str, agent: &str) -> Result<Json<Value>, ApiError> {
@@ -666,9 +680,10 @@ async fn default_delete_agent(
 /// `PUT .../secrets/{name}`: one secret, its source and its binding.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct SecretBody {
-    /// The value itself (source `stored`).
+    /// The value itself (source `stored`): text, or the fields of a
+    /// credential that has several.
     #[serde(default)]
-    pub value: Option<String>,
+    pub value: Option<SecretValue>,
     /// Or the name of an environment variable the executor reads (source
     /// `env`; only where the install allows it, `--env-secrets`).
     #[serde(default)]
@@ -676,7 +691,8 @@ pub struct SecretBody {
     /// Or a resolver the executor asks for the value (source `resolve`).
     #[serde(default)]
     pub resolve: Option<crate::secret_sources::Resolve>,
-    /// What the secret is for.
+    /// What the secret is for: makes the provider too. Deprecated: put the
+    /// provider itself (`providers.rs`).
     #[serde(default)]
     pub bind: Option<Bind>,
     /// Or a connection of the controller's that uses the secret as its
@@ -684,6 +700,40 @@ pub struct SecretBody {
     /// id and kind. Capabilities that know the kind read its settings.
     #[serde(default)]
     pub connection: Option<ConnectionBody>,
+}
+
+/// A secret's value.
+#[derive(Clone, Deserialize)]
+#[serde(untagged, expecting = "a string, or an object of string fields")]
+pub enum SecretValue {
+    Text(String),
+    /// Sealed as one document, the form drivers read their fields from.
+    Fields(BTreeMap<String, String>),
+}
+
+impl SecretValue {
+    /// The bytes to seal.
+    pub(crate) fn document(&self) -> Result<String, String> {
+        match self {
+            Self::Text(text) => Ok(text.clone()),
+            Self::Fields(fields) => {
+                everruns_contracts::credential_schema::assemble_credential_document(fields)
+                    .ok_or_else(|| "`value` has no field with a value".into())
+            }
+        }
+    }
+}
+
+impl From<&str> for SecretValue {
+    fn from(text: &str) -> Self {
+        Self::Text(text.to_owned())
+    }
+}
+
+impl std::fmt::Debug for SecretValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SecretValue(..)")
+    }
 }
 
 /// A connection whose token is a secret ([`SecretBody::connection`]).
@@ -833,6 +883,11 @@ impl Install {
             };
             let base = crate::providers::connection_id(&provider);
             let connection = scope.map_or_else(|| base.clone(), |scope| scoped(&base, scope));
+            if let Some(scope) = scope {
+                // It replaces the provider whole, a key-only override too.
+                let only_key = crate::providers::key_connection_id(&provider);
+                changes.push(providers::removal(scoped(&only_key, scope)));
+            }
             changes.push(
                 ConfigChange::Connection(Connection {
                     connection_id: connection,
@@ -862,21 +917,16 @@ impl Install {
             }
             .to_value(),
         ];
-        // A model binding goes with its secret.
-        for connection in config
-            .connections
-            .values()
-            .filter(|c| c.token_secret_id == name)
-        {
-            changes.push(
-                ConfigChange::Removal {
-                    of: "connection".into(),
-                    id: connection.connection_id.clone(),
-                }
-                .to_value(),
-            );
-        }
-        self.push(gateway, org, changes).await.map(|_| ())
+        changes.extend(providers::uses_of_deleted(&config, name).map_err(|users| {
+            (
+                StatusCode::CONFLICT,
+                format!(
+                    "secret {name} is used by {users}: delete that first, or give it another secret"
+                ),
+            )
+        })?);
+        self.push(gateway, org, changes).await?;
+        Ok(())
     }
 }
 

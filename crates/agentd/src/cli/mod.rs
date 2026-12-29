@@ -15,8 +15,11 @@
 //! A node also serves the gateway API, so a single node is a complete local
 //! runtime.
 
+mod client;
 pub mod inspect;
 pub mod k8s;
+mod output;
+mod providers;
 pub mod push;
 pub(crate) mod run_chat;
 
@@ -27,6 +30,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use clap::{Parser, Subcommand};
+
+use client::Connection;
+use output::Output;
 
 use crate::cluster::{Topology, TopologySource};
 use crate::gateway::Gateway;
@@ -345,6 +351,44 @@ enum Mode {
         /// Delete the install's agents that have no file.
         #[arg(long)]
         prune: bool,
+    },
+    /// Connect model vendors that agents name in `model`
+    ///
+    /// A provider is a vendor's driver, its settings and the secret that holds
+    /// its key. An agent with the model `openai/gpt-6-luna` uses the provider
+    /// `openai`.
+    #[command(
+        after_help = "Examples:\n  agentd secrets set openai-key --from-env OPENAI_API_KEY\n  agentd providers set openai --secret openai-key\n  agentd providers models openai"
+    )]
+    Providers {
+        /// Work in this namespace instead of the default one
+        #[arg(long, global = true, value_name = "NAME")]
+        namespace: Option<String>,
+        /// Print results as text, json or yaml
+        #[arg(short, long, global = true, value_enum, default_value = "text")]
+        output: Output,
+        #[command(flatten)]
+        connection: Connection,
+        #[command(subcommand)]
+        command: providers::Providers,
+    },
+    /// Store the keys that providers use
+    ///
+    /// A stored value is encrypted and never shown again.
+    #[command(
+        after_help = "Examples:\n  agentd secrets set openai-key --from-env OPENAI_API_KEY\n  agentd secrets set openai-key < key.txt\n  agentd secrets set azure --from-env client_id=AZURE_ID --from-env client_secret=AZURE_SECRET"
+    )]
+    Secrets {
+        /// Work in this namespace instead of the default one
+        #[arg(long, global = true, value_name = "NAME")]
+        namespace: Option<String>,
+        /// Print results as text, json or yaml
+        #[arg(short, long, global = true, value_enum, default_value = "text")]
+        output: Output,
+        #[command(flatten)]
+        connection: Connection,
+        #[command(subcommand)]
+        command: providers::Secrets,
     },
     /// Create a session for a pushed agent and run one prompt.
     Run {
@@ -900,6 +944,7 @@ where
             let gateway = Gateway::new(TopologySource::File(topology));
             gateway.set_capability_registry(host.capability_registry());
             gateway.set_capability_catalog(host.capability_catalog());
+            gateway.set_driver_registry(Arc::new(crate::providers::drivers(host.as_ref())));
             let mut app = crate::gateway::router(gateway.clone());
             if install {
                 app = install_gateway(&gateway, &options, tls.as_ref())?;
@@ -975,9 +1020,30 @@ where
             let pushed = crate::push::push(&url, api_key.as_deref(), &dir, prune).await?;
             for p in &pushed {
                 println!("{:<10} {} (revision {})", p.outcome, p.id, p.revision);
+                for warning in &p.warnings {
+                    eprintln!("warning: {}: {warning}", p.id);
+                }
             }
             Ok(())
         }
+        Mode::Providers {
+            namespace,
+            output,
+            connection,
+            command,
+        } => output::finish(
+            output,
+            providers::providers(command, namespace.as_deref(), &connection, output).await,
+        ),
+        Mode::Secrets {
+            namespace,
+            output,
+            connection,
+            command,
+        } => output::finish(
+            output,
+            providers::secrets(command, namespace.as_deref(), &connection, output).await,
+        ),
         Mode::Run {
             agent,
             prompt,
@@ -1208,6 +1274,7 @@ pub(crate) async fn serve_node_with_gateway(
     )?;
     gateway.set_capability_registry(host.capability_registry());
     gateway.set_capability_catalog(host.capability_catalog());
+    gateway.set_driver_registry(Arc::new(crate::providers::drivers(host.as_ref())));
     let node = Node::start(cfg, host).await?;
     let shard_token = node.shard_http.token();
     if let Some(cp) = &node.cfg.control_plane {
