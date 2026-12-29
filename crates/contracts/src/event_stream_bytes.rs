@@ -1,15 +1,15 @@
-//! The one place that builds a server-sent event parser.
-//!
-//! Decision: `eventsource-stream` 0.2.3 panics when the first text it reads
-//! starts with a UTF-8 byte order mark (RUSTSEC-2026-0733), and a server
-//! controls that text. No release has the fix, so [`event_stream`] feeds the
-//! parser a comment line of its own first. The parser looks for a mark only in
-//! its first text, so nothing a server sends reaches the code that panics. The
-//! one mark the format allows is removed here instead.
-//!
-//! The exception in `deny.toml` rests on this. `clippy.toml` rejects any other
-//! constructor call, and `scripts/test-nonworkspace-advisories.sh` checks who
-//! depends on the parser. Drop all of it once a fixed release exists.
+//! Builds server-sent event parsers that accept any bytes a server sends.
+
+// Decision: this is the one place that builds a parser. `eventsource-stream`
+// 0.2.3 panics when the first text it reads starts with a UTF-8 byte order mark
+// (RUSTSEC-2026-0733), and a server controls that text. No release has the fix,
+// so `event_stream` feeds the parser a comment line of its own first. The parser
+// looks for a mark only in its first text, so nothing a server sends reaches the
+// code that panics. The one mark the format allows is removed here instead.
+//
+// The exception in `deny.toml` rests on this. `clippy.toml` rejects any other
+// constructor call, and `scripts/test-nonworkspace-advisories.sh` checks who
+// depends on the parser. Drop all of it once a fixed release exists.
 
 use bytes::Bytes;
 use eventsource_stream::{EventStream, Eventsource};
