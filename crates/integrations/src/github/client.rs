@@ -215,6 +215,37 @@ pub struct Issue {
     pub pull_request: Option<serde_json::Value>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+struct GitReference {
+    object: GitObject,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct GitObject {
+    sha: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Comparison {
+    /// `ahead`, `behind`, `diverged` or `identical`.
+    pub status: String,
+    #[serde(default)]
+    pub ahead_by: u64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CheckRuns {
+    pub total_count: usize,
+    pub check_runs: Vec<CheckRun>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CheckRun {
+    pub status: String,
+    #[serde(default)]
+    pub conclusion: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Repository {
     pub full_name: String,
@@ -224,6 +255,10 @@ pub struct Repository {
     pub visibility: Option<String>,
     #[serde(default)]
     pub default_branch: Option<String>,
+    /// Whether the repository's Pull requests feature is on. `None` when the
+    /// server does not say, as an older GitHub Enterprise.
+    #[serde(default)]
+    pub has_pull_requests: Option<bool>,
 }
 
 impl Repository {
@@ -675,6 +710,49 @@ impl GitHubClient {
             )
             .await?;
         parse_json(&text)
+    }
+
+    /// The commit a branch points at.
+    pub async fn branch_head(&self, repo: &str, branch: &str) -> Result<String, String> {
+        let reference: GitReference = self
+            .get_json(&format!(
+                "{}/repos/{repo}/git/ref/heads/{}",
+                self.api_base, branch
+            ))
+            .await?;
+        Ok(reference.object.sha)
+    }
+
+    /// How `head` relates to `base`.
+    pub async fn compare(&self, repo: &str, base: &str, head: &str) -> Result<Comparison, String> {
+        self.get_json(&format!(
+            "{}/repos/{repo}/compare/{}...{head}?per_page=1",
+            self.api_base, base
+        ))
+        .await
+    }
+
+    /// The latest run of each check on a commit, up to 100.
+    pub async fn check_runs(&self, repo: &str, sha: &str) -> Result<CheckRuns, String> {
+        self.get_json(&format!(
+            "{}/repos/{repo}/commits/{sha}/check-runs?per_page=100",
+            self.api_base
+        ))
+        .await
+    }
+
+    /// Move a branch forward to `sha`. Never forces, so GitHub refuses it when
+    /// the branch holds a commit `sha` does not.
+    pub async fn fast_forward(&self, repo: &str, branch: &str, sha: &str) -> Result<(), String> {
+        let url = format!("{}/repos/{repo}/git/refs/heads/{}", self.api_base, branch);
+        self.send(
+            self.http
+                .patch(&url)
+                .json(&serde_json::json!({ "sha": sha, "force": false })),
+            "application/vnd.github+json",
+        )
+        .await
+        .map(|_| ())
     }
 
     /// Take a pull request out of draft. GraphQL only: REST has no way to do it.

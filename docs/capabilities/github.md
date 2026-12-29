@@ -43,6 +43,7 @@ connection identities, triggers, and managed sandbox checkout.
 | `create_github_pull_request` | Opens a pull request (draft by default) from a branch already pushed to the same repository. Only offered when `allow_pull_requests` is on. |
 | `mark_github_pull_request_ready` | Takes a draft pull request out of draft. Only offered when `allow_merge` is on. |
 | `merge_github_pull_request` | Merges a pull request that GitHub reports ready to merge. Only offered when `allow_merge` is on. See [Merge a pull request](#merge-a-pull-request). |
+| `merge_github_branch` | Lands a pushed branch on the default branch of a repository that has pull requests turned off. Only offered when `allow_merge` is on. See [Repositories without pull requests](#repositories-without-pull-requests). |
 
 The pull request tools take `repo` (`owner/repo`) and `number`.
 
@@ -60,6 +61,24 @@ the head commit. Anything else is refused with the reason, and there is no
 argument to override it. Set what "ready" requires with branch protection on
 GitHub; the tool cannot bypass it. The agent cannot approve its own pull
 request, so a required review still needs a person.
+
+### Repositories without pull requests
+
+GitHub lets you turn pull requests off for a repository, under
+**Settings > General > Features**. An agent with `allow_merge` follows that
+setting: where pull requests are on it opens and merges one, and where they are
+off it lands its branch with `merge_github_branch`. There is no list of
+repositories to keep in the agent's configuration.
+
+`merge_github_branch` takes the pushed `branch` and its full `head_sha`, and
+moves the default branch forward to that commit. It never forces, so it is
+refused when the default branch holds a commit the branch does not. It is also
+refused when the repository uses pull requests, when a check on the commit fails
+or is still running, and when a branch rule on GitHub blocks it. A commit that
+changes `.github/workflows/` is refused too.
+
+Nobody reviews the change before it lands, and many repositories run CI only
+after a push to the default branch. Tell the agent which checks to run first.
 
 ### Check out a pull request
 
@@ -129,7 +148,7 @@ so a person cannot hide a finding by pasting a marker into their own comment.
 |---|---|---|
 | `acts_as` | `agent` | Whose GitHub identity the tools use: `agent`, `person`, or `person_or_agent`. See [Authentication](#authentication). |
 | `allow_pull_requests` | `false` | Adds `create_github_pull_request`. Pushing the branch also needs the GitHub App's **Contents: write** permission. |
-| `allow_merge` | `false` | Adds `mark_github_pull_request_ready` and `merge_github_pull_request`. Merging also needs the GitHub App's **Contents: write** permission. The agent's own App also asks for **Actions: write**, so the agent can re-run failed CI jobs on that work. Independent of `allow_pull_requests`. |
+| `allow_merge` | `false` | Adds `mark_github_pull_request_ready`, `merge_github_pull_request` and `merge_github_branch`. Merging also needs the GitHub App's **Contents: write** permission. The agent's own App also asks for **Actions: write**, so the agent can re-run failed CI jobs on that work. Independent of `allow_pull_requests`. |
 | `private_issues_only` | `false` | `upsert_github_issue` refuses public repositories, so a finding is never disclosed in a public issue. |
 
 `upsert_github_comment` starts the comment with a hidden
@@ -164,10 +183,11 @@ Each call gets a short-lived token limited to the one repository it names and
 the permissions that tool needs: the read tools ask for **Pull requests: read**,
 the checkout tool for **Contents: read** and **Pull requests: read**,
 the comment tool for **Issues** and **Pull requests: write**, the review tool for
-**Pull requests: write**, the issue tool for **Issues: write**, and
+**Pull requests: write**, the issue tool for **Issues: write**,
 `create_github_pull_request` for **Pull requests: write** and **Contents: read**,
 `mark_github_pull_request_ready` for **Pull requests: write**, and
-`merge_github_pull_request` for **Pull requests: write** and **Contents: write**.
+`merge_github_pull_request` for **Pull requests: write** and **Contents: write**,
+and `merge_github_branch` for **Contents: write** and **Checks: read**.
 Without a connection for that identity the tools return `connection_required`.
 
 The session's network access policy must allow `https://api.github.com/` when

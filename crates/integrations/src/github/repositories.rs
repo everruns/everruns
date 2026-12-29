@@ -1222,7 +1222,8 @@ impl RepoTool {
                 checkout.base
             ),
             "hint": "Pushed. Open a pull request from this branch into the base branch when the \
-                     change is ready.",
+                     change is ready. A repository with pull requests turned off takes the branch \
+                     through merge_github_branch, when you have that tool.",
         }))
     }
 }

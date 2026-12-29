@@ -104,7 +104,9 @@ impl GitHub {
 
     /// Offer marking a pull request ready and merging it. Requires
     /// `allow_writes(true)`. GitHub must report the pull request ready to
-    /// merge, and only the commit the agent names is merged.
+    /// merge, and only the commit the agent names is merged. Also offers
+    /// landing a pushed branch directly where the repository has pull requests
+    /// turned off on GitHub.
     pub fn allow_merge(mut self, allow: bool) -> Self {
         self.merge = allow;
         self
@@ -224,6 +226,10 @@ impl IntoCapability for GitHub {
                     MergePull,
                     super::merge_pull_requests::MergeGitHubPullRequestTool::default()
                 );
+                add!(
+                    MergeBranch,
+                    super::merge_branches::MergeGitHubBranchTool::default()
+                );
             }
         }
         definition.into()
@@ -312,6 +318,11 @@ operation!(
     MergePull,
     super::merge_pull_requests::MergeGitHubPullRequestTool::default(),
     super::merge_pull_requests::merge_pull_request
+);
+operation!(
+    MergeBranch,
+    super::merge_branches::MergeGitHubBranchTool::default(),
+    super::merge_branches::merge_branch
 );
 
 struct Adapter<I> {
