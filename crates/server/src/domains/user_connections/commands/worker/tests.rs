@@ -577,6 +577,7 @@ async fn tool_approval_lookup_returns_org_policy_and_owner_settings() {
                 action: ToolRuleAction::Never,
             }],
             trust_notes: vec!["github.com/everruns is ours".into()],
+            permissions: Default::default(),
         },
     )
     .await

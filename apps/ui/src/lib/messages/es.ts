@@ -50,6 +50,7 @@ import { messages as catalog18 } from "./es/settings-01";
 import { messages as catalog19 } from "./es/settings-02";
 import { messages as catalog20 } from "./es/semantic";
 import { messages as externalWorker } from "./es/external-agent";
+import { messages as permissions } from "./es/permissions";
 import { messages as roles } from "./es/roles";
 import { messages as linking } from "./es/linking";
 import { messages as aiClients } from "./es/ai-clients";
@@ -93,6 +94,7 @@ export const messages: Readonly<Record<string, string>> = Object.assign(
   },
   linking,
   aiClients,
+  permissions,
   roles,
   agentSetup,
   onboardingModels,

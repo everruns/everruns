@@ -158,6 +158,9 @@ impl Command {
                 change: crate::group::GroupOp::Triggers { .. },
                 ..
             } => crate::triggers::PROTOCOL,
+            // An older voter would keep a plain yes where a person chose what
+            // and for how long.
+            Self::Host { command, .. } if command.needs_permission_support() => 6,
             Self::DeleteDirectory { .. }
             | Self::DeleteSession { .. }
             | Self::AdoptDeleted { .. }

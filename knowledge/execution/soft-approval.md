@@ -14,6 +14,11 @@ tags:
 Status: implemented. Capability `soft_approval`, source
 `crates/core/src/builtins/soft_approval.rs`.
 
+It sits beside [permissions](permissions.md), which are enforced. Agreeing to a
+plan here never creates a grant and never satisfies a permission: an action that
+needs one still shows its own card. In Slack the card is titled "Checking with
+you" so the two are not mistaken for each other.
+
 ## Why
 
 An agent with a shell, a file system, a network, and platform tools touches

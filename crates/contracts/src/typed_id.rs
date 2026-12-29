@@ -354,6 +354,13 @@ impl IdMarker for RoleSetIdMarker {
     const PREFIX: &'static str = "roleset";
 }
 
+/// Marker for permission grant IDs
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct GrantIdMarker;
+impl IdMarker for GrantIdMarker {
+    const PREFIX: &'static str = "grant";
+}
+
 /// Marker for agent trigger IDs
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TriggerIdMarker;
@@ -731,6 +738,8 @@ pub type HarnessId = TypedId<HarnessIdMarker>;
 pub type ActorId = TypedId<ActorIdMarker>;
 /// Role set ID
 pub type RoleSetId = TypedId<RoleSetIdMarker>;
+/// Permission grant ID
+pub type GrantId = TypedId<GrantIdMarker>;
 /// Agent trigger ID
 pub type TriggerId = TypedId<TriggerIdMarker>;
 /// Agent script ID

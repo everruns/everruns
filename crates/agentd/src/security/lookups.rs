@@ -746,6 +746,16 @@ impl UserConnectionResolver for ShardConnections {
         self.credentials.roles(session_id, request).await
     }
 
+    /// Asked live rather than pushed, so taking a permission back counts from
+    /// the next call.
+    async fn permissions(
+        &self,
+        session_id: SessionId,
+        query: everruns_contracts::permissions::PermissionsQuery,
+    ) -> Result<Option<everruns_contracts::permissions::PermissionsAnswer>> {
+        self.credentials.permissions(session_id, query).await
+    }
+
     /// The org's policy and the session owner's own settings, both from
     /// the org's pushed config. No policy pushed yet: none, and the turn
     /// runs with the agent's own config, which only asks more.

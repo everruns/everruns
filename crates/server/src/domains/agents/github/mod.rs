@@ -242,6 +242,30 @@ pub(crate) async fn agent_app_needs(
     Ok(needs)
 }
 
+/// Whether the agent's own permission settings allow `permission` without a person:
+/// `allow`, or a reviewer that decides.
+pub(crate) async fn allowed_by_setting(
+    db: &StorageBackend,
+    org_id: i64,
+    agent: &crate::storage::AgentRow,
+    permission: &str,
+) -> Result<bool, CommandError> {
+    // The agent's own config replaces the harness's, as at session start.
+    let mut configs =
+        crate::domains::agents::queries::get_capabilities(db, org_id, agent.id.uuid()).await?;
+    configs.extend(
+        crate::domains::harnesses::queries::resolve_effective(db, org_id, agent.harness_id)
+            .await?
+            .map(|harness| harness.capabilities)
+            .unwrap_or_default(),
+    );
+    Ok(crate::domains::permissions::rules::allowed_by_setting(
+        &configs,
+        permission,
+        &[],
+    ))
+}
+
 /// Fold the tools of GitHub MCP servers that act as the agent into `needs`.
 ///
 /// Decisions:

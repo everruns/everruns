@@ -76,6 +76,56 @@ fn consumed_one_off(
         .map(|(.., authorizer, _)| *authorizer)
 }
 
+/// Whether a person's yes already covers exactly this call, given to a gate
+/// that ran before the one asking.
+pub(super) fn answered_for_this_call(tool_call: &ToolCall, context: &ToolContext) -> bool {
+    consumed_one_off(
+        context.session_id,
+        turn_of(context),
+        &tool_call.id,
+        &approval_fingerprint(tool_call),
+    )
+    .is_some()
+}
+
+/// Let the gates after this one see that a person's yes covers the call.
+pub(super) fn record_answered(
+    tool_call: &ToolCall,
+    context: &ToolContext,
+    authorizer: Option<uuid::Uuid>,
+) {
+    let (turn, fingerprint) = (turn_of(context), approval_fingerprint(tool_call));
+    for id in [tool_call.id.clone(), permission_memo(&tool_call.id)] {
+        if consumed_one_off(context.session_id, turn, &id, &fingerprint).is_none() {
+            record_consumed_one_off(context.session_id, turn, &id, &fingerprint, authorizer);
+        }
+    }
+}
+
+/// Whether the permission gate let exactly this call run on a person's yes.
+/// Whoever keeps grants has then checked that person's roles already, which a
+/// yes given to any other gate does not say.
+pub(crate) fn permitted(tool_call: &ToolCall, context: &ToolContext) -> bool {
+    consumed_one_off(
+        context.session_id,
+        turn_of(context),
+        &permission_memo(&tool_call.id),
+        &approval_fingerprint(tool_call),
+    )
+    .is_some()
+}
+
+fn permission_memo(call_id: &str) -> String {
+    format!("permission\u{0}{call_id}")
+}
+
+pub(super) fn turn_of(context: &ToolContext) -> Option<TurnId> {
+    context
+        .event_context
+        .as_ref()
+        .and_then(|event| event.turn_id)
+}
+
 fn record_consumed_one_off(
     session_id: SessionId,
     turn_id: Option<TurnId>,

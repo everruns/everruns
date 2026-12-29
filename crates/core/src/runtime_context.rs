@@ -360,8 +360,8 @@ pub fn resolve_runtime_capabilities(
 /// offer the Connect card before a call fails (user MCP servers D5).
 ///
 /// Decision: this is derived, never authored. It turns on the `user_mcp`
-/// capability's `connect` setting, which contributes that one tool and nothing
-/// else; an agent that already has `user_mcp` keeps its own settings. Hosts
+/// capability's `connect` setting, which with `manage` off contributes that one tool
+/// and nothing else; an agent that already has `user_mcp` keeps its own settings. Hosts
 /// whose registry has no `user_mcp` capability are left unchanged.
 fn imply_mcp_connect_tool(overlay: &mut AgentConfigOverlay, registry: &CapabilityRegistry) {
     use crate::mcp_server::{USER_MCP_CAPABILITY_ID, USER_MCP_CONNECT_SETTING};
@@ -400,7 +400,7 @@ fn imply_mcp_connect_tool(overlay: &mut AgentConfigOverlay, registry: &Capabilit
             .capabilities
             .push(AgentCapabilityConfig::with_config(
                 USER_MCP_CAPABILITY_ID,
-                serde_json::json!({ "use": false, USER_MCP_CONNECT_SETTING: true }),
+                serde_json::json!({ "use": false, "manage": false, USER_MCP_CONNECT_SETTING: true }),
             )),
     }
 }
@@ -629,7 +629,7 @@ mod tests {
             imply_mcp_connect_tool(&mut overlay, &registry);
             assert_eq!(
                 user_mcp_config(&overlay),
-                Some(serde_json::json!({ "use": false, "connect": true })),
+                Some(serde_json::json!({ "use": false, "manage": false, "connect": true })),
                 "{acts_as}"
             );
         }

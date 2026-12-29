@@ -1,5 +1,6 @@
 //! Shared semantic approval preparation. Authorities validate the retained
 //! request and commit the decision, answer and wakeup in one transaction.
+use super::approval_outcome::settle_permission_answer;
 use super::*;
 use everruns_contracts::execution_api::ToolApprovalDecision;
 use everruns_contracts::execution_api::{
@@ -14,6 +15,7 @@ pub(super) fn prepare_approval_submission(
     turn: everruns_contracts::typed_id::TurnId,
     now: UtcTimestamp,
     authorizer: Option<uuid::Uuid>,
+    partial: bool,
 ) -> Result<(Vec<PreparedApproval>, SubmitToolApprovalsResponse)> {
     let mut seen = std::collections::HashSet::new();
     if decisions.is_empty()
@@ -45,13 +47,15 @@ pub(super) fn prepare_approval_submission(
     for (call, request) in requested {
         let explicit = decisions
             .iter()
-            .find(|answer| answer.tool_call_id == call.id)
-            .map(|answer| answer.decision);
+            .find(|answer| answer.tool_call_id == call.id);
+        if explicit.is_none() && partial {
+            continue;
+        }
         let outcome = explicit
-            .map(ApprovalOutcome::Decided)
+            .map(|answer| ApprovalOutcome::Decided(answer.decision))
             .unwrap_or(ApprovalOutcome::NotApproved);
         approvals.push(prepare_approval(
-            &call.id, pending, turn, outcome, now, authorizer,
+            &call.id, pending, turn, outcome, explicit, now, authorizer,
         )?);
         resolved.push(ToolApprovalResolution {
             tool_call_id: call.id.clone(),
@@ -98,6 +102,7 @@ fn prepare_approval(
     pending: &[ToolCall],
     turn: TurnId,
     outcome: ApprovalOutcome,
+    answer: Option<&ToolApprovalAnswer>,
     now: UtcTimestamp,
     authorizer: Option<uuid::Uuid>,
 ) -> Result<PreparedApproval> {
@@ -126,12 +131,28 @@ fn prepare_approval(
             "a call held for a role needs a decision for this exact request",
         ));
     }
-    let record = outcome
-        .stored_record(&request, now)
+    let mut spoken = outcome.spoken(&request.tool);
+    let stored = match (&request.permission, outcome) {
+        (Some(_), ApprovalOutcome::Decided(decision)) => {
+            let plain = ToolApprovalAnswer::new(call.id.clone(), decision);
+            let answer = answer.unwrap_or(&plain);
+            let (key, record, said) =
+                settle_permission_answer(&call.id, &request, answer, authorizer, turn, now)
+                    .map_err(AgentLoopError::config)?;
+            spoken = said;
+            Some((key, record))
+        }
+        _ => outcome
+            .stored_record(&request, now)
+            .map(|(key, mut record)| {
+                if record.fingerprint.is_some() {
+                    record.turn_id = Some(turn);
+                }
+                (key, record)
+            }),
+    };
+    let record = stored
         .map(|(key, mut record)| {
-            if record.fingerprint.is_some() {
-                record.turn_id = Some(turn);
-            }
             if record.allow {
                 record.authorizer_user_id = authorizer;
             }
@@ -151,7 +172,7 @@ fn prepare_approval(
             )],
             None,
         ),
-        spoken: RuntimeMessage::user(outcome.spoken(&request.tool)),
+        spoken: RuntimeMessage::user(spoken),
     })
 }
 
@@ -182,6 +203,7 @@ pub(super) fn prepare_approvals(
                 pending,
                 turn,
                 ApprovalOutcome::Decided(approval.decision),
+                None,
                 now,
                 None,
             )

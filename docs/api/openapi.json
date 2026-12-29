@@ -28183,6 +28183,112 @@
         }
       }
     },
+    "/v1/platform/permission-grants": {
+      "get": {
+        "tags": [
+          "permissions"
+        ],
+        "summary": "List permission grants",
+        "description": "List what people allowed agents to do from chats, for a chat or from now on, newest first (at most 500). Grants for someone's own account are listed to that person and to organization admins.",
+        "operationId": "list_permission_grants",
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "query",
+            "description": "Only this agent's (`agent_...`).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "query",
+            "description": "Only those given in this chat (`session_...`).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mine",
+            "in": "query",
+            "description": "Only those you allowed.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "include_revoked",
+            "in": "query",
+            "description": "Include ones that were taken back.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AgentPermissionGrant"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/permission-grants/{id}": {
+      "delete": {
+        "tags": [
+          "permissions"
+        ],
+        "summary": "Revoke a permission grant",
+        "description": "Take back something a person allowed an agent to do. It counts from the agent's next call; the record stays. The person who allowed it, anyone who can edit the agent and organization admins may do it.",
+        "operationId": "revoke_permission_grant",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
     "/v1/platform/plugin_marketplaces": {
       "get": {
         "tags": [
@@ -43836,6 +43942,152 @@
           "research"
         ]
       },
+      "AgentPermissionGrant": {
+        "type": "object",
+        "description": "Something a person allowed an agent to do.",
+        "required": [
+          "id",
+          "session_id",
+          "permission",
+          "title",
+          "includes",
+          "scope",
+          "acts_as",
+          "created_at"
+        ],
+        "properties": {
+          "acts_as": {
+            "$ref": "#/components/schemas/PermissionAccount",
+            "description": "Whose account the agent uses with it."
+          },
+          "agent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The agent (`agent_...`); absent for a chat without one.",
+            "example": "agent_01933b5a000070008000000000000001"
+          },
+          "agent_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The agent's name.",
+            "example": "Housekeeping"
+          },
+          "approved_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The user who allowed it.",
+            "example": "01933b5a-0000-7000-8000-000000000001"
+          },
+          "approved_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "That user's name.",
+            "example": "Bob"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was allowed.",
+            "example": "2026-12-29T18:00:00Z"
+          },
+          "granted_for": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The person it covers (`identity_...`); absent when it covers the agent\nfor everyone.",
+            "example": "identity_01933b5a000070008000000000000001"
+          },
+          "granted_for_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "That person's name.",
+            "example": "Ann"
+          },
+          "id": {
+            "type": "string",
+            "description": "Prefixed public identifier (`grant_...`).",
+            "example": "grant_01933b5a000070008000000000000001"
+          },
+          "includes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The permissions it covers, fixed when it was given.",
+            "example": [
+              "github.pull_request.merge"
+            ]
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the agent last used it, to the minute.",
+            "example": "2026-12-29T18:05:00Z"
+          },
+          "permission": {
+            "type": "string",
+            "description": "The permission or group that was allowed.",
+            "example": "github.pull_request.merge"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why, in the agent's own words.",
+            "example": "The checks passed and you asked me to land it."
+          },
+          "revoked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it was taken back.",
+            "example": "2026-12-30T09:00:00Z"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/PermissionScope",
+            "description": "How long it lasts."
+          },
+          "session_id": {
+            "type": "string",
+            "description": "The chat it was given in (`session_...`).",
+            "example": "session_01933b5a000070008000000000000001"
+          },
+          "target": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PermissionTarget",
+                "description": "What it is limited to; absent means any."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "type": "string",
+            "description": "What was allowed, as the card said it.",
+            "example": "Merge pull requests"
+          }
+        }
+      },
       "AgentPreviewResponse": {
         "type": "object",
         "description": "Response showing the final agent shape after applying capabilities",
@@ -53063,6 +53315,26 @@
           }
         }
       },
+      "DetailField": {
+        "type": "object",
+        "description": "A labelled value of a [`PermissionDetail::Fields`] block.",
+        "required": [
+          "label",
+          "value"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "What the value is.",
+            "example": "Pull request"
+          },
+          "value": {
+            "type": "string",
+            "description": "The value, as plain text.",
+            "example": "#412 Fix flaky timer test"
+          }
+        }
+      },
       "DiffQuery": {
         "type": "object",
         "description": "Query for diff endpoint",
@@ -58202,6 +58474,13 @@
               "type": "string"
             },
             "description": "Repositories as `owner/repo`, all under one owner."
+          },
+          "under_permission": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The agent permission (`github.pull_request.merge`) this use was allowed\nunder. Set by the tool that was checked for it, never by a model. The\ncontroller looks up that it holds before it hands out more than the\nagent may do without asking."
           }
         }
       },
@@ -71712,6 +71991,10 @@
             },
             "description": "Modes people and agents may use (`off`, `auto`, `normal`,\n`protective`). Empty allows all. A mode outside the list is raised to\nthe next more careful allowed one."
           },
+          "permissions": {
+            "type": "object",
+            "description": "Permission settings for every agent in the organization. They only add\ncaution to an agent's own."
+          },
           "rules": {
             "type": "array",
             "items": {
@@ -73880,6 +74163,17 @@
             "type": "string",
             "description": "When the request counts as rejected (RFC 3339)."
           },
+          "permission": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PermissionRequest",
+                "description": "What the agent asks to be allowed, when the call waits for a\npermission: the facts to show, what may be allowed and for how long."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "risk": {
             "type": "string",
             "description": "Why the gate asked: `destructive`, `open_world`, `mutating` or `policy`."
@@ -73943,6 +74237,515 @@
           "tool_call_id": {
             "type": "string",
             "description": "The `ask_user` call to name in `POST …/question-answers`."
+          }
+        }
+      },
+      "PermissionAccount": {
+        "type": "string",
+        "description": "Whose account an action uses.",
+        "enum": [
+          "agent",
+          "person"
+        ]
+      },
+      "PermissionApprovers": {
+        "type": "object",
+        "description": "Who may answer a request.",
+        "properties": {
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Exactly these people, by user id: the person whose account is used.",
+            "example": [
+              "01933b5a-0000-7000-8000-000000000001"
+            ]
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "People holding one of these roles.",
+            "example": [
+              "Maintainer"
+            ]
+          }
+        }
+      },
+      "PermissionCase": {
+        "type": "object",
+        "description": "A permission that applies when a call carries `argument`.",
+        "required": [
+          "argument",
+          "permission"
+        ],
+        "properties": {
+          "argument": {
+            "type": "string",
+            "description": "The argument that makes this case apply.",
+            "example": "url"
+          },
+          "equals": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The argument's value; any value that is not null or empty when absent."
+          },
+          "permission": {
+            "$ref": "#/components/schemas/ToolPermission",
+            "description": "What such a call needs."
+          }
+        }
+      },
+      "PermissionDetail": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "fields",
+              "type"
+            ],
+            "properties": {
+              "fields": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DetailField"
+                }
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "fields"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "text",
+              "type"
+            ],
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "text"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "items",
+              "type"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "list"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "columns",
+              "rows",
+              "type"
+            ],
+            "properties": {
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "table"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "diff",
+              "type"
+            ],
+            "properties": {
+              "diff": {
+                "type": "string"
+              },
+              "path": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "diff"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "url",
+              "alt",
+              "type"
+            ],
+            "properties": {
+              "alt": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "image"
+                ]
+              },
+              "url": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "path",
+              "type"
+            ],
+            "properties": {
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "path": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "file"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "url",
+              "label",
+              "type"
+            ],
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "link"
+                ]
+              },
+              "url": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "description": "One block of facts on a request, drawn by each surface in its own way.\n\nDecision: data, never markup or generated UI. A card that an agent could\ndraw is a card that could lie about what is being allowed."
+      },
+      "PermissionField": {
+        "type": "object",
+        "description": "An argument shown on the card by name.",
+        "required": [
+          "label",
+          "argument"
+        ],
+        "properties": {
+          "argument": {
+            "type": "string",
+            "description": "Argument the value comes from.",
+            "example": "number"
+          },
+          "label": {
+            "type": "string",
+            "description": "How the card names it.",
+            "example": "Pull request"
+          }
+        }
+      },
+      "PermissionGroup": {
+        "type": "object",
+        "description": "Several permissions a person may allow together.",
+        "required": [
+          "name",
+          "title",
+          "includes"
+        ],
+        "properties": {
+          "includes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every permission it covers. A grant keeps this list, so an action added\nto the group later asks again.",
+            "example": [
+              "mcp.server.add",
+              "mcp.server.enable"
+            ]
+          },
+          "longest": {
+            "$ref": "#/components/schemas/PermissionScope",
+            "description": "Longest a person may allow the whole group for."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name used in settings and grants (`mcp.manage`).",
+            "example": "mcp.manage"
+          },
+          "title": {
+            "type": "string",
+            "description": "What allowing it means, as the card says it.",
+            "example": "Manage my MCP servers"
+          }
+        }
+      },
+      "PermissionMode": {
+        "type": "string",
+        "description": "What happens when the agent wants to use a permission, least careful first.",
+        "enum": [
+          "allow",
+          "auto",
+          "ask",
+          "never"
+        ]
+      },
+      "PermissionOption": {
+        "type": "object",
+        "description": "One thing a person may choose to allow on a request.",
+        "required": [
+          "permission",
+          "title",
+          "includes",
+          "scopes"
+        ],
+        "properties": {
+          "includes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every permission a yes covers; the permission itself for one action.",
+            "example": [
+              "github.pull_request.merge"
+            ]
+          },
+          "permission": {
+            "type": "string",
+            "description": "The permission or group a yes allows.",
+            "example": "github.pull_request.merge"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PermissionScope"
+            },
+            "description": "How long it may be allowed for, shortest first.",
+            "example": [
+              "once",
+              "chat"
+            ]
+          },
+          "target": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PermissionTarget",
+                "description": "Limits a yes to this target; absent means any."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "type": "string",
+            "description": "What a yes allows, as the button's label says it.",
+            "example": "Merge pull requests"
+          }
+        }
+      },
+      "PermissionRequest": {
+        "type": "object",
+        "description": "What a person is asked. Written by the platform, except `reason`.",
+        "required": [
+          "permission",
+          "title",
+          "options"
+        ],
+        "properties": {
+          "acts_as": {
+            "$ref": "#/components/schemas/PermissionAccount",
+            "description": "Whose account the agent uses for it."
+          },
+          "ahead": {
+            "type": "boolean",
+            "description": "True when the agent asked ahead of time and no call is held.",
+            "example": false
+          },
+          "approvers": {
+            "$ref": "#/components/schemas/PermissionApprovers",
+            "description": "Who may allow it; empty means anyone who may use the agent."
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PermissionDetail"
+            },
+            "description": "Facts from the capability."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PermissionOption"
+            },
+            "description": "What may be allowed. The first is the single action and the default."
+          },
+          "permission": {
+            "type": "string",
+            "description": "The permission the agent needs.",
+            "example": "github.pull_request.merge"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why, in the agent's own words. Plain text, never trusted.",
+            "example": "The checks passed and you asked me to land it."
+          },
+          "requested_for": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The person the agent is working for, as a label.",
+            "example": "Ann"
+          },
+          "target": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PermissionTarget",
+                "description": "What it wants to do it to."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "then": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What happens after a yes that the person should expect, such as\n`sign_in`.",
+            "example": "sign_in"
+          },
+          "title": {
+            "type": "string",
+            "description": "What it wants to do.",
+            "example": "Merge pull requests"
+          }
+        }
+      },
+      "PermissionScope": {
+        "type": "string",
+        "description": "How long a yes lasts.",
+        "enum": [
+          "once",
+          "chat",
+          "always"
+        ]
+      },
+      "PermissionTarget": {
+        "type": "object",
+        "description": "What an action is done to.",
+        "required": [
+          "type",
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its name, as people know it.",
+            "example": "acme/billing"
+          },
+          "type": {
+            "type": "string",
+            "description": "Kind of thing (`github_repository`, `mcp_server`)."
+          }
+        }
+      },
+      "PermissionTargetSpec": {
+        "type": "object",
+        "description": "How a call's arguments name its target. Data rather than a function, so it\ntravels with the tool's definition to wherever the call is checked.",
+        "required": [
+          "type",
+          "template"
+        ],
+        "properties": {
+          "ignore_case": {
+            "type": "boolean",
+            "description": "Compare without case, for names that ignore it.",
+            "example": true
+          },
+          "template": {
+            "type": "string",
+            "description": "Text with `{argument}` placeholders, such as `{owner}/{repo}`.",
+            "example": "{repo}"
+          },
+          "type": {
+            "type": "string",
+            "description": "Kind of thing the target is."
           }
         }
       },
@@ -76551,6 +77354,25 @@
         ],
         "example": "low"
       },
+      "RoleApproval": {
+        "type": "object",
+        "description": "Something holders of a role may allow when an agent asks.",
+        "required": [
+          "permission"
+        ],
+        "properties": {
+          "permission": {
+            "type": "string",
+            "description": "A permission, a group of permissions, or a pattern ending in `.*`.",
+            "example": "github.*"
+          },
+          "up_to": {
+            "$ref": "#/components/schemas/PermissionScope",
+            "description": "The longest they may allow it for."
+          }
+        },
+        "additionalProperties": false
+      },
       "RoleDefinition": {
         "type": "object",
         "description": "One role of a set.",
@@ -76558,6 +77380,13 @@
           "name"
         ],
         "properties": {
+          "can_approve": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleApproval"
+            },
+            "description": "What holders may allow when the agent asks, and for how long. A yes\ncovers the person who asked, not their role."
+          },
           "can_assign": {
             "type": "array",
             "items": {
@@ -85209,7 +86038,12 @@
             "items": {
               "$ref": "#/components/schemas/ToolApprovalAnswer"
             },
-            "description": "Decisions for the pending requests. A pending request in the same batch\nthat is left out is resolved as not approved: the turn resumes once, so\nevery request in it is settled now, and silence never approves."
+            "description": "Decisions for the pending requests. A pending request in the same batch\nthat is left out is resolved as not approved unless `partial` is set:\nthe turn resumes once, so\nevery request in it is settled now, and silence never approves."
+          },
+          "partial": {
+            "type": "boolean",
+            "description": "Leave requests that are not named open instead of refusing them. The\nturn continues once none is left.",
+            "example": false
           }
         }
       },
@@ -86835,6 +87669,33 @@
             "$ref": "#/components/schemas/ToolApprovalDecision",
             "description": "The person's decision."
           },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Something to tell the agent with a no.",
+            "example": "Wait for the release."
+          },
+          "permission": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a permission request, which of its options is allowed: the single\naction, or a group. The single action when left out.",
+            "example": "github.pull_request.merge"
+          },
+          "scope": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PermissionScope",
+                "description": "For a permission request, how long it is allowed for. The shortest the\noption offers when left out."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "tool_call_id": {
             "type": "string",
             "description": "The pending approval being answered.",
@@ -87401,6 +88262,17 @@
             ],
             "description": "Tool interacts with external entities beyond the local system\n(network calls, third-party APIs, cloud services)."
           },
+          "permission": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ToolPermission",
+                "description": "The permission a call needs: what a person is asked, what a yes covers\nand for how long. The `permissions` capability enforces it. Boxed: few\ntools declare one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "persist_output": {
             "type": [
               "boolean",
@@ -87528,6 +88400,83 @@
           "tool_name": {
             "type": "string",
             "description": "Tool name"
+          }
+        }
+      },
+      "ToolPermission": {
+        "type": "object",
+        "description": "The permission a tool's calls need, declared by the capability in code.",
+        "required": [
+          "name",
+          "title"
+        ],
+        "properties": {
+          "acts_as": {
+            "$ref": "#/components/schemas/PermissionAccount",
+            "description": "Whose account the tool uses."
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PermissionCase"
+            },
+            "description": "Permissions that apply instead when a call carries an argument, in\norder: adding a server by address needs more than adding a listed one."
+          },
+          "default": {
+            "$ref": "#/components/schemas/PermissionMode",
+            "description": "What applies when no setting names this permission. A capability sets\nit from its own config, so its old switches keep their meaning."
+          },
+          "every_call": {
+            "type": "boolean",
+            "description": "A person confirms every call, whatever is allowed: no reviewer and no\nlonger yes stands in. `never` still refuses.",
+            "example": false
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PermissionField"
+            },
+            "description": "Arguments the card names."
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PermissionGroup"
+            },
+            "description": "Groups a person may allow it with."
+          },
+          "longest": {
+            "$ref": "#/components/schemas/PermissionScope",
+            "description": "Longest a person may allow it for."
+          },
+          "name": {
+            "type": "string",
+            "description": "Dotted name (`github.pull_request.merge`).",
+            "example": "github.pull_request.merge"
+          },
+          "target": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PermissionTargetSpec",
+                "description": "What a call acts on, read from its arguments."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "then": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the person should expect after a yes, such as `sign_in`.",
+            "example": "sign_in"
+          },
+          "title": {
+            "type": "string",
+            "description": "What the agent wants to do, as the card says it (\"Merge pull requests\").",
+            "example": "Merge pull requests"
           }
         }
       },
@@ -96807,6 +97756,10 @@
       "x-displayName": "Roles"
     },
     {
+      "name": "permissions",
+      "x-displayName": "Permissions"
+    },
+    {
       "name": "credentials",
       "x-displayName": "Credentials"
     },
@@ -96962,6 +97915,7 @@
         "users",
         "actors",
         "roles",
+        "permissions",
         "credentials",
         "Organizations",
         "organization invitations"

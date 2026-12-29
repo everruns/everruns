@@ -19,6 +19,11 @@ which only asks the model to pause. Which calls count as risky comes from the
 tool's own `ToolHints` and the configured mode (see
 [capabilities](capabilities.md#toolapproval)).
 
+A tool that declares a [permission](permissions.md) is decided there instead:
+by the action's name rather than by risk, with an answer that says how long it
+lasts. Both kinds of request use the parked call, card and endpoint described
+here.
+
 This spec owns how a *hosted* session services the gate (EVE-1140): where the
 request is parked, what survives a restart, what a person can answer, and what
 happens when nobody does. The in-process contract (a host-supplied approver that

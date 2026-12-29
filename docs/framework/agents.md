@@ -228,6 +228,57 @@ let agent = Agent::builder()
 `FunctionTool::needs_approval(|args: &Value| ..)` and
 `FunctionTool::always_needs_approval()` are the dynamic forms.
 
+### Permissions
+
+A permission says what a tool needs in words a person can answer: the action,
+what it is done to, and for how long it can be allowed. Declare it on the tool,
+choose what the agent may do alone, and answer from your app:
+
+```rust
+use everruns::permissions::{
+    Answer, Approver, PermissionRequest, PermissionScope, Permissions, ToolPermission,
+    async_trait,
+};
+use everruns::{Agent, FunctionTool, Model, SessionId, ToolCall};
+use serde_json::{Value, json};
+
+struct Desk;
+
+#[async_trait]
+impl Approver for Desk {
+    async fn ask(&self, _: SessionId, request: &PermissionRequest, _: &ToolCall) -> Answer {
+        println!("{}: {:?}", request.title, request.target);
+        Answer::allow(PermissionScope::Once)
+    }
+}
+
+let refund = FunctionTool::new(
+    "refund",
+    "Refund an order.",
+    json!({ "type": "object", "properties": { "order": { "type": "string" } } }),
+    |_args: Value| async move { Ok::<_, String>(json!({ "refunded": true })) },
+)
+.permission(ToolPermission::new("orders.refund").title("Refund orders").target("order", "{order}"));
+
+let agent = Agent::builder()
+    .instructions("Help customers.")
+    .model(Model::simulated("Done."))
+    .tool(refund)
+    .permissions(Permissions::new().ask_up_to("orders.refund", PermissionScope::Once))
+    .permission_approver(Desk)
+    .build()?;
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+`Answer::Later`, or no approver at all, pauses the turn instead. Read what it
+waits for with `Session::permission_requests()` and answer with
+`Session::answer_permission(..)`, now or after a restart. `Session::grants()`
+and `revoke_grant(..)` show and take back what was allowed for the session; pass
+a `GrantStore` with `.grant_store(..)` to keep "always" answers yourself.
+
+The same names and answers work on the Platform; see
+[Permissions](/capabilities/permissions/).
+
 ## Agents that start other agents
 
 Add the agents this one can call with `.spawns(agent)` (one-off calls, the

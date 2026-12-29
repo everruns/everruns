@@ -39,6 +39,8 @@ pub(crate) use controls::{HostedQuery, LiveControls, register_engine_capability}
 #[cfg(test)]
 mod backend_tests;
 mod interrupted;
+#[cfg(feature = "builtins")]
+mod permissions;
 mod steering;
 #[cfg(feature = "local")]
 mod thread_inputs;
@@ -263,17 +265,37 @@ impl Session {
         decisions: Vec<everruns_contracts::execution_api::ToolApprovalAnswer>,
         authorizer: Option<uuid::Uuid>,
     ) -> Result<everruns_contracts::execution_api::SubmitToolApprovalsResponse, RunError> {
-        let profile = self
-            .inner
-            .execution
-            .hosting()
-            .ok_or_else(|| AgentLoopError::config("Engine has no session authority"))?;
-        let response = profile
-            .submit_approvals_as(self.session_id(), command, turn, decisions, authorizer)
+        let request = everruns_contracts::execution_api::SubmitToolApprovalsRequest {
+            decisions,
+            partial: false,
+        };
+        self.answer_approvals(command, turn, request, authorizer)
+            .await
+    }
+    /// [`submit_approvals_as`](Self::submit_approvals_as) with the whole
+    /// request, which can answer some approvals and leave the rest open.
+    pub async fn answer_approvals(
+        &self,
+        command: uuid::Uuid,
+        turn: crate::TurnId,
+        request: everruns_contracts::execution_api::SubmitToolApprovalsRequest,
+        authorizer: Option<uuid::Uuid>,
+    ) -> Result<everruns_contracts::execution_api::SubmitToolApprovalsResponse, RunError> {
+        let response = self
+            .authority()?
+            .answer_approvals(self.session_id(), command, turn, request, authorizer)
             .await?;
         self.inner.execution.activate();
         Ok(response)
     }
+    fn authority(&self) -> Result<Arc<dyn crate::hosting::SessionHosting>, RunError> {
+        Ok(self
+            .inner
+            .execution
+            .hosting()
+            .ok_or_else(|| AgentLoopError::config("Engine has no session authority"))?)
+    }
+
     /// Read the outstanding durable client calls without activating execution.
     pub async fn pending_tools(&self) -> Result<Vec<crate::ToolCall>, RunError> {
         let profile = self

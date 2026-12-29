@@ -12101,6 +12101,79 @@
     "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
   },
   {
+    "wire_name": "list_permission_grants",
+    "path": [
+      "permissions"
+    ],
+    "verb": "list",
+    "description": "List what people allowed agents to do from chats, for a chat or from now on, newest first (at most 500). Grants for someone's own account are listed to that person and to organization admins.",
+    "method": "GET",
+    "http_path": "/v1/platform/permission-grants",
+    "args": [
+      {
+        "field": "agent_id",
+        "long": "agent-id",
+        "kind": "string",
+        "required": false,
+        "help": "Only this agent's (`agent_...`)."
+      },
+      {
+        "field": "include_revoked",
+        "long": "include-revoked",
+        "kind": "boolean",
+        "required": false,
+        "help": "Include ones that were taken back."
+      },
+      {
+        "field": "mine",
+        "long": "mine",
+        "kind": "boolean",
+        "required": false,
+        "help": "Only those you allowed."
+      },
+      {
+        "field": "session_id",
+        "long": "session-id",
+        "kind": "string",
+        "required": false,
+        "help": "Only those given in this chat (`session_...`)."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "See what people allowed an agent to do",
+        "command": "everruns permissions list --agent-id agent_01h9"
+      }
+    ],
+    "output": "a JSON array. Read the items with jq '.[]'."
+  },
+  {
+    "wire_name": "revoke_permission_grant",
+    "path": [
+      "permissions"
+    ],
+    "verb": "revoke",
+    "description": "Take back something a person allowed an agent to do. It counts from the agent's next call; the record stays. The person who allowed it, anyone who can edit the agent and organization admins may do it.",
+    "method": "DELETE",
+    "http_path": "/v1/platform/permission-grants/{id}",
+    "args": [
+      {
+        "field": "id",
+        "long": "id",
+        "position": 1,
+        "kind": "string",
+        "required": true,
+        "help": "Prefixed public identifier (`grant_...`)."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Stop an agent from doing something you allowed",
+        "command": "everruns permissions revoke grant_01h9"
+      }
+    ]
+  },
+  {
     "wire_name": "create_plugin_marketplace",
     "path": [
       "plugin-marketplaces"
@@ -13275,7 +13348,7 @@
         "position": 1,
         "kind": "string",
         "required": true,
-        "help": "An actor (`identity_...`) or an agent (`agent_...`)."
+        "help": "An actor (`identity_...`), an agent (`agent_...`), or `me`."
       }
     ],
     "examples": [

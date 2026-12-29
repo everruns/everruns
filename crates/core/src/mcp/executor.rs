@@ -21,6 +21,7 @@ use crate::{
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use everruns_contracts::error::{AgentLoopError, Result as CoreResult};
+use everruns_contracts::tool_types::ToolDefinition;
 use everruns_contracts::tool_types::{
     FORM_ELICITATION_REQUIRED_CODE, FormElicitationRequired, ToolCall, ToolResult,
     URL_ELICITATION_REQUIRED_CODE, UrlElicitationRequired,
@@ -649,8 +650,13 @@ impl McpToolInvoker for McpExecutor {
         })?;
         // Same capability id the turn's own discovery gives this server.
         let id = uuid::Uuid::new_v5(&session_id, connection.name.as_bytes());
-        let definitions =
+        let mut definitions =
             crate::mcp::McpCapability::new(id, connection.name, None, tools).tool_definitions();
+        for definition in &mut definitions {
+            if let ToolDefinition::Builtin(tool) = definition {
+                crate::mcp::settle_declared_permission(&mut tool.hints, &connection.auth_mode);
+            }
+        }
         Ok(Some(McpServerTools::Listed(definitions)))
     }
 

@@ -21,8 +21,8 @@ head:
 Adds the [user MCP servers](/features/user-mcp-servers/) of the person who sent
 the current message to the agent's MCP servers for that turn. Each server signs
 in as that person. With `use` alone the capability adds no tools of its own; the
-tools come from the person's servers. With `manage` on, the agent can also
-change the person's list in chat.
+tools come from the person's servers. Unless `manage` is off, the agent can also
+change the person's list in chat, asking them first.
 
 ## When to enable
 
@@ -39,28 +39,28 @@ nothing from it.
 | Setting | Default | Effect |
 |---|---|---|
 | `use` | `true` | Add the person's enabled servers to each turn. |
-| `manage` | `false` | Give the agent the tools below to change the person's list. |
-| `allow_custom_urls` | `false` | With `manage`, let the agent add a server by URL, not only from the organization's MCP catalog. |
+| `manage` | Ask | The tools below that change the person's list. Left out, the agent asks before it adds or turns on a server. `true` lets it do so without asking, `false` takes the tools away. |
+| `allow_custom_urls` | `false` | Let the agent offer a server by URL, not only from the organization's MCP catalog. |
 
 ```json
-{ "ref": "user_mcp", "config": { "use": true, "manage": true } }
+{ "ref": "user_mcp", "config": { "use": true } }
 ```
 
 ## Tools
 
-Added only when `manage` is on. They act on the list of the person who sent
+Added unless `manage` is `false`. They act on the list of the person who sent
 the message, the same list as **Settings > My MCP servers**, and never on the
 organization catalog. Read-only discovery can list approved organization presets
 before the agent chooses one to add.
 
-| Tool | What it does | Shared approval |
+| Tool | What it does | Asks the person |
 |---|---|---|
 | `list_user_mcp_servers` | Lists the person's servers and those added to this conversation only: enabled, signed in, and whether this agent skips one because its own server has the same name | No |
 | `list_mcp_catalog` | Lists approved organization presets with their exact catalog names, sanitized endpoint URLs, descriptions and authentication modes. Follow `next_cursor` until null, including after an empty page | No |
-| `add_user_mcp_server` | Adds a catalog server (`{"catalog": "linear"}`), or a server by URL when `allow_custom_urls` is on. With `"scope": "chat"` it is added to this conversation only | In normal/protective mode |
-| `remove_user_mcp_server` | Removes a server, from this conversation or from the list | In protective mode |
-| `enable_user_mcp_server` | Turns a server on | In normal/protective mode |
-| `disable_user_mcp_server` | Turns a server off without removing it | In protective mode |
+| `add_user_mcp_server` | Adds a catalog server (`{"catalog": "linear"}`), or a server by URL when `allow_custom_urls` is on. With `"scope": "chat"` it is added to this conversation only | Yes, unless `manage` is `true` |
+| `remove_user_mcp_server` | Removes a server, from this conversation or from the list | No |
+| `enable_user_mcp_server` | Turns a server on | Yes, unless `manage` is `true` |
+| `disable_user_mcp_server` | Turns a server off without removing it | No |
 | `connect_mcp_server` | Shows the person a Connect card for a server that needs a sign-in | No |
 
 Before adding a catalog server, use `list_mcp_catalog` and pass a returned name
@@ -69,16 +69,13 @@ they need not match the provider's name. Discovery returns bounded pages of acti
 presets with short descriptions, never credentials or headers, and does not contact servers or begin OAuth.
 It has the same verified-person and single-participant restrictions as management.
 
-`add_user_mcp_server` and `enable_user_mcp_server` declare that they require
-approval through the agent's shared [Tool Approval](/capabilities/tool-approval/)
-policy. With `tool_approval` enabled in `normal` or `protective` mode, they wait
-for approval in chat. With the capability absent or its mode set to `off`,
-they run without a hard approval gate. `user_mcp` adds no separate gate or
-approval setting. Other management tools follow the same mode and their tool
-hints; `remove` and `disable` only take tools away.
+The agent asks with a card in the chat (see
+[Permissions](/capabilities/permissions/)). The person can allow the one server
+once, for this chat or always, or allow the agent to manage their servers as a
+whole, which covers adding from the catalog, turning on, turning off and
+removing. A server by URL is never part of that: each one is asked about.
 
-OAuth sign-in remains a separate authorization step, regardless of the tool
-approval mode.
+Signing in stays a separate step, whatever was allowed.
 
 A server added or enabled in a turn is usable from the person's next message.
 
@@ -89,7 +86,7 @@ conversation instead of the person's list. It joins every later turn of this
 conversation, loads on demand like the person's other servers, and never
 appears in **Settings > My MCP servers** or in their other conversations.
 `remove_user_mcp_server` takes it away from the next message. The same rules
-apply as for the list: the shared approval policy, catalog servers only unless
+apply as for the list: the agent asks first, catalog servers only unless
 `allow_custom_urls` is on, and no keys or headers. A catalog server signs in as
 the person, as it would from their list. A custom server that signs in with
 OAuth cannot be added this way, because its sign-in needs the list entry; add
@@ -143,8 +140,7 @@ Medium. The agent can call any tool on servers the person chose, with the
 person's login. Tool approval and the agent's other guardrails apply to these
 tools as to any MCP tool.
 
-With `manage`, adding a server is how a prompt injection would try to send the
-person's data somewhere new. Enable Tool Approval in `normal` or `protective`
-mode to hold add and enable calls for the person's approval. Leaving approval
-absent or off allows these calls to run autonomously. Custom URLs remain off
-by default, and every URL goes through the same address checks as the API.
+Adding a server is how a prompt injection would try to send the person's data
+somewhere new, so the agent asks first and the card names the server and its
+address. Setting `manage` to `true` removes that question. Custom URLs remain
+off by default, and every URL goes through the same address checks as the API.

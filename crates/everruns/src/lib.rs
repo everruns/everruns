@@ -74,6 +74,9 @@ pub mod database;
 pub mod knowledge;
 #[cfg(feature = "native-services")]
 mod native;
+/// Stability: alpha — may change without a major bump; see [`stability`].
+#[cfg(feature = "builtins")]
+pub mod permissions;
 /// Native Slack actions with conversation-bound credentials.
 #[cfg(feature = "slack-actions")]
 pub mod slack;

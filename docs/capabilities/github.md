@@ -40,10 +40,10 @@ connection identities, triggers, and managed sandbox checkout.
 | `upsert_github_comment` | Posts a Markdown comment, or edits the one it posted earlier with the same `marker` (default `summary`). |
 | `submit_github_pull_request_review` | Submits one review (`COMMENT` or `REQUEST_CHANGES`; it cannot approve) with a summary and inline comments on changed lines. |
 | `upsert_github_issue` | Files a finding as an issue keyed by a `fingerprint`; updates the open issue for the same fingerprint, leaves a closed one closed. |
-| `create_github_pull_request` | Opens a pull request (draft by default) from a branch already pushed to the same repository. Only offered when `allow_pull_requests` is on. |
-| `mark_github_pull_request_ready` | Takes a draft pull request out of draft. Only offered when `allow_merge` is on. |
-| `merge_github_pull_request` | Merges a pull request that GitHub reports ready to merge. Only offered when `allow_merge` is on. See [Merge a pull request](#merge-a-pull-request). |
-| `merge_github_branch` | Lands a pushed branch on the default branch of a repository that has pull requests turned off. Only offered when `allow_merge` is on. See [Repositories without pull requests](#repositories-without-pull-requests). |
+| `create_github_pull_request` | Opens a pull request (draft by default) from a branch already pushed to the same repository. Asks a person first unless `allow_pull_requests` is on. |
+| `mark_github_pull_request_ready` | Takes a draft pull request out of draft. Asks a person first unless `allow_merge` is on. |
+| `merge_github_pull_request` | Merges a pull request that GitHub reports ready to merge. Asks a person first unless `allow_merge` is on. See [Merge a pull request](#merge-a-pull-request). |
+| `merge_github_branch` | Lands a pushed branch on the default branch of a repository that has pull requests turned off. Asks a person first unless `allow_merge` is on. See [Repositories without pull requests](#repositories-without-pull-requests). |
 
 The pull request tools take `repo` (`owner/repo`) and `number`.
 
@@ -147,9 +147,14 @@ so a person cannot hide a finding by pasting a marker into their own comment.
 | Setting | Default | Effect |
 |---|---|---|
 | `acts_as` | `agent` | Whose GitHub identity the tools use: `agent`, `person`, or `person_or_agent`. See [Authentication](#authentication). |
-| `allow_pull_requests` | `false` | Adds `create_github_pull_request`. Pushing the branch also needs the GitHub App's **Contents: write** permission. |
-| `allow_merge` | `false` | Adds `mark_github_pull_request_ready`, `merge_github_pull_request` and `merge_github_branch`. Merging also needs the GitHub App's **Contents: write** permission. The agent's own App also asks for **Actions: write**, so the agent can re-run failed CI jobs on that work. Independent of `allow_pull_requests`. |
+| `allow_pull_requests` | Ask | `true` lets the agent use `create_github_pull_request` without asking, `false` takes it away, and left out it asks a person in the chat. Pushing the branch also needs the GitHub App's **Contents: write** permission. |
+| `allow_merge` | Ask | The same for `mark_github_pull_request_ready`, `merge_github_pull_request` and `merge_github_branch`. Merging also needs the GitHub App's **Contents: write** permission. The agent's own App also asks for **Actions: write**, so the agent can re-run failed CI jobs on that work. Independent of `allow_pull_requests`. |
 | `private_issues_only` | `false` | `upsert_github_issue` refuses public repositories, so a finding is never disclosed in a public issue. |
+
+When the agent asks, the card names the repository, the pull request and the
+account it acts with. The person can allow it once, for the chat, or, if they
+can edit the agent, always for that repository. Set a limit or let a reviewer
+decide with [Permissions](/capabilities/permissions/).
 
 `upsert_github_comment` starts the comment with a hidden
 `<!-- everruns:<marker> -->` line and looks for it on the next run, so an agent

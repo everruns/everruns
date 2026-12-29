@@ -1,9 +1,10 @@
 //! `create_github_pull_request`: open a pull request from a pushed branch.
 //!
 //! Decisions:
-//! - Offered only when the `github` capability's `allow_pull_requests`
-//!   setting is on (off by default). The tool is absent otherwise, so no
-//!   prompt, diff or scanned file can make an agent open one.
+//! - A person allows it: ahead of time with the `github` capability's
+//!   `allow_pull_requests` setting, or in the chat when the setting is left
+//!   out. With the setting off the tool is absent, so no prompt, diff or
+//!   scanned file can make an agent open one.
 //! - Same-repository branches only: the head is a branch of `repo`, never a
 //!   fork, so the pull request carries exactly what the agent pushed there.
 //! - Draft by default, so a person decides when it is ready.
@@ -15,6 +16,7 @@
 //!   and no pull request can be opened.
 
 use async_trait::async_trait;
+use everruns_contracts::permissions::PermissionMode;
 use everruns_contracts::runtime::tool_context::ToolContext;
 use everruns_contracts::runtime::tools::{Tool, ToolExecutionResult};
 use everruns_contracts::tool_types::ToolHints;
@@ -139,6 +141,7 @@ pub(crate) async fn open(client: &GitHubClient, pull: PullDraft) -> Result<Value
 #[derive(Default)]
 pub struct CreateGitHubPullRequestTool {
     pub(crate) acts_as: GitHubActsAs,
+    pub(crate) mode: PermissionMode,
 }
 
 #[async_trait]
@@ -200,6 +203,7 @@ impl Tool for CreateGitHubPullRequestTool {
             .with_idempotent(true)
             .with_open_world(true)
             .with_requires_secrets(true)
+            .with_permission(super::permissions::create(self.acts_as, self.mode))
     }
 
     async fn execute(&self, _arguments: Value) -> ToolExecutionResult {
@@ -215,6 +219,7 @@ impl Tool for CreateGitHubPullRequestTool {
             &super::operation::HostedGitHubApi {
                 context,
                 acts_as: self.acts_as,
+                permission: None,
             },
             arguments,
         )

@@ -22,6 +22,7 @@
 //!   changes `.github/workflows/`.
 
 use async_trait::async_trait;
+use everruns_contracts::permissions::PermissionMode;
 use everruns_contracts::runtime::tool_context::ToolContext;
 use everruns_contracts::runtime::tools::{Tool, ToolExecutionResult};
 use everruns_contracts::tool_types::ToolHints;
@@ -178,6 +179,7 @@ async fn merge(client: &GitHubClient, request: BranchMerge) -> Result<Value, Str
 #[derive(Default)]
 pub struct MergeGitHubBranchTool {
     pub(crate) acts_as: GitHubActsAs,
+    pub(crate) mode: PermissionMode,
 }
 
 #[async_trait]
@@ -238,6 +240,7 @@ impl Tool for MergeGitHubBranchTool {
             .with_destructive(true)
             .with_open_world(true)
             .with_requires_secrets(true)
+            .with_permission(super::permissions::merge_branch(self.acts_as, self.mode))
     }
 
     async fn execute(&self, _arguments: Value) -> ToolExecutionResult {
@@ -253,6 +256,7 @@ impl Tool for MergeGitHubBranchTool {
             &super::operation::HostedGitHubApi {
                 context,
                 acts_as: self.acts_as,
+                permission: Some(super::permissions::MERGE_BRANCH),
             },
             arguments,
         )

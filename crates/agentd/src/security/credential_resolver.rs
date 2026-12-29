@@ -118,6 +118,26 @@ impl UserConnectionResolver for McpConnections {
         .await
     }
 
+    /// A person's yes, and whose grants count, are decided as the turn's
+    /// person, like roles.
+    async fn permissions(
+        &self,
+        session: SessionId,
+        query: everruns_contracts::permissions::PermissionsQuery,
+    ) -> Result<Option<everruns_contracts::permissions::PermissionsAnswer>> {
+        call_secret(
+            &self.lookups,
+            "Permissions",
+            CredentialCall::Permissions,
+            json!({
+                "session_id": session.to_string(),
+                "input_message_id": self.input_message_id,
+                "query": query,
+            }),
+        )
+        .await
+    }
+
     async fn get_github_token(
         &self,
         session: SessionId,

@@ -15,6 +15,7 @@ use crate::github_apps::{
 };
 use everruns_contracts::runtime::{GitHubAccess, McpResolvedCredential};
 use everruns_core::McpServerActsAs;
+use everruns_integrations::github::{MERGE_BRANCH_PERMISSION, MERGE_PERMISSION};
 
 const PROVIDER: &str = "github";
 /// An agent's GitHub behaviour when another agent starts it (D9).
@@ -389,7 +390,9 @@ impl DbConnectionResolver {
         let Some(credentials) = self.installation_credentials(scope, &row).await? else {
             return Ok(None);
         };
-        let token_scope = self.session_token_scope(scope, &row, token_scope).await?;
+        let token_scope = self
+            .session_token_scope(scope, &row, token_scope, request)
+            .await?;
         self.github_apps
             .mint_scoped_installation_credential(&credentials, installation_id, &token_scope)
             .await
@@ -407,6 +410,7 @@ impl DbConnectionResolver {
         scope: OAuthScope,
         row: &ActorConnectionRow,
         token_scope: &TokenScope,
+        request: Option<&GitHubAccess>,
     ) -> Result<TokenScope> {
         let OAuthScope::Session(session) = scope else {
             return Ok(token_scope.clone());
@@ -431,12 +435,25 @@ impl DbConnectionResolver {
             return Ok(token_scope.clone());
         };
         // Fail closed: a token is not minted when the agent's needs are unknown.
-        let needs =
+        let mut needs =
             crate::domains::agents::github::agent_app_needs(&self.db, session_row.org_id, &agent)
                 .await
                 .map_err(|e| {
                     AgentLoopError::store(format!("Failed to read the agent's GitHub needs: {e}"))
                 })?;
+        // An agent that has to ask before merging holds no standing right to
+        // merge: this one token gets it, for as long as a person's yes holds.
+        let merges = request
+            .and_then(|r| r.under_permission.as_deref())
+            .filter(|name| [MERGE_PERMISSION, MERGE_BRANCH_PERMISSION].contains(name));
+        if !needs.reruns_ci
+            && let Some(permission) = merges
+            && self
+                .may_merge(session, &session_row, &agent, request, permission)
+                .await?
+        {
+            needs.reruns_ci = true;
+        }
         let ceiling = crate::github_apps::agent_permissions(needs);
         match crate::github_apps::session_token_permissions(
             row.scopes.as_deref(),
@@ -455,6 +472,42 @@ impl DbConnectionResolver {
                 Ok(token_scope.clone())
             }
         }
+    }
+
+    /// Whether this turn may merge in the one repository `request` names.
+    async fn may_merge(
+        &self,
+        session: SessionId,
+        row: &crate::storage::SessionRow,
+        agent: &crate::storage::AgentRow,
+        request: Option<&GitHubAccess>,
+        permission: &str,
+    ) -> Result<bool> {
+        let unavailable =
+            |e: String| AgentLoopError::store(format!("Failed to read what was allowed: {e}"));
+        let Some([repository]) = request.map(|r| r.repositories.as_slice()) else {
+            return Ok(false);
+        };
+        let target = everruns_contracts::permissions::PermissionTarget::new(
+            "github_repository",
+            repository.trim().to_lowercase(),
+        );
+        if crate::domains::permissions::worker::person_allowed(
+            self.db.pool(),
+            row.org_id,
+            session,
+            self.input_message_id,
+            permission,
+            &target,
+        )
+        .await
+        .map_err(|e| unavailable(e.to_string()))?
+        {
+            return Ok(true);
+        }
+        crate::domains::agents::github::allowed_by_setting(&self.db, row.org_id, agent, permission)
+            .await
+            .map_err(|e| unavailable(e.to_string()))
     }
 
     /// A person's own GitHub token (D1), refreshed when it is about to expire.
@@ -548,6 +601,7 @@ mod tests {
                 .iter()
                 .map(|(n, l)| (n.to_string(), l.to_string()))
                 .collect(),
+            under_permission: None,
         }
     }
 

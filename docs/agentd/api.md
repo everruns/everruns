@@ -173,6 +173,10 @@ helper models, web search).
 | `GET /v1/sessions/{session}/sse` | Stream session events as Server-Sent Events. |
 | `POST /v1/sessions/{session}/cancel` | Cancel the running turn. |
 | `POST /v1/sessions/{session}/tool-approvals` | Answer tool calls waiting for approval. |
+| `GET /v1/sessions/{session}/permission-requests` | List what the paused turn asks a person to [allow](/capabilities/permissions/). |
+| `POST /v1/sessions/{session}/permission-requests/{request}/answer` | Answer one: `{"decision": "allow", "scope": "chat"}`, or `{"decision": "deny", "note": "..."}`. Others stay open. |
+| `GET /v1/sessions/{session}/grants` | List what people allowed for this session. |
+| `DELETE /v1/sessions/{session}/grants/{grant}` | Take one back. It counts from the next call. |
 | `POST /v1/sessions/{session}/tool-results` | Return results for `client_side` tool calls. |
 | `GET`, `PUT`, `DELETE /v1/sessions/{session}/storage/values/{key}` | Read, set (`{"value": "..."}`, up to 256 KiB), or delete one string value in the session's key-value storage. Missing keys return `404`. Session secrets stay on `/secrets/{name}` and are never returned here. |
 | `POST /v1/namespaces/{ns}/sessions/{session}/commands/{command}` | A controller's session command (seed messages, record, files, databases, model, definition, schedules). |

@@ -41,6 +41,7 @@ mod issues;
 mod merge_branches;
 mod merge_pull_requests;
 mod operation;
+mod permissions;
 pub use framework::{GitHub, GitHubTokenProvider, GitHubTokenRequest};
 mod pull_requests;
 mod repositories;
@@ -62,6 +63,9 @@ use fix_pull_requests::CreateGitHubPullRequestTool;
 use issues::UpsertGitHubIssueTool;
 use merge_branches::MergeGitHubBranchTool;
 use merge_pull_requests::{MarkGitHubPullRequestReadyTool, MergeGitHubPullRequestTool};
+/// The permissions merging a pull request, and landing a branch without one,
+/// need.
+pub use permissions::{MERGE as MERGE_PERMISSION, MERGE_BRANCH as MERGE_BRANCH_PERMISSION};
 use pull_requests::{
     GetGitHubPullRequestDiffTool, GetGitHubPullRequestTool, UpsertGitHubCommentTool,
 };
@@ -121,9 +125,9 @@ impl From<GitHubActsAs> for everruns_contracts::runtime::mcp_server::McpServerAc
     }
 }
 
-/// Per-agent settings for the `github` capability. The tools act as the agent
-/// and every switch defaults to off, so an agent that just lists `github` gets
-/// the least it can do.
+/// Per-agent settings for the `github` capability. Opening and merging pull
+/// requests ask a person in the chat unless a switch says otherwise: on means
+/// the agent does it without asking, off means it cannot.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, default)]
 #[schemars(crate = "everruns_contracts::capability::schemars")]
@@ -134,22 +138,22 @@ pub struct GitHubConfig {
     /// person when they connected GitHub and the agent otherwise.
     #[schemars(title = "Act on GitHub as")]
     pub acts_as: GitHubActsAs,
-    /// Offer `create_github_pull_request`, so the agent can open (draft) pull
-    /// requests from branches it pushed. Pushing also needs the GitHub App's
-    /// Contents write permission.
-    #[schemars(title = "Open pull requests")]
-    pub allow_pull_requests: bool,
-    /// Offer `mark_github_pull_request_ready` and `merge_github_pull_request`,
-    /// so the agent can take a pull request out of draft and merge it. GitHub
-    /// must report it ready: no conflicts, required reviews in, every check
-    /// passed. Protect the branch on GitHub to set what "ready" requires.
-    /// Also offer `merge_github_branch`, which lands a pushed branch on the
-    /// default branch of a repository that has pull requests turned off on
-    /// GitHub.
-    /// The agent's own GitHub App also asks for Actions write, so it can
-    /// re-run failed CI jobs on that work.
-    #[schemars(title = "Merge changes")]
-    pub allow_merge: bool,
+    /// Open (draft) pull requests from branches the agent pushed. On: without
+    /// asking. Off: never. Left out: the agent asks a person first. Pushing
+    /// also needs the GitHub App's Contents write permission.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(title = "Open pull requests", with = "bool")]
+    pub allow_pull_requests: Option<bool>,
+    /// Take pull requests out of draft and merge them, and land a pushed
+    /// branch where the repository has pull requests turned off on GitHub. On:
+    /// without asking. Off: never. Left out: the agent asks a person first.
+    /// GitHub must report a pull request ready either way: no conflicts,
+    /// required reviews in, every check passed. Protect the branch on GitHub
+    /// to set what "ready" requires. When on, the agent's own GitHub App also
+    /// asks for Actions write, so it can re-run failed CI jobs on that work.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(title = "Merge changes", with = "bool")]
+    pub allow_merge: Option<bool>,
     /// Refuse to file issues on public repositories, so findings such as
     /// vulnerabilities are never disclosed in a public issue.
     #[schemars(title = "File issues on private repositories only")]
@@ -161,10 +165,12 @@ pub const GITHUB_CAPABILITY_ID: &str = "github";
 
 impl GitHubConfig {
     /// Whether a stored `github` capability config lets the agent merge pull
-    /// requests. Its GitHub App then asks for Actions write, so the agent can
-    /// re-run failed CI jobs of the work it merges.
+    /// requests without asking. Its GitHub App then asks for Actions write, so
+    /// the agent can re-run failed CI jobs of the work it merges. An agent
+    /// that has to ask gets no standing right: its token is widened only for
+    /// the merge a person allowed.
     pub fn config_allows_merge(config: &serde_json::Value) -> bool {
-        Self::parse(config).is_ok_and(|config| config.allow_merge)
+        Self::parse(config).is_ok_and(|config| config.allow_merge == Some(true))
     }
 
     fn parse(config: &serde_json::Value) -> Result<Self, String> {
@@ -206,7 +212,7 @@ impl Capability for GitHubCapability {
 
     fn tools_with_config(&self, config: &serde_json::Value) -> Vec<Box<dyn Tool>> {
         // Invalid config is rejected on write (`validate_config`); anything that
-        // still fails to parse here gets the defaults, which are the safe side.
+        // still fails to parse here gets the defaults, which ask a person.
         let config = GitHubConfig::parse(config).unwrap_or_default();
         let acts_as = config.acts_as;
         let mut tools: Vec<Box<dyn Tool>> = vec![
@@ -217,13 +223,14 @@ impl Capability for GitHubCapability {
             Box::new(SubmitGitHubReviewTool { acts_as }),
             Box::new(UpsertGitHubIssueTool::new(config.private_issues_only).acting_as(acts_as)),
         ];
-        if config.allow_pull_requests {
-            tools.push(Box::new(CreateGitHubPullRequestTool { acts_as }));
+        // A switch turned off removes the tool, so nothing can ask for it.
+        if let Some(mode) = permissions::switch(config.allow_pull_requests) {
+            tools.push(Box::new(CreateGitHubPullRequestTool { acts_as, mode }));
         }
-        if config.allow_merge {
-            tools.push(Box::new(MarkGitHubPullRequestReadyTool { acts_as }));
-            tools.push(Box::new(MergeGitHubPullRequestTool { acts_as }));
-            tools.push(Box::new(MergeGitHubBranchTool { acts_as }));
+        if let Some(mode) = permissions::switch(config.allow_merge) {
+            tools.push(Box::new(MarkGitHubPullRequestReadyTool { acts_as, mode }));
+            tools.push(Box::new(MergeGitHubPullRequestTool { acts_as, mode }));
+            tools.push(Box::new(MergeGitHubBranchTool { acts_as, mode }));
         }
         tools
     }
@@ -349,7 +356,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pull_request_creation_is_opt_in() {
+    fn pull_request_creation_can_be_turned_off() {
         let names = |config: serde_json::Value| -> Vec<String> {
             GitHubCapability
                 .tools_with_config(&config)
@@ -358,16 +365,53 @@ mod tests {
                 .collect()
         };
         let open = "create_github_pull_request".to_string();
-        assert!(!names(serde_json::Value::Null).contains(&open));
-        assert!(!names(serde_json::json!({})).contains(&open));
+        assert!(names(serde_json::Value::Null).contains(&open));
+        assert!(names(serde_json::json!({})).contains(&open));
         assert!(!names(serde_json::json!({"allow_pull_requests": false})).contains(&open));
         assert!(names(serde_json::json!({"allow_pull_requests": true})).contains(&open));
-        // Unparseable config falls back to the safe defaults.
-        assert!(!names(serde_json::json!({"allow_pull_requests": "yes"})).contains(&open));
+    }
+
+    /// What each switch means to the permission check.
+    #[test]
+    fn a_switch_left_out_asks_and_a_switch_on_allows() {
+        use everruns_contracts::permissions::{PermissionAccount, PermissionMode};
+        let declared = |config: serde_json::Value, tool: &str| {
+            GitHubCapability
+                .tools_with_config(&config)
+                .iter()
+                .find(|t| t.name() == tool)
+                .and_then(|t| t.hints().permission)
+                .expect("declared")
+        };
+        let merge = "merge_github_pull_request";
+        let asked = declared(serde_json::json!({}), merge);
+        assert_eq!(asked.name, "github.pull_request.merge");
+        assert_eq!(asked.default, PermissionMode::Ask);
+        assert_eq!(asked.acts_as, PermissionAccount::Agent);
+        assert_eq!(
+            asked
+                .target_of(&serde_json::json!({"repo": "Acme/App", "number": 7}))
+                .unwrap()
+                .id,
+            "acme/app"
+        );
+        assert!(
+            asked.groups.is_empty(),
+            "merging is always its own question"
+        );
+        // Unreadable config asks rather than allows.
+        let broken = declared(serde_json::json!({"allow_merge": "yes"}), merge);
+        assert_eq!(broken.default, PermissionMode::Ask);
+        let on = declared(serde_json::json!({"allow_merge": true}), merge);
+        assert_eq!(on.default, PermissionMode::Allow);
+        let own = declared(serde_json::json!({"acts_as": "person"}), merge);
+        assert_eq!(own.acts_as, PermissionAccount::Person);
+        let ready = declared(serde_json::json!({}), "mark_github_pull_request_ready");
+        assert_eq!(ready.groups[0].name, "github.pull_requests");
     }
 
     #[test]
-    fn merging_is_opt_in_and_separate_from_opening() {
+    fn merging_can_be_turned_off_apart_from_opening() {
         let names = |config: serde_json::Value| -> Vec<String> {
             GitHubCapability
                 .tool_definitions_with_config(&config)
@@ -381,19 +425,19 @@ mod tests {
             "merge_github_branch",
         ];
         let has = |names: &[String]| merge.map(|tool| names.contains(&tool.to_string()));
-        assert_eq!(has(&names(serde_json::json!({}))), [false; 3]);
-        assert_eq!(
-            has(&names(serde_json::json!({"allow_pull_requests": true}))),
-            [false; 3],
-            "opening pull requests does not bring merging"
-        );
-        let enabled = names(serde_json::json!({"allow_merge": true}));
-        assert_eq!(has(&enabled), [true; 3]);
-        assert!(!enabled.contains(&"create_github_pull_request".to_string()));
-        assert_eq!(
-            has(&names(serde_json::json!({"allow_merge": "yes"}))),
-            [false; 3]
-        );
+        assert_eq!(has(&names(serde_json::json!({}))), [true; 3]);
+        let off = names(serde_json::json!({"allow_merge": false}));
+        assert_eq!(has(&off), [false; 3]);
+        assert!(off.contains(&"create_github_pull_request".to_string()));
+        assert!(GitHubConfig::config_allows_merge(
+            &serde_json::json!({"allow_merge": true})
+        ));
+        for asks in [
+            serde_json::json!({}),
+            serde_json::json!({"allow_merge": false}),
+        ] {
+            assert!(!GitHubConfig::config_allows_merge(&asks), "{asks}");
+        }
     }
 
     /// The model is offered the tool exactly when execution provides it.
@@ -407,7 +451,7 @@ mod tests {
                 .collect()
         };
         let open = "create_github_pull_request".to_string();
-        assert!(!advertised(serde_json::json!({})).contains(&open));
+        assert!(!advertised(serde_json::json!({"allow_pull_requests": false})).contains(&open));
         let enabled = advertised(serde_json::json!({"allow_pull_requests": true}));
         assert!(enabled.contains(&open));
         assert!(enabled.contains(&"upsert_github_comment".to_string()));

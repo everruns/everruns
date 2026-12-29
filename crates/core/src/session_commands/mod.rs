@@ -6,7 +6,9 @@
 //! by preparing it outside the authority and posting unchecked effects.
 mod approval;
 mod approval_outcome;
-pub use approval_outcome::ApprovalOutcome;
+#[cfg(all(test, feature = "builtins"))]
+pub(crate) use approval_outcome::permission_record;
+pub use approval_outcome::{ApprovalOutcome, permission_answer, settle_permission_answer};
 mod causal;
 mod configuration;
 pub mod history;
@@ -75,6 +77,9 @@ pub enum SessionCommand {
         /// who answers (roles) can check them.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         authorizer: Option<uuid::Uuid>,
+        /// Leave requests that are not named open.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        partial: bool,
     },
     Resolve {
         id: String,
@@ -113,6 +118,12 @@ pub enum SessionCommand {
         id: String,
         expected_revision: u64,
         branch: String,
+    },
+    /// Take back something a person allowed for this session. Needs no open
+    /// turn: it counts from the next call.
+    RevokeGrant {
+        id: String,
+        grant: String,
     },
 }
 
@@ -344,6 +355,7 @@ impl SessionCommand {
             Self::Cancel { id, .. } => format!("cancel:{id}"),
             Self::SelectBranch { id, .. } => format!("history_branch:{id}"),
             Self::DropBranch { id, .. } => format!("history_branch_drop:{id}"),
+            Self::RevokeGrant { id, .. } => format!("grant_revocation:{id}"),
         })
     }
     pub fn fingerprint(&self) -> Value {
@@ -378,13 +390,18 @@ impl SessionCommand {
                 turn,
                 decisions,
                 authorizer,
+                partial,
                 ..
-            } => match authorizer {
-                Some(authorizer) => {
-                    json!({"turn_id":turn,"decisions":decisions,"authorizer":authorizer})
+            } => {
+                let mut value = json!({"turn_id":turn,"decisions":decisions});
+                if let Some(authorizer) = authorizer {
+                    value["authorizer"] = json!(authorizer);
                 }
-                None => json!({"turn_id":turn,"decisions":decisions}),
-            },
+                if *partial {
+                    value["partial"] = json!(true);
+                }
+                value
+            }
             Self::Resolve { turn, results, .. } => json!({"turn_id":turn,"results":results}),
             Self::ResolveWaits {
                 turn,
@@ -414,6 +431,26 @@ impl SessionCommand {
                 branch,
                 ..
             } => json!({"expected_revision":expected_revision,"branch":branch}),
+            Self::RevokeGrant { grant, .. } => json!({"grant":grant}),
+        }
+    }
+
+    /// Whether a replica from before permissions would read this command
+    /// differently, so a mixed group must not commit it yet.
+    pub fn needs_permission_support(&self) -> bool {
+        match self {
+            Self::RevokeGrant { .. } => true,
+            Self::SubmitApprovals {
+                decisions, partial, ..
+            } => {
+                *partial
+                    || decisions.iter().any(|answer| {
+                        answer.permission.is_some()
+                            || answer.scope.is_some()
+                            || answer.note.is_some()
+                    })
+            }
+            _ => false,
         }
     }
 }
@@ -466,7 +503,8 @@ pub fn prepare(
         | SessionCommand::ResolveWaits { id, .. }
         | SessionCommand::Cancel { id, .. }
         | SessionCommand::SelectBranch { id, .. }
-        | SessionCommand::DropBranch { id, .. } => Some(id),
+        | SessionCommand::DropBranch { id, .. }
+        | SessionCommand::RevokeGrant { id, .. } => Some(id),
         _ => None,
     };
     if identity.is_some_and(|id| id.is_empty())
@@ -744,6 +782,21 @@ pub fn prepare(
             });
             plan.control = ControlUpdate::DropBranch { branch, revision };
         }
+        SessionCommand::RevokeGrant { grant, .. } => {
+            if grant.is_empty() || grant.len() > 128 {
+                return Err(invalid("invalid grant identity"));
+            }
+            // A marker rather than a delete: the authorities' shared effects
+            // only write, and the session keeps when it was taken back.
+            plan.objects.push(ObjectWrite {
+                kind: "value",
+                key: format!(
+                    "{}{grant}",
+                    everruns_contracts::tool_approval_types::SESSION_GRANT_PREFIX
+                ),
+                value: json!(json!({"id": grant, "revoked_at": now}).to_string()),
+            });
+        }
         command => {
             if view.pending.len() > 256 {
                 return Err(invalid("pending call capacity reached"));
@@ -766,6 +819,7 @@ pub fn prepare(
                     turn: target,
                     decisions,
                     authorizer,
+                    partial,
                     ..
                 } => {
                     if target != turn {
@@ -777,6 +831,7 @@ pub fn prepare(
                         turn,
                         now,
                         authorizer,
+                        partial,
                     )?;
                     plan.reply = json!(response);
                     (approvals, Vec::new())

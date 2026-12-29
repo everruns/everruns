@@ -165,6 +165,10 @@ pub enum AgentAction {
     ApprovalGranted,
     /// A verified provider interaction consumed a Slack approval card.
     ApprovalClicked,
+    /// A person allowed something an agent asked for.
+    PermissionGranted,
+    /// Someone took a permission back.
+    PermissionRevoked,
     /// The auto approval reviewer allowed or blocked a tool call, or handed
     /// it to a person.
     AutoReviewed,
@@ -182,6 +186,8 @@ impl AgentAction {
             Self::ApprovalRequested => "agent.approval.requested",
             Self::ApprovalGranted => "agent.approval.granted",
             Self::ApprovalClicked => "agent.approval.clicked",
+            Self::PermissionGranted => "agent.permission.granted",
+            Self::PermissionRevoked => "agent.permission.revoked",
             Self::AutoReviewed => "agent.approval.auto_reviewed",
         }
     }
@@ -303,6 +309,8 @@ impl std::str::FromStr for AgentAction {
             "agent.approval.requested" => Ok(Self::ApprovalRequested),
             "agent.approval.granted" => Ok(Self::ApprovalGranted),
             "agent.approval.clicked" => Ok(Self::ApprovalClicked),
+            "agent.permission.granted" => Ok(Self::PermissionGranted),
+            "agent.permission.revoked" => Ok(Self::PermissionRevoked),
             "agent.approval.auto_reviewed" => Ok(Self::AutoReviewed),
             other => Err(format!("unknown agent action: {other}")),
         }

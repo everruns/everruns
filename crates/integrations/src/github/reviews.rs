@@ -410,6 +410,7 @@ impl Tool for SubmitGitHubReviewTool {
             &super::operation::HostedGitHubApi {
                 context,
                 acts_as: self.acts_as,
+                permission: None,
             },
             arguments,
         )

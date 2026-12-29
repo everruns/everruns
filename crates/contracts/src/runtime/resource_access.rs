@@ -303,6 +303,7 @@ mod constraint_tests {
             acts_as: crate::runtime::McpServerActsAs::Service,
             repositories: vec!["Acme/App".into()],
             permissions: std::collections::BTreeMap::from([("contents".into(), "read".into())]),
+            under_permission: None,
         };
         assert!(limits.permits_github(&request));
         request.repositories.push("acme/other".into());

@@ -1,7 +1,8 @@
 // Role set wire types.
 
 use chrono::{DateTime, Utc};
-use everruns_contracts::roles::MAX_ROLE_NAME_LEN;
+use everruns_contracts::permissions::validate_name;
+use everruns_contracts::roles::{MAX_ROLE_NAME_LEN, RoleApproval};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -11,6 +12,8 @@ use crate::domains::common::CommandError;
 pub const MAX_ROLES: usize = 32;
 /// Most rules on one role.
 pub const MAX_RULES: usize = 16;
+/// Most approvals on one role.
+pub const MAX_APPROVALS: usize = 64;
 /// Longest description.
 pub const MAX_DESCRIPTION_LEN: usize = 500;
 
@@ -42,6 +45,10 @@ pub struct RoleDefinition {
     /// Roles of the same set that holders may assign and remove.
     #[serde(default)]
     pub can_assign: Vec<String>,
+    /// What holders may allow when the agent asks, and for how long. A yes
+    /// covers the person who asked, not their role.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub can_approve: Vec<RoleApproval>,
     /// Rules that give the role without an assignment.
     #[serde(default)]
     pub rules: Vec<RoleRule>,
@@ -136,6 +143,20 @@ impl RoleSetInput {
                     "A role has at most {MAX_RULES} rules"
                 )));
             }
+            if role.can_approve.len() > MAX_APPROVALS {
+                return Err(CommandError::bad_request(format!(
+                    "A role approves at most {MAX_APPROVALS} permissions"
+                )));
+            }
+            for approval in &role.can_approve {
+                let name = approval.permission.as_str();
+                validate_name(name.strip_suffix(".*").unwrap_or(name)).map_err(|error| {
+                    CommandError::bad_request(format!(
+                        "Role `{}` can approve `{name}`, which {error}",
+                        role.name.trim()
+                    ))
+                })?;
+            }
             for rule in &role.rules {
                 let provider = rule.provider.trim();
                 let realm = rule.realm.trim();
@@ -208,6 +229,7 @@ mod tests {
             description: None,
             can_steer: true,
             can_assign: can_assign.iter().map(|s| s.to_string()).collect(),
+            can_approve: Vec::new(),
             rules: Vec::new(),
         }
     }
@@ -243,6 +265,22 @@ mod tests {
         );
         assert!(set(vec![role("Owner|Admin", &[])]).validate().is_err());
         assert!(set(vec![role("  ", &[])]).validate().is_err());
+    }
+
+    #[test]
+    fn a_role_approves_named_permissions_once_unless_it_says_longer() {
+        let parsed: RoleDefinition = serde_json::from_str(
+            r#"{"name":"M","can_approve":[{"permission":"github.*"},{"permission":"mcp.manage","up_to":"always"}]}"#,
+        )
+        .unwrap();
+        use everruns_contracts::permissions::PermissionScope;
+        assert_eq!(parsed.can_approve[0].up_to, PermissionScope::Once);
+        assert_eq!(parsed.can_approve[1].up_to, PermissionScope::Always);
+        assert!(set(vec![parsed.clone()]).validate().is_ok());
+        // Everything at once is not something a role may say.
+        let mut all = parsed;
+        all.can_approve[0].permission = "*".into();
+        assert!(set(vec![all]).validate().is_err());
     }
 
     #[test]

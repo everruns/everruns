@@ -374,6 +374,7 @@ pub struct FunctionTool {
     schema: Value,
     handler: HandlerFn,
     approval: Option<ApprovalPredicate>,
+    permission: Option<Box<everruns_contracts::permissions::ToolPermission>>,
     narrator: Option<NarrateFn>,
     idempotent: bool,
     concurrency_class: Option<String>,
@@ -413,6 +414,7 @@ impl FunctionTool {
             schema: json_schema,
             handler,
             approval: None,
+            permission: None,
             narrator: None,
             idempotent: false,
             concurrency_class: None,
@@ -467,6 +469,7 @@ impl FunctionTool {
             schema: json_schema,
             handler,
             approval: None,
+            permission: None,
             narrator: None,
             idempotent: false,
             concurrency_class: None,
@@ -503,6 +506,20 @@ impl FunctionTool {
     /// [`stability`](crate::stability).
     pub fn always_needs_approval(self) -> Self {
         self.needs_approval(|_| true)
+    }
+
+    /// Declare the permission a call of this tool needs.
+    ///
+    /// Unless [`Permissions`](crate::permissions::Permissions) say otherwise a
+    /// person is asked, and may allow the call once, for this session, or for
+    /// good. See [`permissions`](crate::permissions).
+    ///
+    /// Stability: alpha — may change without a major bump; see
+    /// [`stability`](crate::stability).
+    #[cfg(feature = "builtins")]
+    pub fn permission(mut self, permission: crate::permissions::ToolPermission) -> Self {
+        self.permission = Some(Box::new(permission));
+        self
     }
 
     /// Declare that running a call of this tool twice is harmless: a lookup,
@@ -570,6 +587,11 @@ impl FunctionTool {
         self
     }
 
+    #[cfg(feature = "builtins")]
+    pub(crate) fn declares_permission(&self) -> bool {
+        self.permission.is_some()
+    }
+
     /// Whether any call of this tool may need approval.
     pub(crate) fn approval(&self) -> Option<&ApprovalPredicate> {
         self.approval.as_ref()
@@ -619,7 +641,10 @@ impl CoreTool for FunctionTool {
     }
 
     fn hints(&self) -> everruns_contracts::tool_types::ToolHints {
-        let mut hints = everruns_contracts::tool_types::ToolHints::default();
+        let mut hints = everruns_contracts::tool_types::ToolHints {
+            permission: self.permission.clone(),
+            ..Default::default()
+        };
         if let Some(class) = &self.concurrency_class {
             hints = hints.with_concurrency_class(class);
         }

@@ -86,8 +86,12 @@ pub const PROVIDER_CREDENTIALS: &str = "provider_credentials";
 /// (`everruns_contracts::roles::RolesRequest`): the turn's authority, the
 /// agent's role set, an assign or a remove.
 pub const ROLES: &str = "roles";
+/// A question about a permission as the turn's person
+/// (`everruns_contracts::permissions::PermissionsQuery`): is it allowed, who
+/// may allow it, and may the person who said yes.
+pub const PERMISSIONS: &str = "permissions";
 /// The credential lookups [`CREDENTIALS`] serves.
-pub const CREDENTIAL_CALLS: [&str; 7] = [
+pub const CREDENTIAL_CALLS: [&str; 8] = [
     CONNECTION_TOKEN,
     MCP_CONNECTION_TOKEN,
     GITHUB_TOKEN,
@@ -95,6 +99,7 @@ pub const CREDENTIAL_CALLS: [&str; 7] = [
     CREDENTIAL_SERVICE,
     PROVIDER_CREDENTIALS,
     ROLES,
+    PERMISSIONS,
 ];
 /// Closed set of operations available through the credential MCP server.
 /// These are capability operations, not arbitrary control-plane commands.
@@ -108,6 +113,7 @@ pub enum CredentialCall {
     CredentialService,
     ProviderCredentials,
     Roles,
+    Permissions,
 }
 
 impl CredentialCall {
@@ -120,6 +126,7 @@ impl CredentialCall {
             Self::CredentialService => CREDENTIAL_SERVICE,
             Self::ProviderCredentials => PROVIDER_CREDENTIALS,
             Self::Roles => ROLES,
+            Self::Permissions => PERMISSIONS,
         }
     }
 }

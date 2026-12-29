@@ -10,17 +10,31 @@
  * with one request a click submits straight away; with several, each card
  * records a choice and the batch is sent when the last one is made. A request
  * the server never hears about is not approved.
+ *
+ * A permission request may need someone else's answer, so it is sent on its
+ * own as soon as it is given and leaves the rest of the batch open.
  */
 
 import { useUiTranslations, useLocale } from "@/providers/locale-provider";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Check, ShieldAlert, X } from "lucide-react";
-import { submitToolApprovals, type ToolApprovalDecision } from "@/lib/api/sessions";
+import {
+  submitToolApprovals,
+  type ToolApprovalAnswer,
+  type ToolApprovalDecision,
+} from "@/lib/api/sessions";
+import { ApiError } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
 import { ApprovalDisplayText } from "./approval-display-text";
 import { CredentialConsentSummary } from "./credential-consent-summary";
+import {
+  PermissionRequestCard,
+  permissionHeading,
+  type PermissionAnswer,
+} from "./permission-request-card";
 import { useToolReviewsMap } from "./tool-review-mark";
+import type { PermissionRequest } from "@/lib/api/permissions";
 import type { ToolCompletedData } from "@/lib/api/types";
 
 export const TOOL_APPROVAL_TOOL = "approve_tool_call";
@@ -37,6 +51,8 @@ export interface ToolApprovalArguments {
   review_note?: string;
   /** The held-back call's own id, which `tool.reviewed` events carry. */
   tool_call_id?: string;
+  /** Set when the call waits for a permission instead of a risk decision. */
+  permission?: PermissionRequest;
 }
 
 export interface ToolApprovalRequest {
@@ -107,8 +123,48 @@ function isAllowed(outcome: string | undefined): boolean {
   return outcome === "allow" || outcome === "allow_always";
 }
 
+/** A session that settles its whole batch at once says so. */
+function wantsAllAnswers(cause: unknown): boolean {
+  return cause instanceof Error && cause.message.includes("give them together");
+}
+
 function argsOf(request: ToolApprovalRequest): ToolApprovalArguments {
   return (request.arguments ?? {}) as ToolApprovalArguments;
+}
+
+function AnsweredLine({
+  request,
+  outcome,
+}: {
+  request: ToolApprovalRequest;
+  outcome: string | undefined;
+}) {
+  const ui = useUiTranslations();
+  const { permission, display_name, tool } = argsOf(request);
+  const allowed = isAllowed(outcome);
+  const label = permission
+    ? allowed
+      ? ui("Allowed")
+      : outcome === "expired"
+        ? OUTCOME_LABELS.expired
+        : ui("Not allowed")
+    : (OUTCOME_LABELS[outcome ?? ""] ?? "Answered");
+  return (
+    <div
+      className={cn(
+        "flex items-center gap-2 px-3 py-1.5 text-sm",
+        allowed ? "text-success" : "text-muted-foreground",
+      )}
+    >
+      {allowed ? <Check className="h-4 w-4" /> : <X className="h-4 w-4" />}
+      <ApprovalDisplayText>
+        {ui("{value0}: {value1}", {
+          value0: label,
+          value1: permission ? permissionHeading(ui, permission) : display_name || tool || "a tool",
+        })}
+      </ApprovalDisplayText>
+    </div>
+  );
 }
 
 export function ToolApprovalRequests({
@@ -119,7 +175,7 @@ export function ToolApprovalRequests({
   const { displayLocale } = useLocale();
 
   const ui = useUiTranslations();
-  const [choices, setChoices] = useState<Record<string, ToolApprovalDecision>>({});
+  const [choices, setChoices] = useState<Record<string, PermissionAnswer>>({});
   const [submitted, setSubmitted] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -134,55 +190,54 @@ export function ToolApprovalRequests({
   };
   const answered = requests.every((request) => outcomeOf(request.id) != null);
 
-  const choose = async (id: string, decision: ToolApprovalDecision) => {
-    const next = { ...choices, [id]: decision };
-    setChoices(next);
-    if (!requests.every((request) => next[request.id] != null)) return;
-
+  const send = async (answers: Record<string, PermissionAnswer>, partial: boolean) => {
     setSubmitting(true);
     setError(null);
+    const decisions: ToolApprovalAnswer[] = Object.entries(answers).map(([id, answer]) => ({
+      tool_call_id: id,
+      ...answer,
+    }));
     try {
-      const response = await submitToolApprovals(
-        sessionId,
-        requests.map((request) => ({ tool_call_id: request.id, decision: next[request.id] })),
-      );
-      setSubmitted(
-        Object.fromEntries(
+      const response = await (partial
+        ? submitToolApprovals(sessionId, decisions, true)
+        : submitToolApprovals(sessionId, decisions));
+      setSubmitted((earlier) => ({
+        ...earlier,
+        ...Object.fromEntries(
           response.resolved.map((resolution) => [resolution.tool_call_id, resolution.outcome]),
         ),
-      );
-    } catch {
+      }));
+    } catch (cause) {
+      if (partial && wantsAllAnswers(cause)) return;
       setChoices({});
-      setError("Could not record your answer. Try again.");
+      // The server says who has to answer instead, so its words are shown.
+      setError(
+        cause instanceof ApiError && cause.hasDetail
+          ? cause.message
+          : ui("Could not record your answer. Try again."),
+      );
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const choose = async (request: ToolApprovalRequest, answer: PermissionAnswer) => {
+    const next = { ...choices, [request.id]: answer };
+    setChoices(next);
+    const open = requests.filter((other) => outcomeOf(other.id) == null);
+    if (open.every((other) => next[other.id] != null)) {
+      await send(Object.fromEntries(open.map((other) => [other.id, next[other.id]])), false);
+    } else if (argsOf(request).permission) {
+      await send({ [request.id]: answer }, true);
     }
   };
 
   if (answered) {
     return (
       <div className="space-y-0.5">
-        {requests.map((request) => {
-          const outcome = outcomeOf(request.id);
-          const name = argsOf(request).display_name || argsOf(request).tool || "a tool";
-          return (
-            <div
-              key={request.id}
-              className={cn(
-                "flex items-center gap-2 px-3 py-1.5 text-sm",
-                isAllowed(outcome) ? "text-success" : "text-muted-foreground",
-              )}
-            >
-              {isAllowed(outcome) ? <Check className="h-4 w-4" /> : <X className="h-4 w-4" />}
-              <ApprovalDisplayText>
-                {ui("{value0}: {value1}", {
-                  value0: OUTCOME_LABELS[outcome ?? ""] ?? "Answered",
-                  value1: name,
-                })}
-              </ApprovalDisplayText>
-            </div>
-          );
-        })}
+        {requests.map((request) => (
+          <AnsweredLine key={request.id} request={request} outcome={outcomeOf(request.id)} />
+        ))}
       </div>
     );
   }
@@ -191,10 +246,27 @@ export function ToolApprovalRequests({
     <div className="space-y-2">
       {requests.map((request) => {
         const args = argsOf(request);
+        const outcome = outcomeOf(request.id);
+        if (outcome != null) {
+          return <AnsweredLine key={request.id} request={request} outcome={outcome} />;
+        }
+        if (args.permission) {
+          return (
+            <PermissionRequestCard
+              key={request.id}
+              request={args.permission}
+              expiresAt={args.expires_at}
+              reviewNote={args.review_note}
+              disabled={submitting}
+              waiting={choices[request.id] != null}
+              onAnswer={(answer) => void choose(request, answer)}
+            />
+          );
+        }
         const credentialConsent = args.risk?.startsWith("credential:") === true;
         const name = args.display_name || args.tool || "a tool";
         const preview = prettyArguments(args.arguments);
-        const chosen = choices[request.id];
+        const chosen = choices[request.id]?.decision;
         const expires = args.expires_at ? new Date(args.expires_at) : null;
         return (
           <div key={request.id} className="border border-border bg-muted/50 px-4 py-3">
@@ -276,7 +348,7 @@ export function ToolApprovalRequests({
                         ? "secondary"
                         : "ghost"
                   }
-                  onClick={() => void choose(request.id, choice.decision)}
+                  onClick={() => void choose(request, { decision: choice.decision })}
                   disabled={submitting}
                   className={choice.decision === "allow" ? undefined : "text-muted-foreground"}
                 >

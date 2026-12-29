@@ -190,6 +190,10 @@ fn tool_listing(tool: &dyn Tool) -> Value {
             "root": spelling.root, "script_parameter": spelling.script_parameter,
         }});
     }
+    if let Some(permission) = &hints.permission {
+        listing["_meta"][everruns_contracts::permissions::MCP_PERMISSION_META_KEY] =
+            serde_json::to_value(permission).unwrap_or_default();
+    }
     if tool.runtime_only() {
         listing["_meta"]["io.everruns/runtime_only"] = json!(true);
     }

@@ -3,6 +3,7 @@
 use std::{collections::BTreeMap, fmt, marker::PhantomData, sync::Arc};
 
 use async_trait::async_trait;
+use everruns_contracts::permissions::PermissionMode;
 use everruns_contracts::{
     capability::{
         CapabilitySpec, IntoCapability,
@@ -106,7 +107,9 @@ impl GitHub {
     /// `allow_writes(true)`. GitHub must report the pull request ready to
     /// merge, and only the commit the agent names is merged. Also offers
     /// landing a pushed branch directly where the repository has pull requests
-    /// turned off on GitHub.
+    /// turned off on GitHub. To have a person asked first, set
+    /// `github.pull_request.merge` and `github.branch.merge` to ask in the
+    /// agent's permissions.
     pub fn allow_merge(mut self, allow: bool) -> Self {
         self.merge = allow;
         self
@@ -214,21 +217,33 @@ impl IntoCapability for GitHub {
             if self.pull_requests {
                 add!(
                     CreatePull,
-                    super::fix_pull_requests::CreateGitHubPullRequestTool::default()
+                    super::fix_pull_requests::CreateGitHubPullRequestTool {
+                        mode: PermissionMode::Allow,
+                        ..Default::default()
+                    }
                 );
             }
             if self.merge {
                 add!(
                     MarkReady,
-                    super::merge_pull_requests::MarkGitHubPullRequestReadyTool::default()
+                    super::merge_pull_requests::MarkGitHubPullRequestReadyTool {
+                        mode: PermissionMode::Allow,
+                        ..Default::default()
+                    }
                 );
                 add!(
                     MergePull,
-                    super::merge_pull_requests::MergeGitHubPullRequestTool::default()
+                    super::merge_pull_requests::MergeGitHubPullRequestTool {
+                        mode: PermissionMode::Allow,
+                        ..Default::default()
+                    }
                 );
                 add!(
                     MergeBranch,
-                    super::merge_branches::MergeGitHubBranchTool::default()
+                    super::merge_branches::MergeGitHubBranchTool {
+                        mode: PermissionMode::Allow,
+                        ..Default::default()
+                    }
                 );
             }
         }
@@ -352,6 +367,7 @@ impl<I: Operation> Handler for Adapter<I> {
             open_world: hints.open_world,
             long_running: hints.long_running,
             concurrency_class: hints.concurrency_class,
+            permission: hints.permission,
             ..Default::default()
         }
     }
@@ -411,6 +427,7 @@ mod tests {
             assert_eq!(schema, original.parameters_schema(), "{}", spec.name());
             assert_eq!(spec.hints().readonly, original.hints().readonly);
             assert_eq!(spec.hints().idempotent, original.hints().idempotent);
+            assert_eq!(spec.hints().permission, original.hints().permission);
         }
     }
 }

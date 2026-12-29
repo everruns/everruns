@@ -11,6 +11,8 @@ pub(super) enum CapabilityImplementation {
     AskUser(everruns_core::builtins::AskUserCapability),
     #[cfg(feature = "builtins")]
     Approval(everruns_core::builtins::ToolApprovalCapability),
+    #[cfg(feature = "builtins")]
+    Permissions(everruns_core::builtins::PermissionsCapability),
     #[cfg(feature = "capabilities")]
     Definition(crate::capability::Definition),
 }
@@ -23,6 +25,8 @@ impl CapabilityImplementation {
             Self::AskUser(capability) => builder.capability(capability.clone()),
             #[cfg(feature = "builtins")]
             Self::Approval(capability) => builder.capability(capability.clone()),
+            #[cfg(feature = "builtins")]
+            Self::Permissions(capability) => builder.capability(capability.clone()),
             #[cfg(feature = "capabilities")]
             Self::Definition(definition) => {
                 builder.capability(crate::capability::runtime_adapter(definition))
@@ -42,6 +46,8 @@ impl fmt::Debug for CapabilityImplementation {
             Self::AskUser(_) => formatter.write_str("AskUser"),
             #[cfg(feature = "builtins")]
             Self::Approval(_) => formatter.write_str("Approval"),
+            #[cfg(feature = "builtins")]
+            Self::Permissions(_) => formatter.write_str("Permissions"),
             #[cfg(feature = "capabilities")]
             Self::Definition(definition) => formatter
                 .debug_tuple("Definition")

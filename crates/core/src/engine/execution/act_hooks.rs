@@ -53,6 +53,16 @@ pub(super) async fn run_before_tool_hooks(
             };
         }
     }
+    // The permission gate asks first: its answer covers the call for the
+    // gates after it, so a person is asked once.
+    gates.sort_by_key(|gate| !gate.decides_permissions());
+    if let Some(reason) = unenforced_permission(&gates, &tool_call, tool_def) {
+        return BeforeToolDecision::Block {
+            tool_call,
+            reason,
+            user_message: None,
+        };
+    }
     for gate in gates {
         match gate.authorize(&tool_call, tool_def, context).await {
             GateDecision::Allow => {}
@@ -60,6 +70,31 @@ pub(super) async fn run_before_tool_hooks(
         }
     }
     BeforeToolDecision::Continue(tool_call)
+}
+
+/// THREAT[TM-AUTHZ]: a tool that needs a yes never runs where nothing can ask
+/// for one. Its own default decides, since settings live with the gate.
+fn unenforced_permission(
+    gates: &[&dyn crate::tool_hooks::ToolPolicyGate],
+    tool_call: &ToolCall,
+    tool_def: &ToolDefinition,
+) -> Option<String> {
+    use everruns_contracts::permissions::PermissionMode;
+    let needed = tool_def
+        .hints()
+        .permission
+        .as_ref()?
+        .for_call(&tool_call.arguments);
+    if needed.default == PermissionMode::Allow && !needed.every_call
+        || gates.iter().any(|gate| gate.decides_permissions())
+    {
+        return None;
+    }
+    Some(format!(
+        "`{}` needs permission `{}`, and nothing in this runtime can ask a person for it, so it \
+         did not run.",
+        tool_call.name, needed.name
+    ))
 }
 
 impl ToolPipeline {
@@ -79,7 +114,7 @@ impl ToolPipeline {
         if let Some(refused) = outage_refusal(&tool_call, tool_def, context).await {
             return (tool_call, Some(refused));
         }
-        if self.before.is_empty() {
+        if self.before.is_empty() && tool_def.hints().permission.is_none() {
             return (tool_call, None);
         }
         match run_before_tool_hooks(&self.before, tool_call, tool_def, context).await {

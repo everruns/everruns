@@ -733,6 +733,10 @@ pub struct PendingApprovalView {
     pub arguments_truncated: bool,
     /// Why the gate asked: `destructive`, `open_world`, `mutating` or `policy`.
     pub risk: String,
+    /// What the agent asks to be allowed, when the call waits for a
+    /// permission: the facts to show, what may be allowed and for how long.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub permission: Option<everruns_contracts::permissions::PermissionRequest>,
     /// When the request counts as rejected (RFC 3339).
     pub expires_at: String,
     /// The asking agent's session, when another agent in the run asked.
@@ -789,6 +793,11 @@ pub fn pending_input(requested: &Value) -> PendingInput {
                 arguments: request.arguments,
                 arguments_truncated: request.arguments_truncated,
                 risk: request.risk,
+                permission: request.permission.map(|mut asked| {
+                    // Whose Everruns login it takes is not the caller's.
+                    asked.approvers.people.clear();
+                    *asked
+                }),
                 expires_at: request.expires_at,
                 session_id: None,
                 agent: None,

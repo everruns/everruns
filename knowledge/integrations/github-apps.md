@@ -67,7 +67,8 @@ to our callback.
 - **Write permissions follow what the agent does.** Every App can comment
   (Pull requests and Issues write) and otherwise reads. Contents becomes
   writable when a `repositories` capability lets the agent push, and Actions
-  when its `github` capability has `allow_merge`: an agent trusted to merge
+  when its `github` capability can merge (`allow_merge` on, or left out so
+  that it [asks](../execution/permissions.md)): an agent trusted to merge
   green work may re-run that work's failed CI jobs instead of asking a person
   to click "Re-run failed jobs". A reviewer that only comments keeps read-only
   Actions, so it cannot start, cancel or re-run workflows. A merging agent

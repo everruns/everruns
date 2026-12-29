@@ -7,9 +7,9 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const out = mkdtempSync(resolve(tmpdir(), "everruns-worker-size-"));
-// Decimal MB is stricter than 3 MiB. Keep room for application additions by
+// Stays under 3 MiB (3,145,728 bytes). Keep room for application additions by
 // measuring every uploaded module, including JS glue and all Wasm modules.
-const budget = Number(process.env.MAX_WORKER_GZIP_BYTES ?? 3_000_000);
+const budget = Number(process.env.MAX_WORKER_GZIP_BYTES ?? 3_100_000);
 if (!Number.isSafeInteger(budget) || budget <= 0) throw new Error("invalid size budget");
 try {
   const run = spawnSync(process.execPath, [

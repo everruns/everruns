@@ -65,6 +65,8 @@ async fn model_api() -> (String, Seen) {
 mod memory;
 #[path = "../install/namespaces.rs"]
 mod namespaces;
+#[path = "../install/permissions.rs"]
+mod permissions;
 #[path = "../install/stream_batches.rs"]
 mod stream_batches;
 #[path = "../install/triggers.rs"]

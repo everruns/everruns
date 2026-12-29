@@ -33,8 +33,9 @@
 use std::collections::HashSet;
 
 use everruns_capabilities::capabilities::{
-    USER_MCP_CAPABILITY_ID, user_mcp_connect_enabled, user_mcp_custom_urls_allowed,
-    user_mcp_manage_enabled,
+    ADD_CUSTOM_PERMISSION, ADD_PERMISSION, ENABLE_PERMISSION, MANAGE_GROUP, USER_MCP_CAPABILITY_ID,
+    user_mcp_connect_enabled, user_mcp_custom_urls_allowed, user_mcp_manage_enabled,
+    user_mcp_manage_mode,
 };
 use everruns_core::capabilities::{CapabilityRegistry, collect_capability_mcp_servers};
 use everruns_core::mcp::{
@@ -54,6 +55,7 @@ use crate::domains::harnesses::record::Harness;
 use crate::domains::sessions::record::Session;
 use crate::kernel_imports::{McpServerActsAs, McpServerAuthMode, resolve_runtime_capabilities};
 use crate::storage::{EncryptionService, StorageBackend};
+use everruns_contracts::permissions::{PermissionMode, PermissionTarget};
 use everruns_core::session_services::SessionStorageStore;
 use everruns_core::{SessionMcpServer, SessionMcpServerSource};
 
@@ -64,6 +66,7 @@ const NO_PERSON: &str = "No person is chatting in this turn, so there is no MCP 
 const SHARED: &str = "This conversation has several people in it, so the agent cannot change one person's MCP servers here.";
 const NOT_MANAGED: &str =
     "This agent is not allowed to manage MCP servers (user_mcp `manage` is off).";
+const NOT_ALLOWED: &str = "The person has not allowed this. Call the tool again so they are asked.";
 const PRESET_GONE: &str =
     "This MCP server's catalog preset is no longer available, so there is nothing to sign in to.";
 
@@ -98,7 +101,8 @@ pub async fn invoke_user_mcp_store(
         .iter()
         .find(|config| config.capability_id() == USER_MCP_CAPABILITY_ID)
         .map(|config| config.config_value().clone())
-        .unwrap_or_default();
+        // Without the capability there is nothing to ask a person about.
+        .unwrap_or_else(|| serde_json::json!({ "manage": false }));
     // `connect_mcp_server` alone is available with `manage`, or when one of
     // the agent's own servers signs in as the person chatting (D5); the host
     // derives `connect` for that case. Every other call needs `manage`.
@@ -110,6 +114,10 @@ pub async fn invoke_user_mcp_store(
         return Err(UserMcpStoreError::Unavailable(NOT_MANAGED.into()));
     }
     let person = initiating_person(turn).await?;
+    let settings = &resolved.resolved_capability_configs;
+    if user_mcp_manage_mode(&config) == Some(PermissionMode::Ask) {
+        asked_first(turn, settings, &call).await?;
+    }
     let servers = UserMcpServers {
         db: turn.db,
         encryption: turn.encryption,
@@ -221,6 +229,59 @@ pub async fn invoke_user_mcp_store(
                 login: start_login(&server)?,
             })
         }
+    }
+}
+
+/// Whether the person allowed `call`, when the agent has to ask.
+///
+/// THREAT[TM-TOOL-066]: the runtime already asked before it called the tool.
+/// This checks the grant on this side, so a runtime that does not know
+/// permissions, or a forged call, cannot add a server nobody allowed.
+async fn asked_first(
+    turn: &UserMcpManageTurn<'_>,
+    settings: &[everruns_contracts::CapabilityRef],
+    call: &UserMcpStoreCall,
+) -> UserMcpStoreResult<()> {
+    let by_origin = |name: &str, server: &everruns_core::ScopedMcpServer| match &server.preset {
+        Some(preset) => {
+            let preset = preset.to_string();
+            let catalog = preset.strip_prefix("catalog:").unwrap_or(&preset);
+            (ADD_PERMISSION, catalog.to_string())
+        }
+        None if server.url.is_empty() => (ADD_PERMISSION, name.to_string()),
+        None => (ADD_CUSTOM_PERMISSION, server.url.clone()),
+    };
+    let (permission, target) = match call {
+        UserMcpStoreCall::AddToChat { name, server } => by_origin(name, server),
+        UserMcpStoreCall::Upsert { name, entry } => by_origin(name, &entry.server),
+        UserMcpStoreCall::SetEnabled {
+            name,
+            enabled: true,
+        } => (ENABLE_PERMISSION, name.clone()),
+        _ => return Ok(()),
+    };
+    let groups: &[&str] = if permission == ADD_CUSTOM_PERMISSION {
+        &[]
+    } else {
+        &[MANAGE_GROUP]
+    };
+    if crate::domains::permissions::rules::allowed_by_setting(settings, permission, groups) {
+        return Ok(());
+    }
+    let allowed = crate::domains::permissions::worker::person_allowed(
+        turn.db.pool(),
+        turn.org_id,
+        turn.session.id,
+        turn.input_message,
+        permission,
+        &PermissionTarget::new("mcp_server", target.trim()),
+    )
+    .await
+    .map_err(|error| UserMcpStoreError::Internal(error.to_string()))?;
+    if allowed {
+        Ok(())
+    } else {
+        Err(UserMcpStoreError::Unavailable(NOT_ALLOWED.into()))
     }
 }
 

@@ -640,7 +640,18 @@ impl DataPlane for HttpDataPlane {
                 }
                 anyhow::bail!("the data plane answered HTTP 404 Not Found: {reason}");
             }
-            return Ok(response.error_for_status()?.json().await?);
+            // Keep the shard's words: "already answered" and "that is not
+            // offered" are both a 409, and a person has to be told which.
+            if let Err(error) = response.error_for_status_ref() {
+                let reason = everruns_contracts::http_body::error_text(response).await;
+                let refused = anyhow::Error::from(error);
+                return Err(if reason.is_empty() {
+                    refused
+                } else {
+                    refused.context(reason)
+                });
+            }
+            return Ok(response.json().await?);
         }
     }
 
