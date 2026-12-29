@@ -1,5 +1,4 @@
 //! Public-API smoke tests use real provider encoders and deterministic HTTP peers.
-#![cfg(all(feature = "openai", feature = "gemini"))]
 use everruns::{
     LlmCallConfig, Provider,
     batch::{Batch, BatchError, BatchItemError, BatchRequest, BatchStatus, BatchTicket},

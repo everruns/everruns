@@ -302,6 +302,15 @@ Scripted models are appropriate for fault tests; runnable examples use real mode
 | Session/workspace shared by concurrent requests | Correct authority and separately enforced resource ownership |
 | Long history or large artifact | Bounded reads and memory; canonical references remain resolvable |
 
+[`stopping_points.rs`](../../crates/everruns/tests/hosted_sessions/stopping_points.rs)
+checks the turn rows exhaustively on the memory authority. It stops the executor
+at every stored write of a turn that calls an at-most-once and an idempotent
+tool, once with the write lost and once with only its reply lost, while a second
+message arrives after each earlier write. The replacement must end every turn
+once, give every sender an outcome and never repeat the at-most-once call. It
+covers one executor loss per run, and not waits on a person, compaction or
+native asynchronous tools.
+
 Run deterministic semantic tests against memory, SQLite/native, PostgreSQL,
 celld and Cloudflare adapters where supported. Compare meaningful canonical event
 ordering and results, normalizing nondeterministic IDs/timestamps and allowing

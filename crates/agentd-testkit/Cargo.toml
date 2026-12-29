@@ -21,14 +21,13 @@ everruns-edge = { path = "../edge" }
 everruns-agentd = { path = "../agentd", features = ["store-faults"] }
 everruns = { workspace = true, features = ["macros", "capabilities", "builtins", "filesystem", "agent-package-fs"] }
 everruns-core = { workspace = true, features = ["host"] }
-everruns-contracts = { workspace = true, features = ["dataplane-seal", "session-sandbox", "runtime"] }
+everruns-contracts = { workspace = true, features = ["dataplane-seal", "event-stream", "session-sandbox", "runtime"] }
 inventory = { workspace = true }
 everruns-llmsim = { workspace = true, features = ["host"] }
 async-trait.workspace = true
 tokio.workspace = true
 serde_json.workspace = true
 reqwest.workspace = true
-eventsource-stream.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 futures.workspace = true

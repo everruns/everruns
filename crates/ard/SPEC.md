@@ -165,7 +165,7 @@ token.
   missing-attestation/missing-manifest), envelope value-or-reference enforcement,
   media-type → attachment-kind mapping, server-name sanitization, registry
   selection.
-- **Integration** (`tests/tool_integration.rs`), `discover_resources` +
+- **Integration** (`tests/consolidated/tool_integration.rs`), `discover_resources` +
   `attach_resource` `execute_with_context` flows against a **wiremock** ARD
   registry: MCP entry → scoped `mcpServers` record; A2A entry → external agent;
   local-URL blocking unless `allow_local_urls`; trust-gate rejection;
@@ -178,7 +178,7 @@ token.
 
 - `unit-test` job runs `cargo test -p everruns-ard`.
 - `ard: crates/ard/**` path filter in the `changes` job.
-- Dedicated `.github/workflows/ard.yml` (change-scoped unit + live).
+- Dedicated `.github/workflows/ard.yml` (live registry tests; unit + integration tests run in `ci.yml`).
 - Included in `.github/workflows/integration-live-sweep.yml`.
 
 ## Example / Seed Agent

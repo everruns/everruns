@@ -80,7 +80,7 @@ for dir in "${discovered[@]}"; do
   [ "$covered" -eq 1 ] || fail "$WORKFLOW paths filters do not cover $lock"
 done
 
-for input in rust-toolchain.toml scripts/test-nonworkspace-advisories.sh; do
+for input in rust-toolchain.toml clippy.toml scripts/test-nonworkspace-advisories.sh; do
   grep -qF -- "- '$input'" <<< "$paths_block" ||
     fail "$WORKFLOW paths filters do not cover $input"
 done
@@ -118,6 +118,60 @@ if "RUSTSEC-2026-0620" in ignored:
                 unsafe.append(f"{lock}: curve25519-dalek {version}")
     if unsafe:
         raise SystemExit("Unfixed Curve25519 versions masked by the legacy exception:\n" + "\n".join(unsafe))
+PY
+
+# eventsource-stream panics on bytes a server controls. The exception holds only
+# while event_stream_bytes.rs builds every parser, so a new user of the crate, or
+# a copy of it that advisories cannot match, needs a review first.
+python3 - <<'PY' || fail "eventsource-stream advisory exception escaped its supported scope"
+import pathlib
+import subprocess
+import tomllib
+
+def load(path):
+    return tomllib.loads(pathlib.Path(path).read_text())
+
+def files(pattern):
+    return subprocess.check_output(["git", "ls-files", "--", pattern], text=True).splitlines()
+
+ignored = {
+    item if isinstance(item, str) else item["id"]
+    for item in load("deny.toml")["advisories"]["ignore"]
+}
+if "RUSTSEC-2026-0733" in ignored:
+    errors = []
+    banned = {
+        item if isinstance(item, str) else item["path"]
+        for item in load("clippy.toml")["disallowed-methods"]
+    }
+    for path in ("eventsource_stream::Eventsource::eventsource", "eventsource_stream::EventStream::new"):
+        if path not in banned:
+            errors.append(f"clippy.toml must disallow {path}")
+
+    # everruns-sdk builds its own parser; the manifest check below bounds it.
+    users = {"everruns-contracts", "everruns-cli", "everruns-drivers", "everruns-sdk"}
+    registry = "registry+https://github.com/rust-lang/crates.io-index"
+    for lock in files("*Cargo.lock"):
+        for package in load(lock)["package"]:
+            name, version = package["name"], package["version"]
+            if name == "eventsource-stream" and (version != "0.2.3" or package.get("source") != registry):
+                errors.append(f"{lock}: unreviewed eventsource-stream {version} from {package.get('source', 'a path')}")
+            depends = {entry.split()[0] for entry in package.get("dependencies", [])}
+            if "eventsource-stream" in depends and name not in users:
+                errors.append(f"{lock}: {name} is a new user of eventsource-stream")
+            if "everruns-sdk" in depends and name != "everruns-server":
+                errors.append(f"{lock}: {name} is a new user of everruns-sdk")
+
+    for manifest in files("*Cargo.toml"):
+        data = load(manifest)
+        for scope in [data, *data.get("target", {}).values()]:
+            for kind in ("dependencies", "build-dependencies"):
+                for name, spec in scope.get(kind, {}).items():
+                    package = spec.get("package", name) if isinstance(spec, dict) else name
+                    if package == "everruns-sdk":
+                        errors.append(f"{manifest}: everruns-sdk may only be a dev-dependency")
+    if errors:
+        raise SystemExit("\n".join(errors))
 PY
 
 if [ "$failures" -gt 0 ]; then

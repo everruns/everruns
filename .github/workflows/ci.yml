@@ -1129,10 +1129,9 @@ jobs:
           # Hosted integration composition and its entries live with the hosted
           # capabilities. The script separately guards catalog completeness.
           cargo test -p everruns-capabilities --features hosted-integration-catalog --lib
-          # everruns-capabilities is in CI, but by named target: these four files
-          # were never added to the list and so never ran.
-          cargo test -p everruns-capabilities --test background_execution_test \
-            --test citation_pipeline_test --test prompt_budget --test subagent_test
+          # everruns-capabilities consolidated offline targets (background_execution_test,
+          # citation_pipeline_test, prompt_budget, subagent_test) into `tests/consolidated/main.rs`.
+          cargo test -p everruns-capabilities --test consolidated
           # A separately resolved downstream host executes the stock subagent
           # tools through a runtime-only PlatformStore and a real child turn.
           CARGO_TARGET_DIR="$PWD/target" cargo test --locked \
@@ -1178,7 +1177,7 @@ jobs:
           # --bins runs the unit tests inside src/main.rs, contract_golden among
           # them: the guard on the shipped command line. Without it the named
           # --test targets are all that run and the golden drifts unseen.
-          cargo test -p everruns-cli --bins --test auth_integration_test --test pat_scope_integration_test --test k8s_unreachable_cluster_test -- --test-threads=1
+          cargo test -p everruns-cli --bins --test consolidated -- --test-threads=1
           if [[ "$VALIDATION_MODE" == nightly || "$VALIDATION_MODE" == full ]]; then
             # Feature-isolation compile checks: provider-engine already executes the
             # offline tests for every vendor feature together. Here we verify each

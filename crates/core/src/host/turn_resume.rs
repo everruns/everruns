@@ -53,7 +53,8 @@ use crate::ExecutionContext;
 use crate::engine::{ActInput, ActPlan, TurnPlan, TurnState};
 use crate::events::TurnCompletedData;
 use crate::events::{
-    Event, EventContext, EventData, EventRequest, RecoveryMode, TokenUsage, ToolCompletedData,
+    Event, EventContext, EventData, EventRequest, ReasonCompletedData, RecoveryMode, TokenUsage,
+    ToolCompletedData,
 };
 use crate::host::runtime_host::{RuntimeHostAdapter, reason_turn_context};
 use crate::runtime_context::AssembledTurnContext;
@@ -114,6 +115,8 @@ pub struct OpenTurn {
     /// Turn input (steering) reached the log after the turn's latest
     /// `reason.started`, so that reason did not read it.
     steered_since_reason: bool,
+    /// The latest reason's agent message is in the log.
+    reason_answered: bool,
 }
 
 impl OpenTurn {
@@ -199,6 +202,13 @@ impl OpenTurn {
         self.answered
     }
 
+    /// The turn's latest agent message made calls, and the `reason.completed`
+    /// that follows it is not in the log. No call of it started: an act
+    /// starts after that event.
+    fn lost_reason_completed(&self) -> bool {
+        !self.latest_reason_completed && !self.calls.is_empty() && self.reason_answered
+    }
+
     /// Whether the log shows `call_id` started, so it may have run. A call
     /// without a `tool.started` never ran; see the module notes.
     pub fn may_have_run(&self, call_id: &str) -> bool {
@@ -271,6 +281,7 @@ impl TurnLogFold {
                     started: HashSet::new(),
                     answered: false,
                     steered_since_reason: false,
+                    reason_answered: false,
                 });
                 return;
             }
@@ -310,11 +321,13 @@ impl TurnLogFold {
             EventData::ReasonStarted(_) => {
                 turn.steered_since_reason = false;
                 turn.latest_reason_completed = false;
+                turn.reason_answered = false;
                 turn.async_response_accounted = false;
             }
             EventData::ReasonRecovered(data) if matches!(data.mode, RecoveryMode::Restart) => {
                 turn.steered_since_reason = false;
                 turn.latest_reason_completed = false;
+                turn.reason_answered = false;
                 turn.async_response_accounted = false;
             }
             EventData::ReasonCompleted(data) => {
@@ -325,6 +338,7 @@ impl TurnLogFold {
                 turn.latest_reason_completed = true;
             }
             EventData::OutputMessageCompleted(data) => {
+                turn.reason_answered = true;
                 turn.final_message_id = Some(data.message.id);
                 turn.final_text = data.message.text().unwrap_or_default().to_string();
                 let async_results = data
@@ -486,7 +500,7 @@ pub async fn resume_open_turn<A: RuntimeHostAdapter>(
 ) -> Result<Option<(TurnState, ActPlan)>> {
     turn.restore_causal_context(adapter);
     let Some(ResumeDecision {
-        turn,
+        mut turn,
         rerun: tool_calls,
         not_rerun,
         context,
@@ -494,6 +508,22 @@ pub async fn resume_open_turn<A: RuntimeHostAdapter>(
     else {
         return Ok(None);
     };
+    if turn.lost_reason_completed() {
+        // The holder died between the message that makes the calls and the
+        // `reason.completed` after it. Close that step the way it would have
+        // been: uncounted, a first step read as a turn that never reasoned,
+        // which reasoned again and told the model its calls were lost.
+        let calls = turn.calls.len() as u32;
+        turn.projection.record_work(1, calls, None);
+        adapter
+            .event_emitter()
+            .emit(EventRequest::new(
+                turn.session_id,
+                EventContext::turn(turn.turn_id, turn.input_message_id),
+                ReasonCompletedData::success(&turn.final_text, true, calls, None, None),
+            ))
+            .await?;
+    }
     let mut recovered_issues = 0_u32;
     let store = adapter.recovery().durable_tool_result_store;
     for call in &not_rerun {

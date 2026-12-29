@@ -11,7 +11,7 @@ use std::sync::{
 };
 use std::time::Duration;
 
-#[path = "support/session_hosting.rs"]
+#[path = "../support/session_hosting.rs"]
 mod session_hosting;
 use session_hosting::External;
 
