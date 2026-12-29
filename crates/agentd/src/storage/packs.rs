@@ -321,17 +321,26 @@ impl Store {
     pub async fn sweep_packs(&self, window: Duration, now_ms: i64) -> anyhow::Result<Swept> {
         let horizon = now_ms - (window + PACK_GRACE).as_millis() as i64;
         // Packs first: one written after this list is no candidate.
-        let packs: Vec<_> = self
+        let mut packs: Vec<_> = self
             .inner
             .list(Some(&self.key("packs")))
             .try_collect()
             .await?;
+        let mut swept = Swept::default();
+        // THREAT[TM-FS-028]: Only canonical pack keys may influence the
+        // first-pack timestamp or become deletion candidates.
+        packs.retain(|meta| {
+            let owned = PackId::from_path(&meta.location)
+                .is_some_and(|id| self.pack_key(id) == meta.location);
+            swept.kept += usize::from(!owned);
+            owned
+        });
         let Some(first_pack) = packs
             .iter()
             .map(|meta| meta.last_modified.timestamp_millis())
             .min()
         else {
-            return Ok(Swept::default());
+            return Ok(swept);
         };
         let mut live: HashSet<PackId> = HashSet::new();
         let shards = self
@@ -400,13 +409,10 @@ impl Store {
             let named: Vec<PackId> = serde_json::from_slice(&self.get(pin.location).await?)?;
             live.extend(named);
         }
-        let mut swept = Swept::default();
         for meta in packs {
             let old = meta.last_modified.timestamp_millis() < horizon;
             match PackId::from_path(&meta.location) {
-                // Parsing a suffix does not establish ownership: preserve
-                // nested namespaces and noncanonical numeric spellings.
-                Some(id) if old && self.pack_key(id) == meta.location && !live.contains(&id) => {
+                Some(id) if old && !live.contains(&id) => {
                     self.inner.delete(&meta.location).await?;
                     swept.deleted += 1;
                 }

@@ -89,9 +89,11 @@ an inventory of off-path writers. Do not raise the advertised protocol maximum
 or rely on automatic ratcheting to establish this boundary.
 
 In particular, the off-path pack sweep does not read protocol state. Its
-deletion guard now requires the exact canonical `Store::pack_key` for the
-parsed identity, preserving nested namespaces and numeric aliases while
-ordinary unreferenced packs still expire. Older collectors only recognized a
+candidate classification now requires the exact canonical `Store::pack_key`
+for the parsed identity before using its timestamp or considering deletion.
+Nested namespaces and numeric aliases stay untouched without corrupting the
+first-pack timestamp and blocking pre-pack legacy snapshots; ordinary
+unreferenced packs still expire. Older collectors only recognized a
 pack by suffix. This guard is not a generation fence, and a protocol floor
 alone does not fence those older collectors. A new storage generation
 must either enforce deletion authority below every writer/collector, or keep
