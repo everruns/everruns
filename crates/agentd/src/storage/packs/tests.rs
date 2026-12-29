@@ -399,6 +399,39 @@ fn deleted_history_references_still_protect_their_packs() {
     );
 }
 
+/// A suffix that resembles a pack is not ownership of its object key.
+/// Unknown objects stay, without preventing collection of ordinary garbage.
+#[tokio::test]
+async fn sweep_owns_only_canonical_pack_keys() {
+    let directory = tempfile::tempdir().unwrap();
+    for url in [
+        "memory://".to_owned(),
+        format!("file://{}", directory.path().display()),
+    ] {
+        let store = Store::open(&url).unwrap();
+        let session = SessionId::new();
+        let orphan = pack_with_one(&store, session).await;
+        let unknown = [
+            "packs/staging/0/i0/1-2.pack",
+            "packs/0/i00/1-2.pack",
+            "packs/0/i0/01-2.pack",
+            "packs/0/i0/1-02.pack",
+        ];
+        for key in unknown {
+            store.put_object(key, b"opaque".to_vec()).await.unwrap();
+        }
+        let window = Duration::from_secs(3600);
+        let later = crate::node::now_ms() + (window + PACK_GRACE).as_millis() as i64 + 60_000;
+        let swept = store.sweep_packs(window, later).await.unwrap();
+        assert_eq!(swept.skipped, None);
+        assert_eq!((swept.deleted, swept.kept), (1, unknown.len()));
+        assert!(store.load(session, &[orphan], 1, 5).await.is_err());
+        for key in unknown {
+            assert!(store.inner.head(&store.key(key)).await.is_ok());
+        }
+    }
+}
+
 #[tokio::test]
 async fn custody_pins_protect_history_before_any_archived_snapshot_exists() {
     let store = Store::open("memory://").unwrap();

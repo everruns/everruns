@@ -404,7 +404,9 @@ impl Store {
         for meta in packs {
             let old = meta.last_modified.timestamp_millis() < horizon;
             match PackId::from_path(&meta.location) {
-                Some(id) if old && !live.contains(&id) => {
+                // Parsing a suffix does not establish ownership: preserve
+                // nested namespaces and noncanonical numeric spellings.
+                Some(id) if old && self.pack_key(id) == meta.location && !live.contains(&id) => {
                     self.inner.delete(&meta.location).await?;
                     swept.deleted += 1;
                 }
