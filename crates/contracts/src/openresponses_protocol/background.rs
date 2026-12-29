@@ -42,7 +42,6 @@
 
 use std::time::Duration;
 
-use eventsource_stream::Eventsource;
 use futures::{StreamExt, stream};
 use http::header::HeaderMap;
 use serde_json::Value;
@@ -187,7 +186,7 @@ impl BackgroundResponses {
             url.push_str(&format!("&starting_after={after}"));
         }
         let response = self.send("GET", url).await?;
-        Ok(Box::pin(response.bytes_stream().eventsource()))
+        Ok(Box::pin(crate::sse::events(response.bytes_stream())))
     }
 
     async fn cancel(&self, id: &str) {

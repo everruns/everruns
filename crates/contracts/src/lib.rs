@@ -128,6 +128,8 @@ mod stream_error;
 pub mod stream_event;
 pub use request_projection::ToolRequestProjection;
 #[cfg(feature = "http")]
+pub mod sse;
+#[cfg(feature = "http")]
 pub mod stream_reconnect;
 pub mod structured_output;
 pub mod tool_approval_policy;
