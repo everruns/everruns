@@ -17,6 +17,7 @@ struct Builder {
     limit: u32,
     failed: bool,
     legacy: Option<(u64, u64)>,
+    opaque: Option<std::collections::BTreeMap<[u8; 32], u64>>,
 }
 
 impl Builder {
@@ -107,6 +108,15 @@ pub(crate) fn opaque<S: serde::Serializer>(text: &str, serializer: S) -> Result<
     if CAPTURE
         .try_with(|capture| {
             if let Some(builder) = capture.borrow_mut().as_mut() {
+                if let Some(expected) = builder.opaque.as_mut() {
+                    let hash = Sha256::digest(text.as_bytes());
+                    if let Some(count) = expected.get_mut(hash.as_slice()) {
+                        if *count > 0 {
+                            *count -= 1;
+                            return false;
+                        }
+                    }
+                }
                 builder.failed = true;
                 true
             } else {
@@ -151,7 +161,7 @@ pub(super) fn encode<T: Serialize + ?Sized, W: Write>(
     output: W,
     limits: Limits,
 ) -> anyhow::Result<Prepared> {
-    encode_scoped(source, output, limits, None)
+    encode_scoped(source, output, limits, None, None)
 }
 
 pub(crate) fn encode_with_legacy<T: Serialize + ?Sized, W: Write>(
@@ -160,7 +170,25 @@ pub(crate) fn encode_with_legacy<T: Serialize + ?Sized, W: Write>(
     limits: Limits,
     expected: u64,
 ) -> anyhow::Result<Prepared> {
-    encode_scoped(source, output, limits, Some((expected, 0)))
+    encode_scoped(source, output, limits, Some((expected, 0)), None)
+}
+
+/// Snapshot-only contextual traversal. Each opaque string must have an exact
+/// independently verified custody witness; an unknown or extra occurrence is
+/// still refused. Ordinary callers keep the previous fail-closed behavior.
+pub(crate) fn encode_witnessed<T: Serialize + ?Sized, W: Write>(
+    source: &T,
+    output: W,
+    limits: Limits,
+    legacy: u64,
+    opaque: &[[u8; 32]],
+) -> anyhow::Result<Prepared> {
+    anyhow::ensure!(opaque.len() <= 65_536, "opaque witness budget exceeded");
+    let mut expected = std::collections::BTreeMap::new();
+    for hash in opaque {
+        *expected.entry(*hash).or_insert(0) += 1;
+    }
+    encode_scoped(source, output, limits, Some((legacy, 0)), Some(expected))
 }
 
 fn encode_scoped<T: Serialize + ?Sized, W: Write>(
@@ -168,6 +196,7 @@ fn encode_scoped<T: Serialize + ?Sized, W: Write>(
     output: W,
     limits: Limits,
     legacy: Option<(u64, u64)>,
+    opaque: Option<std::collections::BTreeMap<[u8; 32], u64>>,
 ) -> anyhow::Result<Prepared> {
     anyhow::ensure!(
         limits.pages <= MAX_PAGES,
@@ -188,6 +217,7 @@ fn encode_scoped<T: Serialize + ?Sized, W: Write>(
         limit: limits.pages,
         failed: false,
         legacy,
+        opaque,
     };
     CAPTURE.with(|capture| *capture.borrow_mut() = Some(builder));
     let _reset = Reset;
@@ -202,6 +232,13 @@ fn encode_scoped<T: Serialize + ?Sized, W: Write>(
         .with(|capture| capture.borrow_mut().take())
         .ok_or_else(|| anyhow::anyhow!("manifest capture absent"))?;
     builder.flush()?;
+    anyhow::ensure!(
+        builder
+            .opaque
+            .as_ref()
+            .is_none_or(|expected| expected.values().all(|count| *count == 0)),
+        "opaque witness context differs"
+    );
     anyhow::ensure!(
         builder
             .legacy

@@ -430,6 +430,19 @@ pub(crate) fn read_snapshot_file(dir: &std::path::Path) -> io::Result<Option<(Me
 }
 
 pub(super) fn write_snapshot_from(dir: &Path, meta: &Meta, state: &ShardState) -> io::Result<()> {
+    write_snapshot_using(dir, meta, |output| {
+        serde_json::to_writer(output, state).map_err(io::Error::other)
+    })
+}
+
+/// One actual encoding pass into the existing integrity-sealed snapshot.
+/// The caller may capture fixed typed metadata while bytes pass through; no
+/// second serialization, full JSON buffer or snapshot-body read is required.
+pub(crate) fn write_snapshot_using<T>(
+    dir: &Path,
+    meta: &Meta,
+    encode: impl FnOnce(&mut dyn Write) -> io::Result<T>,
+) -> io::Result<T> {
     fs::create_dir_all(dir)?;
     let tmp = dir.join("current.snap.tmp");
     let mut file = fs::File::create(&tmp)?;
@@ -445,7 +458,7 @@ pub(super) fn write_snapshot_from(dir: &Path, meta: &Meta, state: &ShardState) -
         hash: snapshot_hasher(meta)?,
         len: 0,
     };
-    serde_json::to_writer(&mut writer, state)?;
+    let captured = encode(&mut writer)?;
     let sha256 = hex::encode(writer.hash.finalize());
     let header = snapshot_header_with_digest(meta, sha256, writer.len)?;
     let mut file = writer
@@ -466,7 +479,7 @@ pub(super) fn write_snapshot_from(dir: &Path, meta: &Meta, state: &ShardState) -
     file.sync_all()?;
     fs::rename(&tmp, dir.join("current.snap"))?;
     fs::File::open(dir)?.sync_all()?;
-    Ok(())
+    Ok(captured)
 }
 
 /// An archived snapshot copy (`Store::put_snapshot`) as the shard state it

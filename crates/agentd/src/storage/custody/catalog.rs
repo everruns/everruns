@@ -7,16 +7,27 @@ use std::path::{Path, PathBuf};
 use everruns::sqlite::{self, OptionalExtension, params};
 use uuid::Uuid;
 
+mod frames;
+mod objects;
+mod sources;
+
 #[derive(Clone)]
 pub(super) struct Catalog {
     directory: PathBuf,
+    binding: Option<([u8; 16], i64)>,
+    waiters: std::sync::Arc<tokio::sync::Semaphore>,
+    scope: Option<[u8; 12]>,
 }
 
 /// Process-shared gate, retained across durable queued registration and the
 /// actual local Raft enqueue. Never unlink or replace the gate inode.
 pub(super) struct Gate {
-    _lock: File,
+    // Close SQLite (including any rollback/checkpoint) before releasing gate.
     db: sqlite::Connection,
+    _lock: File,
+    binding: Option<([u8; 16], i64)>,
+    _permit: Option<tokio::sync::OwnedSemaphorePermit>,
+    scope: Option<[u8; 12]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,8 +51,11 @@ impl Catalog {
         // A partially prepared generation must not be mistaken for an active
         // one. Never repair or replace an existing directory during opening.
         std::fs::DirBuilder::new().mode(0o700).create(directory)?;
-        let catalog = Self {
+        let mut catalog = Self {
             directory: directory.to_owned(),
+            binding: None,
+            waiters: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
+            scope: None,
         };
         for name in ["gate", "catalog.db"] {
             OpenOptions::new()
@@ -52,29 +66,45 @@ impl Catalog {
                 .open(directory.join(name))?
                 .sync_all()?;
         }
-        let gate = catalog.lock(false)?;
-        gate.db.execute_batch(
-            "PRAGMA foreign_keys=ON;
-             PRAGMA synchronous=FULL;
-             PRAGMA fullfsync=ON;
-             PRAGMA checkpoint_fullfsync=ON;
-             PRAGMA trusted_schema=OFF;
-             BEGIN IMMEDIATE;
-             CREATE TABLE IF NOT EXISTS metadata(version INTEGER NOT NULL CHECK(version=1));
-             INSERT INTO metadata(version) SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM metadata);
+        let mut gate = catalog.lock(false)?;
+        let tx = gate
+            .db
+            .transaction_with_behavior(sqlite::TransactionBehavior::Immediate)?;
+        tx.execute_batch(
+            "CREATE TABLE metadata(
+                 version INTEGER NOT NULL CHECK(version=1),
+                 store BLOB NOT NULL CHECK(length(store)=16),
+                 epoch INTEGER NOT NULL CHECK(epoch>0));
              CREATE TABLE IF NOT EXISTS intents(
                  id BLOB PRIMARY KEY CHECK(length(id)=16),
                  source BLOB NOT NULL CHECK(length(source)=32),
                  phase INTEGER NOT NULL CHECK(phase BETWEEN 0 AND 4),
                  prepared_at INTEGER NOT NULL,
-                 touched_at INTEGER NOT NULL);
+                 touched_at INTEGER NOT NULL,
+                 store BLOB NOT NULL CHECK(length(store)=16),
+                 epoch INTEGER NOT NULL CHECK(epoch>0),
+                 scope BLOB CHECK(scope IS NULL OR length(scope)=12),
+                 frame_count INTEGER NOT NULL DEFAULT 0 CHECK(frame_count BETWEEN 0 AND 65536),
+                 next_frame INTEGER NOT NULL DEFAULT 0 CHECK(next_frame BETWEEN 0 AND frame_count),
+                 frame_at INTEGER NOT NULL DEFAULT 0);
              CREATE TABLE IF NOT EXISTS dependencies(
                  intent BLOB NOT NULL REFERENCES intents(id) ON DELETE CASCADE,
                  object TEXT NOT NULL,
                  PRIMARY KEY(intent,object));
              CREATE INDEX IF NOT EXISTS dependency_object ON dependencies(object,intent);
-             COMMIT;",
+             CREATE TABLE IF NOT EXISTS frames(
+                 intent BLOB NOT NULL REFERENCES intents(id) ON DELETE CASCADE,
+                 seq INTEGER NOT NULL CHECK(seq BETWEEN 0 AND 65535),
+                 sha256 BLOB NOT NULL CHECK(length(sha256)=32),
+                 bytes INTEGER NOT NULL CHECK(bytes BETWEEN 1 AND 1048576),
+                 assigned BLOB CHECK(assigned IS NULL OR length(assigned)=24),
+                 PRIMARY KEY(intent,seq));",
         )?;
+        sources::schema(&tx)?;
+        let store = *Uuid::new_v4().as_bytes();
+        tx.execute("INSERT INTO metadata VALUES(1,?1,1)", params![&store])?;
+        tx.commit()?;
+        catalog.binding = Some((store, 1));
         File::open(directory)?.sync_all()?;
         File::open(
             directory
@@ -86,15 +116,43 @@ impl Catalog {
     }
 
     pub(super) fn open(directory: &Path) -> anyhow::Result<Self> {
-        let catalog = Self {
+        let mut catalog = Self {
             directory: directory.to_owned(),
+            binding: None,
+            waiters: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
+            scope: None,
         };
-        drop(catalog.gate()?);
+        let gate = catalog.gate()?;
+        catalog.binding = Some(gate.identity()?);
+        drop(gate);
         Ok(catalog)
+    }
+
+    /// A producer/append handle is pinned to the actual shard incarnation.
+    /// Global collectors keep an unscoped handle and see every stream's roots.
+    pub(super) fn scoped(mut self, shard: u32, incarnation: u64) -> Self {
+        let mut scope = [0; 12];
+        scope[..4].copy_from_slice(&shard.to_le_bytes());
+        scope[4..].copy_from_slice(&incarnation.to_le_bytes());
+        self.scope = Some(scope);
+        self
     }
 
     pub(super) fn gate(&self) -> anyhow::Result<Gate> {
         self.lock(true)
+    }
+
+    /// A cancelled waiter cannot leave unbounded blocking flock tasks. The
+    /// worker owns its one process-local slot until its Gate/result is dropped.
+    pub(super) async fn acquire(&self) -> anyhow::Result<Gate> {
+        let permit = self.waiters.clone().acquire_owned().await?;
+        let catalog = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut gate = catalog.gate()?;
+            gate._permit = Some(permit);
+            Ok::<_, anyhow::Error>(gate)
+        })
+        .await?
     }
 
     fn lock(&self, validate: bool) -> anyhow::Result<Gate> {
@@ -115,21 +173,72 @@ impl Catalog {
         lock.lock()?;
         // No CREATE flag: losing metadata can never reset queued uncertainty.
         let db = sqlite::open_posix_existing(self.directory.join("catalog.db"))?;
-        db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA fullfsync=ON; PRAGMA trusted_schema=OFF;")?;
+        db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA fullfsync=ON; PRAGMA checkpoint_fullfsync=ON; PRAGMA trusted_schema=OFF;")?;
         if validate {
             let version: (i64, i64) =
                 db.query_row("SELECT count(*),min(version) FROM metadata", [], |row| {
                     Ok((row.get(0)?, row.get(1)?))
                 })?;
             anyhow::ensure!(version == (1, 1), "unsupported custody metadata");
+            let _: (Vec<u8>, i64) =
+                db.query_row("SELECT store,epoch FROM metadata", [], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })?;
             // Validate the state tables, not merely the version marker.
-            db.prepare("SELECT i.id,i.source,i.phase,i.prepared_at,i.touched_at,d.object FROM intents i LEFT JOIN dependencies d ON d.intent=i.id LIMIT 0")?;
+            db.prepare("SELECT i.id,i.source,i.phase,i.prepared_at,i.touched_at,i.store,i.epoch,i.scope,i.frame_count,i.next_frame,i.frame_at,d.object FROM intents i LEFT JOIN dependencies d ON d.intent=i.id LIMIT 0")?;
+            db.prepare("SELECT intent,seq,sha256,bytes,assigned FROM frames LIMIT 0")?;
+            sources::validate(&db)?;
         }
-        Ok(Gate { _lock: lock, db })
+        let gate = Gate {
+            _lock: lock,
+            db,
+            binding: self.binding,
+            _permit: None,
+            scope: self.scope,
+        };
+        if validate {
+            gate.identity()?;
+        }
+        Ok(gate)
     }
 }
 
 impl Gate {
+    pub(in crate::storage::custody) fn verify_scope(
+        &self,
+        shard: u32,
+        incarnation: u64,
+    ) -> anyhow::Result<()> {
+        self.identity()?;
+        let mut expected = [0; 12];
+        expected[..4].copy_from_slice(&shard.to_le_bytes());
+        expected[4..].copy_from_slice(&incarnation.to_le_bytes());
+        anyhow::ensure!(
+            self.scope == Some(expected),
+            "custody publication stream differs"
+        );
+        Ok(())
+    }
+    fn identity(&self) -> anyhow::Result<([u8; 16], i64)> {
+        let (store, epoch): (Vec<u8>, i64) =
+            self.db
+                .query_row("SELECT store,epoch FROM metadata", [], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })?;
+        anyhow::ensure!(epoch > 0, "invalid custody epoch");
+        let current = (
+            store
+                .try_into()
+                .map_err(|_| anyhow::anyhow!("invalid custody store identity"))?,
+            epoch,
+        );
+        anyhow::ensure!(
+            self.binding.is_none_or(|expected| expected == current),
+            "custody store generation changed; reopen explicitly"
+        );
+        Ok(current)
+    }
+
     pub(super) fn prepare(
         &mut self,
         source: [u8; 32],
@@ -154,6 +263,7 @@ impl Gate {
         max_references: usize,
         enumerate: impl FnOnce(&mut dyn FnMut(String) -> anyhow::Result<()>) -> anyhow::Result<()>,
     ) -> anyhow::Result<Intent> {
+        let identity = self.identity()?;
         let intent = Intent {
             id: Uuid::new_v4(),
             source,
@@ -162,8 +272,8 @@ impl Gate {
             .db
             .transaction_with_behavior(sqlite::TransactionBehavior::Immediate)?;
         tx.execute(
-            "INSERT INTO intents VALUES(?1,?2,0,?3,?3)",
-            params![intent.id.as_bytes(), &source, now_ms],
+            "INSERT INTO intents(id,source,phase,prepared_at,touched_at,store,epoch,scope) VALUES(?1,?2,0,?3,?3,?4,?5,?6)",
+            params![intent.id.as_bytes(), &source, now_ms, &identity.0, identity.1, self.scope.as_ref().map(|scope| scope.as_slice())],
         )?;
         let mut count = 0;
         enumerate(&mut |object| {
@@ -190,9 +300,10 @@ impl Gate {
     /// Validate all referents under this gate before calling it. A caller must
     /// never send after failing this transition or automatically retry Queued.
     pub(super) fn queued(&mut self, intent: &Intent, now_ms: i64) -> anyhow::Result<()> {
+        self.identity()?;
         let changed = self.db.execute(
-            "UPDATE intents SET phase=1,touched_at=?3 WHERE id=?1 AND source=?2 AND phase=0",
-            params![intent.id.as_bytes(), &intent.source, now_ms],
+            "UPDATE intents SET phase=1,touched_at=?3 WHERE id=?1 AND source=?2 AND phase=0 AND store=(SELECT store FROM metadata) AND epoch=(SELECT epoch FROM metadata) AND scope IS ?4",
+            params![intent.id.as_bytes(), &intent.source, now_ms, self.scope.as_ref().map(|scope| scope.as_slice())],
         )?;
         anyhow::ensure!(changed == 1, "custody intent cannot be dispatched");
         Ok(())
@@ -201,9 +312,10 @@ impl Gate {
     /// Reject later parts/dispatches before enqueueing the ordered Raft barrier.
     /// Data remains protected while that barrier or primary shipment is unknown.
     pub(super) fn fencing(&mut self, id: Uuid, now_ms: i64) -> anyhow::Result<()> {
+        self.identity()?;
         let changed = self.db.execute(
-            "UPDATE intents SET phase=2,touched_at=?2 WHERE id=?1 AND phase=1",
-            params![id.as_bytes(), now_ms],
+            "UPDATE intents SET phase=2,touched_at=?2 WHERE id=?1 AND phase=1 AND store=(SELECT store FROM metadata) AND epoch=(SELECT epoch FROM metadata) AND scope IS ?3",
+            params![id.as_bytes(), now_ms, self.scope.as_ref().map(|scope| scope.as_slice())],
         )?;
         anyhow::ensure!(changed == 1, "custody intent cannot be fenced");
         Ok(())
@@ -233,10 +345,12 @@ impl Gate {
     /// Exact object protection, not a global pin. Prepared metadata cannot send
     /// without revalidating referents; completed roots transfer to selected WAL.
     pub(super) fn protected(&self, object: &str) -> anyhow::Result<bool> {
+        self.identity()?;
         self.db
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM dependencies d JOIN intents i ON i.id=d.intent
-             WHERE d.object=?1 AND i.phase IN (1,2))",
+             WHERE d.object=?1 AND i.phase IN (1,2)) OR
+             EXISTS(SELECT 1 FROM source_refs WHERE object=?1)",
                 params![object],
                 |row| row.get(0),
             )
@@ -250,6 +364,7 @@ impl Gate {
         before_ms: i64,
         count: usize,
     ) -> anyhow::Result<usize> {
+        self.identity()?;
         let count = i64::try_from(count)?;
         self.db.execute(
             "DELETE FROM intents WHERE id IN (SELECT id FROM intents WHERE phase=0 AND prepared_at<?1 ORDER BY prepared_at,id LIMIT ?2)",

@@ -59,7 +59,7 @@ struct LogHeader {
     len: u64,
 }
 
-fn log_payload(bytes: Vec<u8>) -> anyhow::Result<PutPayload> {
+pub(crate) fn log_payload(bytes: Vec<u8>) -> anyhow::Result<PutPayload> {
     let mut header = LOG_V2.to_vec();
     serde_json::to_writer(
         &mut header,

@@ -14,9 +14,9 @@ pub(super) struct PreparedCommand {
     legacy: BTreeSet<LegacySegment>,
 }
 
-struct Limited {
-    bytes: Vec<u8>,
-    limit: usize,
+pub(super) struct Limited {
+    pub(super) bytes: Vec<u8>,
+    pub(super) limit: usize,
 }
 impl Write for Limited {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
@@ -67,6 +67,28 @@ impl PreparedCommand {
         })
     }
 
+    pub(super) fn framed(
+        self,
+        store: &Store,
+        gate: &mut Gate,
+        at_ms: i64,
+        max_objects: usize,
+        part_bytes: usize,
+        max_frames: usize,
+    ) -> anyhow::Result<FrameStream> {
+        let (intent, json) = self.register(store, gate, at_ms, max_objects)?;
+        let total = gate.seal_frames(&intent, &json, part_bytes, at_ms, max_frames)?;
+        Ok(FrameStream {
+            json,
+            intent,
+            total,
+            at_ms,
+            part_bytes,
+            offset: 0,
+            seq: 0,
+        })
+    }
+
     /// Registration is source-bound and atomic. Returning the original wire
     /// bytes does not authorize dispatch; the intent is still only Prepared.
     pub(super) fn register(
@@ -83,15 +105,50 @@ impl PreparedCommand {
         );
         let intent = gate.prepare_with(source, now_ms, max_objects, |visit| {
             self.packs
-                .visit(|pack| visit(store.pack_key(pack).to_string()))?;
+                .visit(|pack| visit(super::relative(store, &store.pack_key(pack))?))?;
             for segment in self.legacy {
                 for key in segment.keys(store) {
-                    visit(key.to_string())?;
+                    visit(super::relative(store, &key)?)?;
                 }
             }
             Ok(())
         })?;
         Ok((intent, self.json))
+    }
+}
+
+/// Exactly one original JSON buffer; emitted pieces are individually bounded
+/// by the existing batcher's part limit and its bounded pending channel.
+pub(super) struct FrameStream {
+    json: String,
+    pub(super) intent: Intent,
+    total: u32,
+    at_ms: i64,
+    part_bytes: usize,
+    offset: usize,
+    seq: u32,
+}
+impl Iterator for FrameStream {
+    type Item = Command;
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.offset == self.json.len() {
+            return None;
+        }
+        let mut end = self.json.len().min(self.offset + self.part_bytes);
+        while !self.json.is_char_boundary(end) {
+            end -= 1;
+        }
+        // seal_frames validated part_bytes >= 4, so every UTF-8 character fits.
+        let command = Command::Part {
+            id: self.intent.id,
+            seq: self.seq,
+            total: self.total,
+            at_ms: self.at_ms,
+            data: self.json[self.offset..end].to_owned(),
+        };
+        self.offset = end;
+        self.seq += 1;
+        Some(command)
     }
 }
 

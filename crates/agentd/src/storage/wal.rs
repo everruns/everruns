@@ -155,6 +155,8 @@ struct Inner {
 /// Raft log storage over segment files. Cheap to clone; clones share state.
 #[derive(Clone)]
 pub struct Wal {
+    #[cfg(unix)]
+    custody: Option<crate::storage::custody::AppendCustody>,
     inner: Arc<Mutex<Inner>>,
     flush: Arc<Notify>,
     /// Keeps blocking writes in call order even if their async waiter is cancelled.
@@ -400,6 +402,8 @@ impl Wal {
         let held = entries.values().map(IndexedEntry::record_len).sum();
         let active_reader = Arc::new(Mutex::new(File::open(&active.path)?));
         let wal = Self {
+            #[cfg(unix)]
+            custody: None,
             inner: Arc::new(Mutex::new(Inner {
                 dir,
                 entries,
@@ -431,8 +435,21 @@ impl Wal {
         Ok(wal)
     }
 
+    /// Configure only during construction, before cloning into Raft or
+    /// exposing this writer. The ordinary WAL has no custody side effects.
+    #[cfg(unix)]
+    pub(crate) fn with_custody(mut self, custody: crate::storage::custody::AppendCustody) -> Self {
+        self.custody = Some(custody);
+        self
+    }
+
     /// Buffer `entries` and queue `ack` for the next group fsync.
     fn write_entries(&self, entries: impl IntoIterator<Item = Entry>, ack: Ack) -> io::Result<()> {
+        let entries: Vec<_> = entries.into_iter().collect();
+        #[cfg(unix)]
+        if let Some(custody) = &self.custody {
+            custody.validate(&entries)?;
+        }
         let mut inner = self.inner.lock();
         inner.ensure_healthy()?;
         #[cfg(feature = "store-faults")]

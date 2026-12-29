@@ -3,3 +3,21 @@
 //! Keep this private while integrating those paths and the recovery matrix.
 mod catalog;
 mod command;
+
+/// Persist logical keys, never the deployment's absolute file:// prefix. A
+/// copied/recovered primary store must retain the same custody identities.
+fn relative(store: &crate::store::Store, key: &object_store::path::Path) -> anyhow::Result<String> {
+    let root = store.key("");
+    let parts = key
+        .prefix_match(&root)
+        .ok_or_else(|| anyhow::anyhow!("custody reference outside store"))?;
+    let key = object_store::path::Path::from_iter(parts);
+    anyhow::ensure!(!key.is_root(), "custody reference is a store root");
+    Ok(key.to_string())
+}
+mod append;
+mod dispatch;
+mod objects;
+mod publication;
+mod snapshot;
+pub(crate) use append::AppendCustody;
