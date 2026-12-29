@@ -4,6 +4,7 @@
 
 - [Chat mode](ui/chat-mode.md): the selected chat and open thread are remembered per organization,
   so a switch no longer bounces back (EVE-1368).
+- [Archived snapshot readers](execution/data-plane-v2/archived-restore.md): verify streaming input before use, preserve seed bytes, and distinguish bounded transport buffers from whole-state memory.
 
 ## 2026-12-28
 

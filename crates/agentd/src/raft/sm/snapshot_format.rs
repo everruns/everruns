@@ -145,8 +145,6 @@ fn parse_header(header_bytes: &[u8]) -> io::Result<(Meta, Option<(u64, String)>)
     Ok((meta, Some((length, digest))))
 }
 
-/// Copy the verified body into an unlinked file for OpenRaft's async stream.
-/// This runs on a blocking worker; only the small header is buffered.
 /// Hash the bytes a streaming reader hands on, so a body is verified as
 /// it is decoded instead of after being read into memory whole.
 struct HashingReader<R> {
@@ -215,14 +213,20 @@ fn verify_seal(seal: Option<(u64, String)>, len: u64, hash: sha2::Sha256) -> io:
 /// and was killed at 8 GiB on every start (2026-12-08). The body is checked
 /// after it decodes; a state that fails the check is dropped unused.
 pub(super) fn decode_snapshot_file(dir: &Path) -> io::Result<Option<(Meta, ShardState)>> {
-    use serde::Deserialize as _;
     let Some(file) = open_current(dir)? else {
         return Ok(None);
     };
-    let mut input = io::BufReader::with_capacity(1 << 20, file);
+    decode_snapshot_reader(io::BufReader::with_capacity(1 << 20, file), 1 << 20).map(Some)
+}
+
+fn decode_snapshot_reader(
+    mut input: impl BufRead,
+    buffer: usize,
+) -> io::Result<(Meta, ShardState)> {
+    use serde::Deserialize as _;
     let (meta, seal) = read_header(&mut input)?;
     let mut body = io::BufReader::with_capacity(
-        1 << 20,
+        buffer,
         HashingReader {
             inner: input,
             hash: snapshot_hasher(&meta)?,
@@ -238,7 +242,65 @@ pub(super) fn decode_snapshot_file(dir: &Path) -> io::Result<Option<(Meta, Shard
     io::copy(&mut body, &mut io::sink())?;
     let reader = body.into_inner();
     verify_seal(seal, reader.len, reader.hash)?;
-    Ok(Some((meta, state)))
+    Ok((meta, state))
+}
+
+/// A fully verified state, never an intermediate value while integrity is pending.
+pub(crate) fn decode_archived_reader(input: impl BufRead) -> anyhow::Result<ShardState> {
+    let (_, mut state) = decode_snapshot_reader(input, 64 << 10)?;
+    crate::protocol::ensure_supported(state.active_protocol_version())?;
+    state.resolve_definitions();
+    Ok(state)
+}
+
+/// Seed preserves the exact body and metadata, including unknown legacy fields.
+/// Use an unlinked temporary body file, not a full decoded memory buffer. It is
+/// dropped on error and never reaches the target node before seal/EOF success.
+pub(crate) fn stage_archived_reader(mut input: impl BufRead) -> io::Result<(Meta, fs::File)> {
+    use serde::Deserialize as _;
+    #[derive(serde::Deserialize)]
+    struct StateProtocol {
+        #[serde(default)]
+        active_protocol_version: u32,
+    }
+    struct Tee<R, W> {
+        input: R,
+        output: W,
+    }
+    impl<R: Read, W: Write> Read for Tee<R, W> {
+        fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+            let count = self.input.read(bytes)?;
+            self.output.write_all(&bytes[..count])?;
+            Ok(count)
+        }
+    }
+    let (meta, seal) = read_header(&mut input)?;
+    let file = tempfile::tempfile()?;
+    let output = io::BufWriter::with_capacity(64 << 10, file);
+    let reader = HashingReader {
+        inner: Tee { input, output },
+        hash: snapshot_hasher(&meta)?,
+        len: 0,
+    };
+    let mut body = io::BufReader::with_capacity(64 << 10, reader);
+    let protocol = {
+        let mut decoder = serde_json::Deserializer::from_reader(&mut body);
+        let protocol = StateProtocol::deserialize(&mut decoder).map_err(io::Error::other)?;
+        decoder.end().map_err(io::Error::other)?;
+        protocol.active_protocol_version.max(1)
+    };
+    io::copy(&mut body, &mut io::sink())?;
+    let mut reader = body.into_inner();
+    verify_seal(seal, reader.len, reader.hash)?;
+    crate::protocol::ensure_supported(protocol).map_err(io::Error::other)?;
+    reader.inner.output.flush()?;
+    let mut file = reader
+        .inner
+        .output
+        .into_inner()
+        .map_err(|error| error.into_error())?;
+    file.seek(SeekFrom::Start(0))?;
+    Ok((meta, file))
 }
 
 /// The current snapshot in `dir` as an open file, from its first byte, and
@@ -278,7 +340,7 @@ pub(super) fn read_snapshot_stream(dir: &Path) -> io::Result<Option<(Meta, fs::F
 }
 
 /// Persist a received body using the existing v2 header and checksum.
-pub(super) fn write_snapshot_stream(
+pub(crate) fn write_snapshot_stream(
     dir: &Path,
     meta: &Meta,
     body: &mut fs::File,
