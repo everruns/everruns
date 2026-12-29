@@ -167,7 +167,12 @@ pub struct Store {
     /// The backend lists keys in lexicographic order (S3, GCS, Azure,
     /// memory); a local directory does not.
     pub(crate) sorted_listing: bool,
+    pub(crate) archive_encoding: ArchiveEncoding,
+    /// Separate durable backend for the opt-in local archive publication path.
+    pub(crate) local_archives: Option<Arc<object_store::local::LocalFileSystem>>,
 }
+
+pub use crate::storage::archive_write::ArchiveEncoding;
 
 /// A bounded cache of immutable objects, least recently used out first.
 ///
@@ -330,6 +335,9 @@ impl Store {
             prefix,
             cache: None,
             sorted_listing,
+            archive_encoding: ArchiveEncoding::Plain,
+            local_archives: (parsed.scheme() == "file")
+                .then(|| Arc::new(object_store::local::LocalFileSystem::new().with_fsync(true))),
         })
     }
 
@@ -1179,6 +1187,8 @@ mod tests {
             prefix: Path::from(""),
             cache: None,
             sorted_listing: true,
+            archive_encoding: Default::default(),
+            local_archives: None,
         };
         let bytes = b"retry-safe blob";
         let name = store.put_blob(None, bytes.to_vec()).await.unwrap();
