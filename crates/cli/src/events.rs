@@ -21,7 +21,6 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
-use eventsource_stream::Eventsource;
 use futures::{Stream, StreamExt};
 use serde::Deserialize;
 use serde_json::Value;
@@ -191,9 +190,10 @@ impl<'a> EventStream<'a> {
             let body = response.text().await.unwrap_or_default();
             return Err(anyhow!("event stream refused ({status}): {body}"));
         }
-        Ok(Box::pin(response.bytes_stream().eventsource().map(
-            |message| message.map_err(|error| anyhow!("event stream failed: {error}")),
-        )))
+        Ok(Box::pin(
+            everruns_contracts::sse::events(response.bytes_stream())
+                .map(|message| message.map_err(|error| anyhow!("event stream failed: {error}"))),
+        ))
     }
 
     /// Wait before the next reconnect. `false` when retries are spent.

@@ -15,7 +15,6 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use eventsource_stream::Eventsource;
 use everruns_contracts::images::{
     GeneratedImage, ImageInput, ImageProgress, ImageProgressSender, ImageRequest, ImageResponse,
     ImageUsage, ImagesDriver, ImagesDriverError, ImagesHttpBody, ImagesHttpRequest,
@@ -433,7 +432,7 @@ async fn parse_stream(
         }
         ImagesHttpBody::Stream(stream) => stream,
     };
-    let mut events = stream.eventsource();
+    let mut events = everruns_contracts::sse::events(stream);
     let mut images = Vec::new();
     let mut usage = None;
     let send = |event: ImageProgress| {

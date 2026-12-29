@@ -20,6 +20,12 @@ ignore = [
     # scripts/test-nonworkspace-advisories.sh rejects older versions elsewhere
     # and a nightly production toolchain while this exception is present.
     { id = "RUSTSEC-2026-0620", reason = "Unreachable on stable for the unpatched nkeys 4.1.3 dependency; all 5.x locks upgraded to 5.1.0" },
+    # eventsource-stream panics on a stream that starts with a byte order mark,
+    # and no release has the fix. Every use goes through
+    # everruns_contracts::sse::events, which removes leading marks first;
+    # clippy.toml rejects calling the parser directly. Drop this with the
+    # first fixed release.
+    { id = "RUSTSEC-2026-0733", reason = "Leading byte order marks are removed before the parser in everruns_contracts::sse" },
 ]
 
 [licenses]

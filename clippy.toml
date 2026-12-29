@@ -7,4 +7,6 @@ disallowed-methods = [
   { path = "sqlx_core::pool::Pool::begin", reason = "not cancel-safe: use everruns_durable::begin_transaction, or TxPool::begin in the server" },
   { path = "sqlx_core::pool::Pool::try_begin", reason = "not cancel-safe: use everruns_durable::begin_transaction, or TxPool::begin in the server" },
   { path = "sqlx_core::transaction::Transaction::commit", reason = "not cancel-safe: use everruns_durable::commit_transaction, or DbTx::commit in the server" },
+  { path = "eventsource_stream::Eventsource::eventsource", reason = "panics on a leading byte order mark (RUSTSEC-2026-0733): use everruns_contracts::sse::events" },
+  { path = "eventsource_stream::EventStream::new", reason = "panics on a leading byte order mark (RUSTSEC-2026-0733): use everruns_contracts::sse::events" },
 ]
