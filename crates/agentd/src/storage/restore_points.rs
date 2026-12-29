@@ -527,6 +527,30 @@ impl Store {
         }
     }
 
+    fn retirement_key(&self, hour: i64, session: SessionId, seg: SegRef) -> Path {
+        let segment = self.segment_key(session, seg);
+        let name = segment.filename().unwrap_or_default();
+        self.key(&format!("retired/{hour:010}/{session}/{name}"))
+    }
+
+    // THREAT[TM-FS-029]: A recognizable suffix is not deletion authority.
+    // Only a complete key emitted by retire_segments owns a retirement.
+    fn retired_reference(&self, path: &Path) -> Option<(i64, SessionId, SegRef)> {
+        let root = self.key("retired");
+        let rest = path
+            .as_ref()
+            .strip_prefix(root.as_ref())?
+            .strip_prefix('/')?;
+        let mut parts = rest.split('/');
+        let hour = parts.next()?.parse().ok()?;
+        let session = SessionId::parse(parts.next()?).ok()?;
+        let seg = parse_segment(parts.next()?)?;
+        if parts.next().is_some() || self.retirement_key(hour, session, seg) != *path {
+            return None;
+        }
+        Some((hour, session, seg))
+    }
+
     /// Mark `segments` of `session` replaced now; [`collect`](Self::collect)
     /// deletes them a restore window later.
     pub async fn retire_segments(
@@ -536,16 +560,8 @@ impl Store {
     ) -> anyhow::Result<()> {
         let hour = now_ms() / HOUR_MS;
         for seg in segments {
-            let name = self
-                .segment_key(session, *seg)
-                .filename()
-                .unwrap_or_default()
-                .to_owned();
-            self.put(
-                self.key(&format!("retired/{hour:010}/{session}/{name}")),
-                Vec::new(),
-            )
-            .await?;
+            self.put(self.retirement_key(hour, session, *seg), Vec::new())
+                .await?;
         }
         Ok(())
     }
@@ -573,13 +589,7 @@ impl Store {
             .await?;
         let mut taken = 0;
         for mark in marks {
-            let parts: Vec<_> = mark.location.parts().collect();
-            let n = parts.len();
-            if n >= 2
-                && let (Ok(session), Some(seg)) = (
-                    SessionId::parse(parts[n - 2].as_ref()),
-                    parse_segment(parts[n - 1].as_ref()),
-                )
+            if let Some((_, session, seg)) = self.retired_reference(&mark.location)
                 && referenced.contains(&(session, seg))
             {
                 self.inner.delete(&mark.location).await?;
@@ -653,33 +663,27 @@ impl Store {
             }
             let marks: Vec<_> = self.inner.list(Some(&hour)).try_collect().await?;
             for mark in marks {
-                let parts: Vec<_> = mark.location.parts().collect();
-                let n = parts.len();
-                if n >= 2
-                    && let (Ok(session), Some(seg)) = (
-                        SessionId::parse(parts[n - 2].as_ref()),
-                        parse_segment(parts[n - 1].as_ref()),
-                    )
-                {
-                    // Decision: only the copy the mark retired goes. A
-                    // segment written again after its mark (the same
-                    // range re-flushed by a later leader) is a new object
-                    // and stays. The object store has no "delete if
-                    // unchanged", so this is a read then a delete; a write
-                    // landing between the two is the remaining window,
-                    // the width of two requests at most an hour after the
-                    // mark expired.
-                    let key = self.segment_key(session, seg);
-                    let rewritten = match self.inner.head(&key).await {
-                        Ok(meta) => meta.last_modified > mark.last_modified,
-                        Err(object_store::Error::NotFound { .. }) => false,
-                        Err(error) => return Err(error.into()),
-                    };
-                    if !rewritten {
-                        let _ = self.inner.delete(&key).await;
-                        let _ = self.inner.delete(&self.messages_key(session, seg)).await;
-                        deleted += 1;
-                    }
+                let Some((_, session, seg)) = self.retired_reference(&mark.location) else {
+                    continue;
+                };
+                // Decision: only the copy the mark retired goes. A
+                // segment written again after its mark (the same
+                // range re-flushed by a later leader) is a new object
+                // and stays. The object store has no "delete if
+                // unchanged", so this is a read then a delete; a write
+                // landing between the two is the remaining window,
+                // the width of two requests at most an hour after the
+                // mark expired.
+                let key = self.segment_key(session, seg);
+                let rewritten = match self.inner.head(&key).await {
+                    Ok(meta) => meta.last_modified > mark.last_modified,
+                    Err(object_store::Error::NotFound { .. }) => false,
+                    Err(error) => return Err(error.into()),
+                };
+                if !rewritten {
+                    let _ = self.inner.delete(&key).await;
+                    let _ = self.inner.delete(&self.messages_key(session, seg)).await;
+                    deleted += 1;
                 }
                 self.inner.delete(&mark.location).await?;
             }
@@ -900,3 +904,6 @@ mod tests {
 
 #[cfg(test)]
 mod streaming_tests;
+
+#[cfg(test)]
+mod retirement_tests;

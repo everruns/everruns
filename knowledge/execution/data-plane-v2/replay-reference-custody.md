@@ -110,6 +110,14 @@ cadence/GC path; do not enable sparse archives and globally pin all packs while
 waiting. Any transition rewrite or wait for legacy expiration is a separate
 qualified migration, not a default behavior change in this primitive.
 
+The legacy retirement family has its own ownership boundary: both collection
+and `unretire` require the exact key emitted by `retire_segments`, including the
+store prefix and canonical hour/session/segment spelling. Nested keys, numeric
+aliases and unknown records remain untouched; they do not veto collection of
+ordinary expired marks. This is a deletion-key guard, not retained-WAL coverage
+or an atomic writer/deleter fence. The existing rewritten-object timestamp check
+and its read/delete race remain unchanged.
+
 ## Durable handoff and bounded collection
 
 Prepare immutable dependency pages and verify referents before registering a
