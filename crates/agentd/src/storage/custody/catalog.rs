@@ -7,9 +7,11 @@ use std::path::{Path, PathBuf};
 use everruns::sqlite::{self, OptionalExtension, params};
 use uuid::Uuid;
 
+mod bases;
 mod fences;
 mod frames;
 mod objects;
+mod selection;
 mod sources;
 pub(super) use sources::WalPublication;
 
@@ -109,6 +111,7 @@ impl Catalog {
         )?;
         sources::schema(&tx)?;
         fences::schema(&tx)?;
+        bases::schema(&tx)?;
         let store = *Uuid::new_v4().as_bytes();
         tx.execute("INSERT INTO metadata VALUES(1,?1,1)", params![&store])?;
         tx.commit()?;
@@ -198,6 +201,7 @@ impl Catalog {
             db.prepare("SELECT intent,seq,sha256,bytes,assigned FROM frames LIMIT 0")?;
             sources::validate(&db)?;
             fences::validate(&db)?;
+            bases::validate(&db)?;
         }
         let gate = Gate {
             _lock: lock,
@@ -360,7 +364,8 @@ impl Gate {
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM dependencies d JOIN intents i ON i.id=d.intent
              WHERE d.object=?1 AND i.phase IN (1,2)) OR
-             EXISTS(SELECT 1 FROM source_refs WHERE object=?1)",
+             EXISTS(SELECT 1 FROM source_refs WHERE object=?1) OR
+             EXISTS(SELECT 1 FROM base_refs WHERE object=?1)",
                 params![object],
                 |row| row.get(0),
             )

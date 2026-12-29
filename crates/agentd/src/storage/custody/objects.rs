@@ -24,6 +24,13 @@ pub(super) struct Stamp {
     changed: (i64, i64),
 }
 impl Stamp {
+    pub(super) fn modified_ms(self) -> anyhow::Result<i64> {
+        self.modified
+            .0
+            .checked_mul(1000)
+            .and_then(|seconds| seconds.checked_add(self.modified.1 / 1_000_000))
+            .ok_or_else(|| anyhow::anyhow!("native object timestamp overflow"))
+    }
     fn of(file: &File) -> std::io::Result<Self> {
         let meta = file.metadata()?;
         anyhow_io(meta.is_file(), "custody object is not a regular file")?;
@@ -162,7 +169,7 @@ impl LocalObjects {
         key: &str,
         payload: &object_store::PutPayload,
         expected: [u8; 32],
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<Stamp> {
         let (parent, name) = self.parent_inner(key, true)?;
         let staging = CString::new(format!(".custody-{}.tmp", uuid::Uuid::new_v4()))?;
         let fd = unsafe {
@@ -231,7 +238,7 @@ impl LocalObjects {
         actual.sync_all()?;
         drop(temp);
         parent.sync_all()?;
-        Ok(())
+        Ok(before)
     }
 
     /// Final conditional unlink only. The caller must ALSO establish complete

@@ -42,3 +42,22 @@ pub(super) async fn packs(
         })
         .await
 }
+
+pub(super) async fn bases(
+    catalog: &Catalog,
+    store: &Store,
+    window: Duration,
+    now: i64,
+) -> anyhow::Result<crate::restore_points::Collected> {
+    let gate = catalog.acquire().await?;
+    let store = store.clone();
+    let runtime = tokio::runtime::Handle::current();
+    tokio::task::spawn_blocking(move || {
+        let mut gate = gate;
+        let (_, _, scope) = gate.frame_identity()?;
+        let shard = u32::from_le_bytes(scope[..4].try_into()?);
+        let copies = runtime.block_on(store.snapshot_copies(shard))?;
+        gate.collect_bases(&store, copies, window, now)
+    })
+    .await?
+}

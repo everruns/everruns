@@ -11,7 +11,7 @@ pub(super) fn validate(db: &sqlite::QueryConnection) -> anyhow::Result<()> {
     db.prepare("SELECT intent,log FROM fences LIMIT 0")?;
     Ok(())
 }
-fn decode(bytes: &[u8]) -> anyhow::Result<LogId> {
+pub(super) fn decode(bytes: &[u8]) -> anyhow::Result<LogId> {
     anyhow::ensure!(bytes.len() == 24, "invalid custody log identity");
     Ok(LogId::new(
         openraft::CommittedLeaderId::new(

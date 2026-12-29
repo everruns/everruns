@@ -90,9 +90,51 @@ pub(super) async fn log(
             entries: &entries,
             entry_hashes: &encoded.entry_hashes,
         })?;
-        objects.publish(&key, &encoded.payload, encoded.sha256)?;
-        gate.source_live(&key, encoded.sha256)?;
+        let stamp = objects.publish(&key, &encoded.payload, encoded.sha256)?;
+        gate.source_live(&key, encoded.sha256, stamp.modified_ms()?)?;
         Ok::<_, anyhow::Error>(())
+    })
+    .await?
+}
+
+/// Compression and full stream verification run before acquiring the writer
+/// gate. Only root registration and the final durable publication share the
+/// gate with admission/collection. No default path enables this mode.
+pub(super) async fn snapshot(
+    catalog: &Catalog,
+    store: &Store,
+    captured: super::snapshot::Captured,
+) -> anyhow::Result<crate::restore_points::SnapshotCopy> {
+    let shard = u32::from_le_bytes(captured.binding.2[..4].try_into()?);
+    let incarnation = u64::from_le_bytes(captured.binding.2[4..].try_into()?);
+    let index = captured
+        .meta
+        .last_log_id
+        .ok_or_else(|| anyhow::anyhow!("archive has no applied boundary"))?
+        .index;
+    let id = captured.meta.snapshot_id.clone();
+    let prepared = store
+        .stage_compressed_snapshot(incarnation, index, captured.clock_ms, &captured.file)
+        .await?;
+    anyhow::ensure!(
+        prepared.meta() == &captured.meta,
+        "staged native snapshot metadata differs"
+    );
+    let target = prepared.target(store, shard, &id);
+    let gate = catalog.acquire().await?;
+    let store = store.clone();
+    let runtime = tokio::runtime::Handle::current();
+    tokio::task::spawn_blocking(move || {
+        let mut gate = gate;
+        let ticket = gate.stage_base(&store, &target, captured, 65_536)?;
+        let copy = runtime.block_on(store.publish_compressed_snapshot(
+            shard,
+            &id,
+            &ticket.packs,
+            prepared,
+        ))?;
+        gate.base_live(&ticket, &copy, &store)?;
+        Ok(copy)
     })
     .await?
 }

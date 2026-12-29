@@ -15,6 +15,36 @@ use tokio_util::sync::CancellationToken;
 use crate::packs::PackId;
 use crate::restore_points::{SnapshotCopy, snapshot_name};
 use crate::store::Store;
+mod verification;
+
+/// Fully encoded and read back, but not selected or used for retention yet.
+/// Keeping staging separate lets custody register complete roots before the
+/// atomic publication without holding the writer gate during compression.
+pub(crate) struct StagedArchive {
+    staging: tempfile::TempDir,
+    staged: SnapshotCopy,
+    verified: verification::Verified,
+    content: String,
+}
+impl StagedArchive {
+    pub(crate) fn meta(&self) -> &crate::sm::Meta {
+        &self.verified.meta
+    }
+    pub(crate) fn target(&self, store: &Store, shard: u32, id: &str) -> SnapshotCopy {
+        let identity = format!("{id}-zstd1-{}", self.content);
+        SnapshotCopy {
+            key: store.key(&snapshot_name(
+                shard,
+                &identity,
+                self.staged.inc,
+                self.staged.index,
+                self.staged.clock_ms,
+            )),
+            stored_ms: 0,
+            ..self.staged.clone()
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ArchiveEncoding {
@@ -65,6 +95,21 @@ impl Store {
         source: &File,
         packs: &[PackId],
     ) -> anyhow::Result<()> {
+        let prepared = self
+            .stage_compressed_snapshot(inc, index, clock_ms, source)
+            .await?;
+        self.publish_compressed_snapshot(shard, id, packs, prepared)
+            .await?;
+        Ok(())
+    }
+
+    pub(crate) async fn stage_compressed_snapshot(
+        &self,
+        inc: u64,
+        index: u64,
+        clock_ms: i64,
+        source: &File,
+    ) -> anyhow::Result<StagedArchive> {
         let backend = self
             .local_archives
             .as_ref()
@@ -118,14 +163,46 @@ impl Store {
         };
         // A sealed readback, including JSON/protocol/transport EOF validation,
         // happens before any selectable archive or new retention decision.
-        let verified = self.stage_snapshot(&staged).await?;
+        let verified = verification::verify(self, &staged).await?;
+        // A different, internally valid snapshot is not evidence that the
+        // frozen input was stored. Bind readback to the exact native bytes
+        // consumed by the encoder, including metadata/header and body.
+        anyhow::ensure!(
+            hex::encode(verified.sha256) == content,
+            "archive readback differs from frozen source"
+        );
         anyhow::ensure!(!token.is_cancelled(), "archive encoding cancelled");
 
-        // Native stamps can repeat across restarts/writers while map encoding
-        // order differs. Frozen retries share a key; different sealed bytes do
-        // not contend for one mutable archive. Existing name parsing is unchanged.
-        let identity = format!("{id}-zstd1-{content}");
-        let key = self.key(&snapshot_name(shard, &identity, inc, index, clock_ms));
+        Ok(StagedArchive {
+            staging,
+            staged,
+            verified,
+            content,
+        })
+    }
+
+    /// Publish only an already-verified staged archive. The ordinary writer
+    /// uses this directly; guarded custody runs this final section on its owned
+    /// worker after registering roots, before any thinning/floor advancement.
+    pub(crate) async fn publish_compressed_snapshot(
+        &self,
+        shard: u32,
+        id: &str,
+        packs: &[PackId],
+        prepared: StagedArchive,
+    ) -> anyhow::Result<SnapshotCopy> {
+        let copy = prepared.target(self, shard, id);
+        let StagedArchive {
+            staging,
+            staged,
+            verified,
+            content: _,
+        } = prepared;
+        let backend = self
+            .local_archives
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("local archive backend unavailable"))?;
+        let key = copy.key.clone();
         let sidecar = self.pack_refs_key(shard, &key);
         let mut packs = packs.to_vec();
         packs.sort_unstable();
@@ -179,11 +256,14 @@ impl Store {
             Ok(()) => {}
             Err(object_store::Error::AlreadyExists { .. }) => {
                 let existing = SnapshotCopy {
-                    key,
+                    key: key.clone(),
                     ..staged.clone()
                 };
-                let actual = self.stage_snapshot(&existing).await?;
-                tokio::task::spawn_blocking(move || compare(verified, actual)).await??;
+                let actual = verification::verify(self, &existing).await?;
+                anyhow::ensure!(
+                    verified == actual,
+                    "existing archive differs from frozen source"
+                );
             }
             Err(error) => return Err(error.into()),
         }
@@ -191,30 +271,12 @@ impl Store {
         // process death may leave an unselected staging directory; it is never
         // a restore base or a permanent pack pin. No new cleanup/GC policy here.
         tokio::task::spawn_blocking(move || staging.close()).await??;
-        Ok(())
+        let meta = backend.head(&key).await?;
+        Ok(SnapshotCopy {
+            stored_ms: meta.last_modified.timestamp_millis(),
+            ..copy
+        })
     }
-}
-
-fn compare(
-    (left_meta, mut left): (crate::sm::Meta, File),
-    (right_meta, mut right): (crate::sm::Meta, File),
-) -> anyhow::Result<()> {
-    anyhow::ensure!(left_meta == right_meta, "existing archive metadata differs");
-    anyhow::ensure!(
-        left.metadata()?.len() == right.metadata()?.len(),
-        "existing archive body differs"
-    );
-    let mut a = [0; 64 << 10];
-    let mut b = [0; 64 << 10];
-    loop {
-        let count = left.read(&mut a)?;
-        if count == 0 {
-            break;
-        }
-        right.read_exact(&mut b[..count])?;
-        anyhow::ensure!(a[..count] == b[..count], "existing archive body differs");
-    }
-    Ok(())
 }
 
 #[cfg(test)]

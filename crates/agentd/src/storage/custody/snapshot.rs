@@ -11,8 +11,11 @@ use crate::storage::replay_manifest::{self, Limits, Prepared, retained::LegacySe
 pub(super) struct Captured {
     pub(super) packs: Prepared,
     pub(super) legacy: BTreeSet<LegacySegment>,
-    pub(super) parents: BTreeSet<uuid::Uuid>,
+    pub(super) parents: std::collections::BTreeMap<uuid::Uuid, [u8; 32]>,
     pub(super) binding: ([u8; 16], i64, [u8; 12]),
+    pub(super) meta: crate::sm::Meta,
+    pub(super) clock_ms: i64,
+    pub(super) file: std::fs::File,
 }
 
 /// An immutable state view plus bounded metadata witnesses. It borrows no
@@ -123,8 +126,11 @@ impl Context<'_> {
         Ok(Captured {
             packs,
             legacy,
-            parents: state.parts.keys().copied().collect(),
+            parents: state.parts.keys().copied().zip(opaque).collect(),
             binding,
+            meta: meta.clone(),
+            clock_ms: state.clock_ms,
+            file: std::fs::File::open(directory.join("current.snap"))?,
         })
     }
 }

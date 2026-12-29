@@ -96,7 +96,10 @@ fn natural_checkpoint_encoding_captures_large_typed_closure_and_exact_multipart_
     let captured = context.write(&root.path().join("captured"), &meta).unwrap();
     assert_eq!(captured.binding, binding);
     let gate = catalog.gate().unwrap();
-    assert_eq!(captured.parents, BTreeSet::from([id]));
+    assert_eq!(
+        captured.parents.keys().copied().collect::<BTreeSet<_>>(),
+        BTreeSet::from([id])
+    );
     assert_eq!(captured.legacy.len(), 1);
     let mut named = BTreeSet::new();
     captured

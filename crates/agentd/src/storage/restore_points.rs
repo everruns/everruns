@@ -708,7 +708,7 @@ fn parse_snapshot(name: &str) -> Option<(u64, u64, i64)> {
 }
 
 /// The copies to delete from `copies` (oldest first) at `now_ms`.
-fn thin(copies: &[SnapshotCopy], window: Duration, now_ms: i64) -> Vec<SnapshotCopy> {
+pub(crate) fn thin(copies: &[SnapshotCopy], window: Duration, now_ms: i64) -> Vec<SnapshotCopy> {
     let start = now_ms - window.as_millis() as i64;
     let newest: Vec<&SnapshotCopy> = copies.iter().rev().take(SNAPSHOT_COPIES).collect();
     let base = copies.iter().rev().find(|c| c.stored_ms < start);

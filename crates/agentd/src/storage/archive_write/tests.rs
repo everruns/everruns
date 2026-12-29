@@ -2,6 +2,8 @@ use super::*;
 use crate::state::{SessionState, ShardState};
 use std::sync::Arc;
 
+mod readback_identity;
+
 fn fixture(size: usize) -> (crate::sm::Meta, ShardState) {
     let log = openraft::LogId::new(openraft::CommittedLeaderId::new(1, 1), 1);
     let membership = openraft::StoredMembership::new(

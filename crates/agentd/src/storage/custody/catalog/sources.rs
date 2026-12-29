@@ -20,7 +20,7 @@ pub(super) fn schema(tx: &sqlite::QueryConnection) -> anyhow::Result<()> {
              bytes INTEGER NOT NULL CHECK(bytes>0), scope BLOB NOT NULL CHECK(length(scope)=12),
              first_index INTEGER NOT NULL CHECK(first_index>=0),
              last_index INTEGER NOT NULL CHECK(last_index>=first_index),
-             live INTEGER NOT NULL CHECK(live IN(0,1)));
+             live INTEGER NOT NULL CHECK(live IN(0,1)),stored INTEGER);
          CREATE TABLE source_refs(
              source TEXT NOT NULL REFERENCES sources(name) ON DELETE CASCADE,
              object TEXT NOT NULL, through_index INTEGER NOT NULL,
@@ -42,7 +42,9 @@ pub(super) fn schema(tx: &sqlite::QueryConnection) -> anyhow::Result<()> {
 }
 
 pub(super) fn validate(db: &sqlite::QueryConnection) -> anyhow::Result<()> {
-    db.prepare("SELECT name,sha256,bytes,scope,first_index,last_index,live FROM sources LIMIT 0")?;
+    db.prepare(
+        "SELECT name,sha256,bytes,scope,first_index,last_index,live,stored FROM sources LIMIT 0",
+    )?;
     db.prepare("SELECT source,object,through_index FROM source_refs LIMIT 0")?;
     db.prepare("SELECT source,intent,seq,assigned FROM source_frames LIMIT 0")?;
     db.prepare("SELECT source,scope,idx,log,entry_sha FROM source_entries LIMIT 0")?;
@@ -105,7 +107,7 @@ impl Gate {
             .db
             .transaction_with_behavior(sqlite::TransactionBehavior::Immediate)?;
         tx.execute(
-            "INSERT OR IGNORE INTO sources VALUES(?1,?2,?3,?4,?5,?6,0)",
+            "INSERT OR IGNORE INTO sources VALUES(?1,?2,?3,?4,?5,?6,0,NULL)",
             params![
                 name,
                 &sha256,
@@ -123,6 +125,13 @@ impl Gate {
             source: name,
             intents: std::collections::BTreeMap::new(),
         };
+        let floor: Option<i64> = tx
+            .query_row(
+                "SELECT idx FROM scope_floors WHERE scope=?1",
+                params![&scope],
+                |r| r.get(0),
+            )
+            .optional()?;
         for (entry, entry_sha) in entries.iter().zip(entry_hashes) {
             let assigned = log_bytes(entry.log_id);
             let conflict: bool = tx.query_row(
@@ -141,7 +150,10 @@ impl Gate {
                     entry_sha
                 ],
             )?;
-            if let openraft::EntryPayload::Normal(command) = &entry.payload {
+            if floor.is_none_or(|floor| {
+                i64::try_from(entry.log_id.index).is_ok_and(|index| index > floor)
+            }) && let openraft::EntryPayload::Normal(command) = &entry.payload
+            {
                 copy.walk(command, entry.log_id, 0, &mut 4096)?;
             }
         }
@@ -168,11 +180,12 @@ impl Gate {
         &self,
         name: &str,
         hash: [u8; 32],
+        stored_ms: i64,
     ) -> anyhow::Result<()> {
         self.identity()?;
         let count = self.db.execute(
-            "UPDATE sources SET live=1 WHERE name=?1 AND sha256=?2 AND scope IS ?3",
-            params![name, &hash, self.scope.as_ref().map(|s| s.as_slice())],
+            "UPDATE sources SET live=1,stored=coalesce(stored,?4) WHERE name=?1 AND sha256=?2 AND scope IS ?3",
+            params![name, &hash, self.scope.as_ref().map(|s| s.as_slice()),stored_ms],
         )?;
         anyhow::ensure!(count == 1, "WAL publication identity changed");
         Ok(())

@@ -23,3 +23,6 @@ mod objects;
 mod publication;
 mod snapshot;
 pub(crate) use append::AppendCustody;
+
+#[cfg(test)]
+mod lifecycle_tests;
