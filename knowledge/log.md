@@ -1,5 +1,10 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-29
+
+- [Durable execution guarantees](framework/durable-execution-guarantees.md): a test loses the executor
+  at every stored write of a turn and checks the outcome of the resumed turn.
+
 ## 2026-12-28
 
 - [Session sandbox](runtime-resources/session-sandbox.md): every sandbox request and start has a time

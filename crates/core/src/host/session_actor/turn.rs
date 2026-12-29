@@ -439,9 +439,6 @@ impl<H: ActorHosts> SessionActorDriver<H> {
             .map(i64::from);
         let open =
             TurnLogFold::from_events(tail.clone()).filter(|turn| turn.session_id() == session_id);
-        if let (Some(_), Some(sequence)) = (&open, started_at) {
-            lease.advance(sequence);
-        }
 
         // The latest turn is closed. Its holder may have died between the
         // turn's terminal event and `session.idled` (chaos harness: the
@@ -541,6 +538,23 @@ impl<H: ActorHosts> SessionActorDriver<H> {
                 .open_turn_input(turn.input_message_id(), started_at)
                 .await?,
         );
+        // Input that arrived between the turn's own input and its
+        // `turn.started` is in the turn's context, so it joined the turn. Its
+        // holder may have died before it said so to the host; a cursor moved
+        // over it alone left its admission waiting forever. Not under a
+        // cancel: a message behind a cancelled turn runs next (EVE-1344).
+        if let Some(sequence) = started_at.filter(|_| !lease.cancel_requested()) {
+            let joined = lease
+                .inputs_before(sequence, turn.input_message_id())
+                .await?;
+            if !joined.is_empty() {
+                let drive = self.open_drive(&setup, org_id, &turn).await?;
+                self.hosts.inputs_consumed(&drive, &joined).await?;
+                // Its assignment may turn a cancel of it into this turn's.
+                lease.renew().await?;
+            }
+            lease.advance(sequence);
+        }
         if lease.cancel_requested() {
             let drive = self.open_drive(&setup, org_id, &turn).await?;
             self.record_cancel(lease, &setup, &drive).await?;
