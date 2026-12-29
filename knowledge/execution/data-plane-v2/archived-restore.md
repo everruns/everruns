@@ -42,11 +42,45 @@ The decoded-length limit, decoder window, metadata header and I/O buffers are
 bounded. Extra frames, extra bytes, unknown envelopes and invalid lengths fail.
 The snapshot seal remains authoritative inside the envelope.
 
-The compressed writer is test-only. Natural archive creation, cadence,
-retention, garbage collection, local Raft checkpoints and default configuration
-remain unchanged. Reader support alone neither saves storage nor qualifies a
-writer, sparse archives, mixed writers, remote backend coordination or new GC
-roots. Those need their own durable recovery and transition gates.
+Default archive creation remains plain. The separate opt-in local writer in
+[`archive_write`](../../../crates/agentd/src/storage/archive_write.rs) is selected
+per Store instance; there is no environment or CLI activation. Only natural
+file-backed copies use it. Local Raft checkpoints and rebuild's generated base
+remain in their existing format. Archive cadence, retention and GC remain
+unchanged.
+
+## Opt-in local writer boundary
+
+Compression streams a fixed-buffer encoder into a private file on the same local
+store filesystem. The real Store reader validates its transport, sealed body,
+JSON syntax and protocol before publication. The sidecar is durably created and
+read back before the verified inode is atomically linked into the selectable
+snapshot namespace. The opt-in names distinguish sealed byte content even when
+native stamps repeat across writers or restarts; frozen retries retain their
+identity. Existing bodies or sidecars may be accepted only if they match;
+conflicting data is never overwritten. Failure before publication cannot
+authorize thinning old bases. The ordinary collector runs only after successful
+publication, without adopting the separate GC prototype.
+
+This first path uses Unix LocalFileSystem with explicit data/directory fsync.
+Remote stores are refused, and it does not detect or qualify network-mounted
+`file://` roots. Mixed old/new writers, recovery images, the actual target
+filesystem, backup coverage and disk-capacity margins need qualification before
+activation. Readers older than the envelope cannot read compressed archives;
+turning the option off changes only future writes and is not a format rollback.
+
+Readback stages a complete decoded body in an unlinked file in the process temporary directory, with no full-state
+memory buffer. That temporary disk space coexists with the compressed staging
+file, and conflict validation can stage a second decoded body. Compression and
+readback add CPU and I/O; tiny synthetic evidence is not a production restore
+objective. No compression ratio or storage savings for a real installation is
+claimed.
+
+Normal cancellation or errors remove the private staging directory. Abrupt
+process death may leave an unselected directory; no new automatic cleanup policy
+or permanent reference pin is introduced. Recovery/transition qualification must
+bound that capacity risk. No sparse cadence, remote chronology or WAL/pack GC
+change is bundled with this writer.
 
 ## Memory and performance boundary
 
