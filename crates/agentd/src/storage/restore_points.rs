@@ -136,7 +136,7 @@ pub struct Collected {
 const SMALL_SNAPSHOT: u64 = 8 << 20;
 
 /// Where an archived snapshot is kept, relative to the store's prefix.
-fn snapshot_name(shard: u32, id: &str, inc: u64, index: u64, clock_ms: i64) -> String {
+pub(crate) fn snapshot_name(shard: u32, id: &str, inc: u64, index: u64, clock_ms: i64) -> String {
     let id: String = id
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
@@ -208,6 +208,11 @@ impl Store {
         packs: &[crate::packs::PackId],
     ) -> anyhow::Result<()> {
         use std::io::{Read, Seek, SeekFrom};
+        if self.archive_encoding == crate::store::ArchiveEncoding::Zstd {
+            self.write_compressed_snapshot(shard, id, inc, index, clock_ms, file, packs)
+                .await?;
+            return self.thin_snapshots(shard).await;
+        }
         let name = snapshot_name(shard, id, inc, index, clock_ms);
         let key = self.key(&name);
         self.put_pack_list(shard, &key, packs).await?;

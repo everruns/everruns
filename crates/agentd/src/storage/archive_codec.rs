@@ -141,9 +141,8 @@ pub(crate) fn decode<R: BufRead, W: Write>(
     copy_bounded(Reader::new(input, max_decoded)?, output, max_decoded)
 }
 
-// Writer rollout is deliberately unavailable until real state/PITR and mixed
-// reader recovery qualification passes. Tests exercise the candidate encoder.
-#[cfg(test)]
+// Only the explicit local archive writer opts into this transport. Local Raft
+// snapshots and ordinary archive defaults remain plain.
 pub(crate) fn encode<R: Read, W: Write>(
     mut input: R,
     output: &mut W,
@@ -153,6 +152,7 @@ pub(crate) fn encode<R: Read, W: Write>(
     output.write_all(&decoded_len.to_le_bytes())?;
     let mut encoder = zstd::stream::write::Encoder::new(output, 3)?;
     encoder.include_checksum(true)?;
+    encoder.window_log(23)?;
     encoder.set_pledged_src_size(Some(decoded_len))?;
     let count = copy_bounded(&mut input, &mut encoder, decoded_len)?;
     if count != decoded_len {
