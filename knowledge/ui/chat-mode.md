@@ -125,7 +125,10 @@ browser tab (`everruns.active-chat`, `everruns.open-thread`), with no
 `/threads/{id}` and `/chats/{thread}` are old addresses: they redirect to the
 thread's one address inside the chat that started it.
 
-An organization switch destroys the shell's state. The mounted conversation
+An organization switch destroys the shell's state. The selected chat and open
+thread are remembered per organization, in the browser tab: a chat from another
+organization would answer 404 here and make the cross-org fallback switch back.
+The mounted conversation
 settles already-owned page tool requests even after the page changes: the same
 original binding may finish, while navigation returns an unavailable-page result
 instead of leaving the turn waiting or touching a different form. Full screen

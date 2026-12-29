@@ -1,5 +1,10 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-29
+
+- [Chat mode](ui/chat-mode.md): the selected chat and open thread are remembered per organization,
+  so a switch no longer bounces back (EVE-1368).
+
 ## 2026-12-28
 
 - [Session sandbox](runtime-resources/session-sandbox.md): every sandbox request and start has a time
