@@ -93,6 +93,35 @@ pub async fn state_at(
     state_at_with_bootstrap(store, shard, at_ms, None).await
 }
 
+/// An independently witnessed successful shipment, NOT derived from object
+/// listing, prepared roots, elapsed wall time or the state being restored.
+#[derive(Clone, Copy, Debug)]
+pub struct ShippedTip {
+    pub incarnation: u64,
+    pub last_index: u64,
+}
+
+/// Newest-state recovery with an independent tail witness. Without such a
+/// witness `state_at` cannot distinguish a lost final range from a quiet shard.
+pub async fn state_at_known_tip(
+    store: &Store,
+    shard: ShardId,
+    expected: ShippedTip,
+) -> anyhow::Result<Restored> {
+    let restored = state_at(store, shard, None).await?;
+    anyhow::ensure!(
+        restored.state.incarnation == expected.incarnation,
+        "shipped witness incarnation differs"
+    );
+    anyhow::ensure!(
+        restored.last >= expected.last_index,
+        "known shipped tail missing: recovered {} before witnessed {}",
+        restored.last,
+        expected.last_index
+    );
+    Ok(restored)
+}
+
 async fn state_at_with_bootstrap(
     store: &Store,
     shard: ShardId,
@@ -106,10 +135,7 @@ async fn state_at_with_bootstrap(
         .filter(|c| at_ms.is_none_or(|at| c.clock_ms <= at))
         .max_by_key(|c| (c.inc, c.index));
     let (mut state, inc) = match &base {
-        Some(copy) => (
-            crate::sm::decode_archived(&store.get_snapshot(copy).await?)?,
-            copy.inc,
-        ),
+        Some(copy) => (store.read_snapshot_state(copy).await?, copy.inc),
         // No snapshot: the log of the shard's first life, from the start.
         None => (ShardState::default(), 0),
     };
@@ -644,6 +670,14 @@ async fn seed_dir(
     data: &[u8],
 ) -> anyhow::Result<()> {
     crate::sm::write_snapshot_file(&dir.join("snapshots"), meta, data)?;
+    seed_vote(dir, node, meta).await
+}
+
+async fn seed_vote(
+    dir: &std::path::Path,
+    node: NodeId,
+    meta: &crate::sm::Meta,
+) -> anyhow::Result<()> {
     let term = meta.last_log_id.map_or(0, |id| id.leader_id.term);
     let mut wal = crate::wal::Wal::open(dir.join("wal"))?;
     wal.save_vote(&Vote::new(term, node))
@@ -680,8 +714,7 @@ pub async fn seed(
             "shard {shard} has no snapshot of incarnation {incarnation}; rebuild it first"
         );
     };
-    let bytes = store.get_snapshot(&copy).await?;
-    let (meta, at) = crate::sm::split_snapshot(&bytes)?;
+    let (meta, mut body) = store.stage_snapshot(&copy).await?;
     if !meta
         .last_membership
         .membership()
@@ -690,7 +723,9 @@ pub async fn seed(
     {
         anyhow::bail!("node {node} is not a member of shard {shard}'s incarnation {incarnation}");
     }
-    seed_dir(dir, node, &meta, &bytes[at..]).await?;
+    // Preserve the existing synchronous checkpoint-write/vote sequence.
+    crate::sm::write_snapshot_stream(&dir.join("snapshots"), &meta, &mut body)?;
+    seed_vote(dir, node, &meta).await?;
     Ok(copy.index)
 }
 
@@ -1025,3 +1060,6 @@ mod event_custody_renew_tests {
 mod bootstrap_tests;
 
 mod survivor_base;
+
+#[cfg(test)]
+mod tail_tests;

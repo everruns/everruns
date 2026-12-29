@@ -21,3 +21,6 @@
 
 * [Mutable projections](mutable-projections.md) - Causal resource and lease mirrors across retries, moves and restores.
 * [Schedule quota](schedule-quota.md) - Atomic organization capacity across session shards and recovery.
+
+* [Archived snapshot readers](archived-restore.md) - Verified streaming restore input, byte-preserving seed, and remaining memory and transport qualification limits.
+* [Replay reference custody](replay-reference-custody.md) - Bounded typed manifests and the durable custody, mixed-writer and reclamation gates before sparse archives.

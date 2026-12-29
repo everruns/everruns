@@ -136,12 +136,29 @@ pub struct Collected {
 const SMALL_SNAPSHOT: u64 = 8 << 20;
 
 /// Where an archived snapshot is kept, relative to the store's prefix.
-fn snapshot_name(shard: u32, id: &str, inc: u64, index: u64, clock_ms: i64) -> String {
+pub(crate) fn snapshot_name(shard: u32, id: &str, inc: u64, index: u64, clock_ms: i64) -> String {
     let id: String = id
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
         .collect();
     format!("shards/{shard}/snapshots/i{inc}-n{index}-t{clock_ms}-{id}.snap")
+}
+
+struct CancelRead<R> {
+    inner: R,
+    token: tokio_util::sync::CancellationToken,
+}
+impl<R: std::io::Read> std::io::Read for CancelRead<R> {
+    fn read(&mut self, output: &mut [u8]) -> std::io::Result<usize> {
+        if self.token.is_cancelled() {
+            // std::io::Bytes retries Interrupted; cancellation must be terminal.
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::ConnectionAborted,
+                "snapshot restore cancelled",
+            ));
+        }
+        self.inner.read(output)
+    }
 }
 
 impl Store {
@@ -191,6 +208,11 @@ impl Store {
         packs: &[crate::packs::PackId],
     ) -> anyhow::Result<()> {
         use std::io::{Read, Seek, SeekFrom};
+        if self.archive_encoding == crate::store::ArchiveEncoding::Zstd {
+            self.write_compressed_snapshot(shard, id, inc, index, clock_ms, file, packs)
+                .await?;
+            return self.thin_snapshots(shard).await;
+        }
         let name = snapshot_name(shard, id, inc, index, clock_ms);
         let key = self.key(&name);
         self.put_pack_list(shard, &key, packs).await?;
@@ -254,9 +276,146 @@ impl Store {
         Ok(copies)
     }
 
-    /// The archived snapshot `copy`, as stored.
+    /// Restore directly into the state; no complete decoded snapshot byte buffer.
+    pub async fn read_snapshot_state(
+        &self,
+        copy: &SnapshotCopy,
+    ) -> anyhow::Result<crate::state::ShardState> {
+        self.with_archived_reader(copy, crate::sm::decode_archived_reader)
+            .await
+    }
+
+    pub(crate) async fn stage_snapshot(
+        &self,
+        copy: &SnapshotCopy,
+    ) -> anyhow::Result<(crate::sm::Meta, std::fs::File)> {
+        self.with_archived_reader(copy, |input| {
+            crate::sm::stage_archived_reader(input).map_err(Into::into)
+        })
+        .await
+    }
+
+    async fn with_archived_reader<T, F>(&self, copy: &SnapshotCopy, decode: F) -> anyhow::Result<T>
+    where
+        T: Send + 'static,
+        F: Fn(Box<dyn std::io::BufRead + Send>) -> anyhow::Result<T>
+            + Send
+            + Sync
+            + Clone
+            + 'static,
+    {
+        let key = copy.key.clone();
+        retry(|| {
+            let decode = decode.clone();
+            let key = key.clone();
+            async move {
+                let object = self.inner.get(&key).await?;
+                let limit = object.meta.size.max(16 << 30);
+                let encoded_length = object.range.end.saturating_sub(object.range.start);
+                let cancelled = tokio_util::sync::CancellationToken::new();
+                let _cancel_on_drop = cancelled.clone().drop_guard();
+                let failure = std::sync::Arc::new(std::sync::Mutex::new(None));
+                let errors = failure.clone();
+                let token = cancelled.clone();
+                let stream = futures::stream::try_unfold((object.into_stream(), 0u64), move |(mut input, received)| {
+                    let (errors, token) = (errors.clone(), token.clone());
+                    async move {
+                        tokio::select! {
+                            biased;
+                            _ = token.cancelled() => Err(std::io::Error::new(std::io::ErrorKind::ConnectionAborted, "snapshot restore cancelled")),
+                            item = input.try_next() => match item {
+                                Ok(Some(bytes)) => {
+                                    let received = received.checked_add(bytes.len() as u64)
+                                        .filter(|count| *count <= encoded_length)
+                                        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "snapshot object length mismatch"))?;
+                                    Ok(Some((bytes, (input, received))))
+                                },
+                                Ok(None) if received == encoded_length => Ok(None),
+                                Ok(None) => Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "snapshot object length mismatch")),
+                                Err(error) => {
+                                    if let Ok(mut slot) = errors.lock() { *slot = Some(error); }
+                                    Err(std::io::Error::other("snapshot object stream failed"))
+                                }
+                            }
+                        }
+                    }
+                });
+                let input = tokio_util::io::StreamReader::new(Box::pin(stream));
+                let bridge = tokio_util::io::SyncIoBridge::new(input);
+                let decoded = tokio::task::spawn_blocking(move || {
+                    let transport = crate::storage::archive_codec::Reader::new(
+                        std::io::BufReader::with_capacity(64 << 10, bridge), limit,
+                    )?;
+                    let input = CancelRead { inner: transport, token: cancelled.clone() };
+                    let result = decode(Box::new(std::io::BufReader::with_capacity(64 << 10, input)))?;
+                    anyhow::ensure!(!cancelled.is_cancelled(), "snapshot restore cancelled");
+                    Ok::<_, anyhow::Error>(result)
+                }).await.map_err(anyhow::Error::from).and_then(std::convert::identity);
+                let transport_failure = failure.lock().ok().and_then(|mut slot| slot.take());
+                match (decoded, transport_failure) {
+                    (Err(_), Some(error)) => Err(error),
+                    (result, _) => Ok(result),
+                }
+            }
+        }).await?
+    }
+
+    /// Compatibility byte API; callers explicitly asking for bytes still buffer.
+    /// Actual restore and seed use the verified streaming APIs above.
     pub async fn get_snapshot(&self, copy: &SnapshotCopy) -> anyhow::Result<bytes::Bytes> {
-        self.get(copy.key.clone()).await
+        // Stream the object into the existing decoded-byte destination. Never
+        // retain a full compressed object alongside the decoded snapshot.
+        let key = copy.key.clone();
+        let bytes = retry(|| async {
+            let object = self.inner.get(&key).await?;
+            // Preserve legacy objects of any previously readable size; bound
+            // expansion of the new compressed envelope independently.
+            let stored_size = object.meta.size;
+            let max_decoded = stored_size.max(16 << 30);
+            let stream = object.into_stream().map_err(std::io::Error::other);
+            let reader = tokio_util::io::StreamReader::new(stream);
+            let bridge = tokio_util::io::SyncIoBridge::new(reader);
+            let decoded = tokio::task::spawn_blocking(move || {
+                let mut bytes = Vec::new();
+                // Preserve the exact-size reservation of legacy object reads;
+                // don't round a large plain snapshot up through Vec doubling.
+                bytes
+                    .try_reserve_exact(usize::try_from(stored_size).map_err(std::io::Error::other)?)
+                    .map_err(std::io::Error::other)?;
+                crate::storage::archive_codec::decode(
+                    std::io::BufReader::with_capacity(64 << 10, bridge),
+                    &mut bytes,
+                    max_decoded,
+                )?;
+                Ok::<_, std::io::Error>(Bytes::from(bytes))
+            })
+            .await
+            .map_err(std::io::Error::other)
+            .and_then(std::convert::identity);
+            match decoded {
+                Err(error)
+                    if error
+                        .get_ref()
+                        .is_some_and(|e| e.is::<object_store::Error>()) =>
+                {
+                    // A transport read failed: keep the existing store retry
+                    // and outage accounting. Integrity/worker failures are
+                    // final, not six full decodes or a store outage signal.
+                    match error
+                        .into_inner()
+                        .and_then(|source| source.downcast::<object_store::Error>().ok())
+                    {
+                        Some(source) => Err(*source),
+                        None => Ok(Err(std::io::Error::other(
+                            "snapshot transport source absent",
+                        ))),
+                    }
+                }
+                result => Ok(result),
+            }
+        })
+        .await??;
+        Ok(bytes)
     }
 
     /// Ship committed log entries `first..=last` of `shard`'s incarnation
@@ -368,6 +527,30 @@ impl Store {
         }
     }
 
+    fn retirement_key(&self, hour: i64, session: SessionId, seg: SegRef) -> Path {
+        let segment = self.segment_key(session, seg);
+        let name = segment.filename().unwrap_or_default();
+        self.key(&format!("retired/{hour:010}/{session}/{name}"))
+    }
+
+    // THREAT[TM-FS-029]: A recognizable suffix is not deletion authority.
+    // Only a complete key emitted by retire_segments owns a retirement.
+    fn retired_reference(&self, path: &Path) -> Option<(i64, SessionId, SegRef)> {
+        let root = self.key("retired");
+        let rest = path
+            .as_ref()
+            .strip_prefix(root.as_ref())?
+            .strip_prefix('/')?;
+        let mut parts = rest.split('/');
+        let hour = parts.next()?.parse().ok()?;
+        let session = SessionId::parse(parts.next()?).ok()?;
+        let seg = parse_segment(parts.next()?)?;
+        if parts.next().is_some() || self.retirement_key(hour, session, seg) != *path {
+            return None;
+        }
+        Some((hour, session, seg))
+    }
+
     /// Mark `segments` of `session` replaced now; [`collect`](Self::collect)
     /// deletes them a restore window later.
     pub async fn retire_segments(
@@ -377,16 +560,8 @@ impl Store {
     ) -> anyhow::Result<()> {
         let hour = now_ms() / HOUR_MS;
         for seg in segments {
-            let name = self
-                .segment_key(session, *seg)
-                .filename()
-                .unwrap_or_default()
-                .to_owned();
-            self.put(
-                self.key(&format!("retired/{hour:010}/{session}/{name}")),
-                Vec::new(),
-            )
-            .await?;
+            self.put(self.retirement_key(hour, session, *seg), Vec::new())
+                .await?;
         }
         Ok(())
     }
@@ -414,13 +589,7 @@ impl Store {
             .await?;
         let mut taken = 0;
         for mark in marks {
-            let parts: Vec<_> = mark.location.parts().collect();
-            let n = parts.len();
-            if n >= 2
-                && let (Ok(session), Some(seg)) = (
-                    SessionId::parse(parts[n - 2].as_ref()),
-                    parse_segment(parts[n - 1].as_ref()),
-                )
+            if let Some((_, session, seg)) = self.retired_reference(&mark.location)
                 && referenced.contains(&(session, seg))
             {
                 self.inner.delete(&mark.location).await?;
@@ -494,33 +663,27 @@ impl Store {
             }
             let marks: Vec<_> = self.inner.list(Some(&hour)).try_collect().await?;
             for mark in marks {
-                let parts: Vec<_> = mark.location.parts().collect();
-                let n = parts.len();
-                if n >= 2
-                    && let (Ok(session), Some(seg)) = (
-                        SessionId::parse(parts[n - 2].as_ref()),
-                        parse_segment(parts[n - 1].as_ref()),
-                    )
-                {
-                    // Decision: only the copy the mark retired goes. A
-                    // segment written again after its mark (the same
-                    // range re-flushed by a later leader) is a new object
-                    // and stays. The object store has no "delete if
-                    // unchanged", so this is a read then a delete; a write
-                    // landing between the two is the remaining window,
-                    // the width of two requests at most an hour after the
-                    // mark expired.
-                    let key = self.segment_key(session, seg);
-                    let rewritten = match self.inner.head(&key).await {
-                        Ok(meta) => meta.last_modified > mark.last_modified,
-                        Err(object_store::Error::NotFound { .. }) => false,
-                        Err(error) => return Err(error.into()),
-                    };
-                    if !rewritten {
-                        let _ = self.inner.delete(&key).await;
-                        let _ = self.inner.delete(&self.messages_key(session, seg)).await;
-                        deleted += 1;
-                    }
+                let Some((_, session, seg)) = self.retired_reference(&mark.location) else {
+                    continue;
+                };
+                // Decision: only the copy the mark retired goes. A
+                // segment written again after its mark (the same
+                // range re-flushed by a later leader) is a new object
+                // and stays. The object store has no "delete if
+                // unchanged", so this is a read then a delete; a write
+                // landing between the two is the remaining window,
+                // the width of two requests at most an hour after the
+                // mark expired.
+                let key = self.segment_key(session, seg);
+                let rewritten = match self.inner.head(&key).await {
+                    Ok(meta) => meta.last_modified > mark.last_modified,
+                    Err(object_store::Error::NotFound { .. }) => false,
+                    Err(error) => return Err(error.into()),
+                };
+                if !rewritten {
+                    let _ = self.inner.delete(&key).await;
+                    let _ = self.inner.delete(&self.messages_key(session, seg)).await;
+                    deleted += 1;
                 }
                 self.inner.delete(&mark.location).await?;
             }
@@ -738,3 +901,9 @@ mod tests {
         assert!(store.get(store.segment_key(session, gone)).await.is_err());
     }
 }
+
+#[cfg(test)]
+mod streaming_tests;
+
+#[cfg(test)]
+mod retirement_tests;
