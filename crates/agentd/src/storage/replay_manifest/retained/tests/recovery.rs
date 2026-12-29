@@ -216,6 +216,17 @@ async fn archive_outage(legacy_first: bool) {
     let observed = observe(&store, 0, &base, witness, read_budget())
         .await
         .unwrap();
+    let applied = observe_applied(&store, 0, &base, witness, read_budget())
+        .await
+        .unwrap();
+    assert_eq!(applied.base_sha256, observed.base_sha256);
+    assert_eq!(applied.last_index, observed.last_index);
+    assert_eq!(applied.roots.len(), observed.roots.len());
+    for (actual, projected) in applied.roots.iter().zip(&observed.roots) {
+        assert_eq!(actual.log_id, projected.log_id);
+        assert_eq!(actual.packs, projected.packs);
+        assert_eq!(actual.legacy_segments, projected.legacy_segments);
+    }
     assert_eq!(observed.roots.len(), 3);
     assert_eq!(
         observed.roots[0].packs,

@@ -116,6 +116,10 @@ pub struct Manifest {
 }
 
 impl Manifest {
+    pub(crate) fn source_binding(&self) -> ([u8; 32], u64) {
+        (self.source_sha256, self.source_bytes)
+    }
+
     /// References counted once per page; not a globally distinct pack count.
     pub fn references(&self) -> u64 {
         self.references
@@ -165,6 +169,10 @@ pub struct Prepared {
 }
 
 impl Prepared {
+    pub(crate) fn source_binding(&self) -> ([u8; 32], u64) {
+        self.manifest.source_binding()
+    }
+
     /// Visit a private preparation without publishing pages. No source bytes or
     /// complete reference vector are buffered. Discard visited refs on error;
     /// this enumeration alone is not custody or authority to collect.

@@ -52,7 +52,7 @@ pub fn is_context(event_type: &str) -> bool {
 /// A segment written since segment packs (`packs.rs`) sits in a pack, at
 /// `events` (every event) and `context` (its context events, [`is_context`])
 /// byte ranges; one without a pack is a legacy pair of objects of its own.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, Hash, Default)]
 pub struct SegRef {
     pub from: i32,
     pub to: i32,
@@ -73,6 +73,49 @@ pub struct SegRef {
     pub events_sha256: Option<RangeDigest>,
     #[serde(rename = "ch", default, skip_serializing_if = "Option::is_none")]
     pub context_sha256: Option<RangeDigest>,
+}
+
+impl Serialize for SegRef {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        if self.pack.is_none() {
+            crate::storage::replay_manifest::capture::record_legacy()
+                .map_err(serde::ser::Error::custom)?;
+        }
+        let count = 2
+            + usize::from(!is_zero(&self.branch))
+            + usize::from(self.pack.is_some())
+            + usize::from(!is_empty_range(&self.events))
+            + usize::from(!is_empty_range(&self.context))
+            + usize::from(!is_zero_u8(&self.pack_format))
+            + usize::from(self.events_sha256.is_some())
+            + usize::from(self.context_sha256.is_some());
+        let mut fields = serializer.serialize_struct("SegRef", count)?;
+        fields.serialize_field("from", &self.from)?;
+        fields.serialize_field("to", &self.to)?;
+        if !is_zero(&self.branch) {
+            fields.serialize_field("branch", &self.branch)?;
+        }
+        if let Some(pack) = self.pack {
+            fields.serialize_field("p", &pack)?;
+        }
+        if !is_empty_range(&self.events) {
+            fields.serialize_field("e", &self.events)?;
+        }
+        if !is_empty_range(&self.context) {
+            fields.serialize_field("c", &self.context)?;
+        }
+        if !is_zero_u8(&self.pack_format) {
+            fields.serialize_field("v", &self.pack_format)?;
+        }
+        if let Some(hash) = self.events_sha256 {
+            fields.serialize_field("eh", &hash)?;
+        }
+        if let Some(hash) = self.context_sha256 {
+            fields.serialize_field("ch", &hash)?;
+        }
+        fields.end()
+    }
 }
 
 /// SHA-256 of one pack range, kept compact in replicated segment references.
@@ -1385,3 +1428,63 @@ pub(crate) mod feed_replay;
 
 #[cfg(test)]
 mod fault_uploads;
+
+#[cfg(test)]
+mod segment_wire_compatibility {
+    use super::*;
+    #[derive(Serialize)]
+    struct PriorLayout {
+        from: i32,
+        to: i32,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        branch: u64,
+        #[serde(rename = "p", default, skip_serializing_if = "Option::is_none")]
+        pack: Option<crate::packs::PackId>,
+        #[serde(rename = "e", default, skip_serializing_if = "is_empty_range")]
+        events: (u32, u32),
+        #[serde(rename = "c", default, skip_serializing_if = "is_empty_range")]
+        context: (u32, u32),
+        #[serde(rename = "v", default, skip_serializing_if = "is_zero_u8")]
+        pack_format: u8,
+        #[serde(rename = "eh", default, skip_serializing_if = "Option::is_none")]
+        events_sha256: Option<RangeDigest>,
+        #[serde(rename = "ch", default, skip_serializing_if = "Option::is_none")]
+        context_sha256: Option<RangeDigest>,
+    }
+    #[test]
+    fn capture_hook_preserves_every_optional_field_combination_byte_for_byte() {
+        for mask in 0..128 {
+            let enabled = |bit| mask & (1 << bit) != 0;
+            let seg = SegRef {
+                from: 1,
+                to: 5,
+                branch: if enabled(0) { 7 } else { 0 },
+                pack: enabled(1).then_some(crate::packs::PackId {
+                    shard: 1,
+                    inc: 2,
+                    writer: 3,
+                    stamp: 4,
+                }),
+                events: if enabled(2) { (12, 30) } else { (0, 0) },
+                context: if enabled(3) { (42, 20) } else { (0, 0) },
+                pack_format: if enabled(4) { 2 } else { 0 },
+                events_sha256: enabled(5).then_some(RangeDigest::of(b"synthetic events")),
+                context_sha256: enabled(6).then_some(RangeDigest::of(b"synthetic context")),
+            };
+            let prior = PriorLayout {
+                from: seg.from,
+                to: seg.to,
+                branch: seg.branch,
+                pack: seg.pack,
+                events: seg.events,
+                context: seg.context,
+                pack_format: seg.pack_format,
+                events_sha256: seg.events_sha256,
+                context_sha256: seg.context_sha256,
+            };
+            let bytes = serde_json::to_vec(&seg).unwrap();
+            assert_eq!(bytes, serde_json::to_vec(&prior).unwrap());
+            assert_eq!(seg, serde_json::from_slice::<SegRef>(&bytes).unwrap());
+        }
+    }
+}

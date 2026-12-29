@@ -257,3 +257,137 @@ async fn malformed_projection_errors_do_not_expose_source_values() {
         "retained base projection or integrity failed"
     );
 }
+
+#[tokio::test]
+async fn applied_source_qualifies_legacy_and_compressed_archives_and_independent_tip() {
+    for legacy in [false, true] {
+        for compressed in [false, true] {
+            let (store, copy, _) = base(legacy, compressed).await;
+            let session = SessionId::new();
+            let mut mixed = image(300);
+            mixed.generation = 1;
+            mixed.segments.push(crate::store::SegRef::legacy(1, 9, 3));
+            let entries = vec![row(
+                1,
+                Command::Part {
+                    id: uuid::Uuid::new_v4(),
+                    seq: 0,
+                    total: 1,
+                    at_ms: 1000,
+                    data: serde_json::to_string(&Command::Import {
+                        session,
+                        image: Box::new(mixed),
+                    })
+                    .unwrap(),
+                },
+            )];
+            store
+                .put_log(0, 0, 1, 1, serde_json::to_vec(&entries).unwrap())
+                .await
+                .unwrap();
+            let observed = observe_applied(&store, 0, &copy, tip(1), read_budget())
+                .await
+                .unwrap();
+            assert_eq!(observed.roots.len(), 1);
+            assert_eq!(observed.roots[0].legacy_segments.len(), 1);
+            assert_eq!(observed.roots[0].packs.len(), 300);
+            assert_eq!(observed.ranges.len(), 1);
+            assert!(
+                observe_applied(&store, 0, &copy, tip(2), read_budget())
+                    .await
+                    .is_err()
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn applied_base_covers_legacy_refs_and_resolves_shared_runtime_definitions() {
+    let store = Store::open("memory:///applied-shared-base").unwrap();
+    let session = SessionId::new();
+    let packed = image(1).segments[0];
+    let mut state = ShardState {
+        last_applied: Some(row(0, Command::FeedAcked { through: (0, 0) }).log_id),
+        active_protocol_version: 5,
+        sessions: std::collections::HashMap::from([(
+            session,
+            SessionState {
+                definition: std::sync::Arc::new(
+                    serde_json::json!({"capabilities":[{"ref":"injected:custom_context","config":{"runtime_services":{"session_spend":true}}}]}),
+                ),
+                segments: vec![packed, crate::store::SegRef::legacy(1, 2, 7)],
+                ..Default::default()
+            },
+        )]),
+        ..Default::default()
+    };
+    state.share_definitions();
+    assert!(state.sessions[&session].definition.is_null());
+    let meta = Meta {
+        last_log_id: state.last_applied,
+        last_membership: Default::default(),
+        snapshot_id: "shared-base".into(),
+    };
+    store
+        .put_snapshot(
+            0,
+            "shared-base",
+            0,
+            0,
+            0,
+            crate::sm::archived_parts(&meta, Bytes::from(serde_json::to_vec(&state).unwrap()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let copy = store.snapshot_copies(0).await.unwrap().remove(0);
+    let command = Command::Batch {
+        commands: vec![
+            Command::Redefine {
+                session,
+                definition: serde_json::json!({}),
+            },
+            Command::Part {
+                id: uuid::Uuid::new_v4(),
+                seq: 0,
+                total: 1,
+                at_ms: 1000,
+                data: serde_json::to_string(&Command::Import {
+                    session: SessionId::new(),
+                    image: Box::new(SessionState {
+                        generation: 1,
+                        ..image(500)
+                    }),
+                })
+                .unwrap(),
+            },
+        ],
+    };
+    store
+        .put_log(
+            0,
+            0,
+            1,
+            1,
+            serde_json::to_vec(&vec![row(1, command)]).unwrap(),
+        )
+        .await
+        .unwrap();
+    let observed = observe_applied(&store, 0, &copy, tip(1), read_budget())
+        .await
+        .unwrap();
+    let base = observed.base_roots.unwrap();
+    assert_eq!(base.packs, BTreeSet::from([packed.pack.unwrap()]));
+    assert_eq!(base.legacy_segments.len(), 1);
+    assert!(
+        observed.roots[0].packs.is_empty(),
+        "the whole mixed batch was rejected before its Part"
+    );
+    let mut limited = read_budget();
+    limited.replay.references = 1;
+    assert!(
+        observe_applied(&store, 0, &copy, tip(1), limited)
+            .await
+            .is_err()
+    );
+}

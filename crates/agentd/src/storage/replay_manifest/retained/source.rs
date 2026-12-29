@@ -8,10 +8,10 @@ use object_store::ObjectStoreExt;
 use serde::Deserialize;
 use sha2::Digest;
 
-use super::{EntryRoots, Replay, ReplayBudget};
+use super::{BaseRoots, EntryRoots, Replay, ReplayBudget, capture_base};
 use crate::restore::ShippedTip;
 use crate::restore_points::SnapshotCopy;
-use crate::state::Assembly;
+use crate::state::{Assembly, ShardState};
 use crate::store::Store;
 use crate::types::Entry;
 
@@ -35,6 +35,9 @@ pub struct RangeSeal {
 pub struct Observed {
     pub base: SnapshotCopy,
     pub base_sha256: [u8; 32],
+    /// Only the explicit full applied qualification enumerates base refs.
+    /// The lean projection must not be mistaken for whole-store coverage.
+    pub base_roots: Option<BaseRoots>,
     pub last_index: u64,
     pub roots: Vec<EntryRoots>,
     pub ranges: Vec<RangeSeal>,
@@ -49,6 +52,11 @@ struct Prefix {
     active_protocol_version: u32,
     #[serde(default)]
     parts: BTreeMap<uuid::Uuid, Assembly>,
+}
+
+enum Projection {
+    Prefix(Prefix),
+    Applied(Box<ShardState>),
 }
 
 struct Limited<R> {
@@ -95,15 +103,46 @@ pub async fn observe(
     shard: u32,
     base: &SnapshotCopy,
     tip: ShippedTip,
+    budget: ReadBudget,
+) -> anyhow::Result<Observed> {
+    observe_inner(store, shard, base, tip, budget, false).await
+}
+
+/// Explicit off-path legacy qualification. Decode the base once through the
+/// verified bounded reader and run the real reducer, using its response tree
+/// to distinguish executed multipart from skipped/preflight-rejected commands.
+/// No full snapshot clone, decompressed JSON buffer or hot GC scan is added.
+/// The owned decoded state still costs restore-sized memory: qualify under a
+/// process resource cap; tiny fixtures do not establish production RSS or RTO.
+pub async fn observe_applied(
+    store: &Store,
+    shard: u32,
+    base: &SnapshotCopy,
+    tip: ShippedTip,
+    budget: ReadBudget,
+) -> anyhow::Result<Observed> {
+    observe_inner(store, shard, base, tip, budget, true).await
+}
+
+async fn observe_inner(
+    store: &Store,
+    shard: u32,
+    base: &SnapshotCopy,
+    tip: ShippedTip,
     mut budget: ReadBudget,
+    applied: bool,
 ) -> anyhow::Result<Observed> {
     anyhow::ensure!(
         base.inc == tip.incarnation,
         "retained source incarnation or base differs"
     );
     let limit = budget.snapshot_bytes;
-    let (meta, prefix, base_sha256) = store
+    let replay_budget = budget.replay;
+    let (meta, prefix, base_sha256, base_roots, remaining) = store
         .with_archived_reader(base, move |input| {
+            // Store may retry a failed transport read. Each attempt owns an
+            // independent finite preparation; no partial budget/result escapes.
+            let mut replay_budget = replay_budget;
             let mut input = std::io::BufReader::with_capacity(
                 64 << 10,
                 Limited {
@@ -112,23 +151,53 @@ pub async fn observe(
                     hash: sha2::Sha256::new(),
                 },
             );
-            let (meta, prefix) = crate::sm::project_archived_reader::<Prefix>(&mut input)?;
+            let (meta, prefix, base_roots) = if applied {
+                let (meta, mut state) =
+                    crate::sm::project_archived_reader::<ShardState>(&mut input)?;
+                crate::protocol::ensure_supported(state.active_protocol_version())?;
+                let roots = capture_base(&mut state, &mut replay_budget, limit)?;
+                // Match the normal verified restore decoder, including shared
+                // definitions, workspace byte accounting and schedule rebuild.
+                state.resolve_definitions();
+                (meta, Projection::Applied(Box::new(state)), Some(roots))
+            } else {
+                let (meta, prefix) = crate::sm::project_archived_reader::<Prefix>(&mut input)?;
+                (meta, Projection::Prefix(prefix), None)
+            };
             Ok((
                 meta,
                 prefix,
                 <[u8; 32]>::from(input.into_inner().hash.finalize()),
+                base_roots,
+                replay_budget,
             ))
         })
         .await
         .map_err(|_| anyhow::anyhow!("retained base projection or integrity failed"))?;
+    budget.replay = remaining;
+    let (last_applied, incarnation, active) = match &prefix {
+        Projection::Prefix(prefix) => (
+            prefix.last_applied,
+            prefix.incarnation,
+            prefix.active_protocol_version,
+        ),
+        Projection::Applied(state) => (
+            state.last_applied,
+            state.incarnation,
+            state.active_protocol_version,
+        ),
+    };
     anyhow::ensure!(
-        prefix.last_applied == meta.last_log_id
-            && prefix.last_applied.is_some_and(|id| id.index == base.index)
-            && prefix.incarnation == base.inc,
+        last_applied == meta.last_log_id
+            && last_applied.is_some_and(|id| id.index == base.index)
+            && incarnation == base.inc,
         "retained base metadata differs"
     );
-    crate::protocol::ensure_supported(prefix.active_protocol_version)?;
-    let mut replay = Replay::new(base.index, prefix.parts, budget.replay)?;
+    crate::protocol::ensure_supported(active)?;
+    let mut replay = match prefix {
+        Projection::Prefix(prefix) => Replay::new(base.index, prefix.parts, budget.replay)?,
+        Projection::Applied(state) => Replay::applied(*state, budget.replay)?,
+    };
     let dir = store.key(&format!("shards/{shard}/log/i{}", base.inc));
     let mut listing = store.inner.list(Some(&dir));
     let mut ranges = Vec::new();
@@ -238,6 +307,7 @@ pub async fn observe(
     Ok(Observed {
         base: base.clone(),
         base_sha256,
+        base_roots,
         last_index: selected_end,
         roots: replay.finish(selected_end)?,
         ranges: seals,

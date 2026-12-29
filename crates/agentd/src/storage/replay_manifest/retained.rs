@@ -10,11 +10,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::packs::PackId;
-use crate::state::{Assembly, Command};
+use crate::state::{Assembly, Command, Response, ShardState};
 use crate::types::Entry;
 
 mod source;
-pub use source::{Observed, RangeSeal, ReadBudget, observe};
+pub use source::{Observed, RangeSeal, ReadBudget, observe, observe_applied};
 
 /// Explicit whole-operation budgets, not a threshold for declaring refs empty.
 #[derive(Clone, Copy)]
@@ -30,9 +30,112 @@ pub struct ReplayBudget {
 /// One logical entry's typed refs. Bind the original WAL bytes separately:
 /// canonical reserialization is not a seal of legacy source JSON. This value
 /// does not certify admission, shipment, selection or an independent tail.
+/// Legacy segments are two immutable objects. Their session context must come
+/// from a typed command/image, never a string search through arbitrary JSON.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LegacySegment {
+    pub session: everruns_contracts::typed_id::SessionId,
+    pub from: i32,
+    pub to: i32,
+    pub branch: u64,
+}
+
+impl Ord for LegacySegment {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        (self.session.uuid(), self.from, self.to, self.branch).cmp(&(
+            other.session.uuid(),
+            other.from,
+            other.to,
+            other.branch,
+        ))
+    }
+}
+impl PartialOrd for LegacySegment {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl LegacySegment {
+    pub fn keys(self, store: &crate::store::Store) -> [object_store::path::Path; 2] {
+        let seg = crate::store::SegRef::legacy(self.from, self.to, self.branch);
+        [
+            store.segment_key(self.session, seg),
+            store.messages_key(self.session, seg),
+        ]
+    }
+}
+
 pub struct EntryRoots {
     pub log_id: openraft::LogId<u64>,
     pub packs: BTreeSet<PackId>,
+    pub legacy_segments: BTreeSet<LegacySegment>,
+}
+
+/// Collectible object families in a verified base. This does not authorize
+/// deleting workspace lists, blobs, payloads, feeds or other object families.
+pub struct BaseRoots {
+    pub packs: BTreeSet<PackId>,
+    pub legacy_segments: BTreeSet<LegacySegment>,
+}
+
+/// Explicit one-time applied qualification, not the ordinary snapshot writer.
+/// Re-encode to a bounded sink/spool, never a second full-state buffer. Pending
+/// raw assemblies are handled by actual WAL replay and must all resolve before
+/// observe_applied returns any result; they are not certified empty here.
+fn capture_base(
+    state: &mut ShardState,
+    budget: &mut ReplayBudget,
+    bytes: u64,
+) -> anyhow::Result<BaseRoots> {
+    let base = state
+        .last_applied
+        .ok_or_else(|| anyhow::anyhow!("applied base has no index"))?
+        .index;
+    let mut tracker = Replay::new(base, BTreeMap::new(), *budget)?;
+    let mut legacy_segments = BTreeSet::new();
+    let mut occurrences = 0_u64;
+    for (session, image) in &state.sessions {
+        occurrences = occurrences
+            .checked_add(tracker.legacy(*session, image.segments.iter(), &mut legacy_segments)?)
+            .ok_or_else(|| anyhow::anyhow!("legacy occurrence count overflow"))?;
+    }
+    for (session, history) in &state.deleted_history {
+        occurrences = occurrences
+            .checked_add(tracker.legacy(*session, history.segments.iter(), &mut legacy_segments)?)
+            .ok_or_else(|| anyhow::anyhow!("legacy occurrence count overflow"))?;
+    }
+    let parts = std::mem::take(&mut state.parts);
+    let mut left = bytes;
+    let prepared = super::capture::encode_with_legacy(
+        state,
+        BudgetWriter(&mut left),
+        super::Limits {
+            pages: tracker.budget.pages,
+        },
+        occurrences,
+    );
+    state.parts = parts;
+    let prepared = prepared?;
+    let pages = prepared.manifest.pages;
+    let mut packs = BTreeSet::new();
+    prepared.visit(|pack| {
+        if !packs.contains(&pack) {
+            anyhow::ensure!(
+                tracker.budget.references > 0,
+                "retained base reference budget exceeded"
+            );
+            tracker.budget.references -= 1;
+            packs.insert(pack);
+        }
+        Ok(())
+    })?;
+    tracker.budget.pages -= pages;
+    *budget = tracker.budget;
+    Ok(BaseRoots {
+        packs,
+        legacy_segments,
+    })
 }
 
 /// A bounded private preparation. Failure poisons it: no partial result can
@@ -46,6 +149,7 @@ pub struct Replay {
     budget: ReplayBudget,
     max_assemblies: usize,
     failed: bool,
+    applied: Option<Box<ShardState>>,
 }
 
 impl Replay {
@@ -77,7 +181,37 @@ impl Replay {
             budget,
             max_assemblies: budget.entries,
             failed: false,
+            applied: None,
         })
+    }
+
+    /// Bounded off-path qualification of legacy conditional control flow.
+    /// Own the decoded base, not a clone of the full state. Only the explicit
+    /// partial-assembly budget is duplicated by the dependency projection.
+    pub fn applied(state: ShardState, budget: ReplayBudget) -> anyhow::Result<Self> {
+        let base = state
+            .last_applied
+            .ok_or_else(|| anyhow::anyhow!("applied base has no index"))?
+            .index;
+        let mut replay = Self::new(base, BTreeMap::new(), budget)?;
+        let size = state
+            .parts
+            .values()
+            .try_fold(0usize, |sum, part| sum.checked_add(part.data.len()));
+        anyhow::ensure!(
+            size.is_some_and(|size| size <= budget.assembly_bytes)
+                && state.parts.len() <= budget.entries,
+            "retained assembly budget exceeded"
+        );
+        anyhow::ensure!(
+            state.parts.values().all(|part| part.total > part.next
+                && part.next > 0
+                && part.at_ms.checked_add(crate::state::PART_TTL_MS).is_some()),
+            "invalid retained assembly"
+        );
+        replay.parts = state.parts.clone();
+        replay.applied = Some(Box::new(state));
+        Ok(replay)
     }
 
     /// Feed canonical ordered entries from sealed or legacy WAL. Decoding and
@@ -85,12 +219,62 @@ impl Replay {
     /// Source hashes are observations, not independent shipment witnesses.
     pub fn push(&mut self, entry: &Entry) -> anyhow::Result<()> {
         anyhow::ensure!(!self.failed, "retained replay previously failed");
-        let result = self.push_inner(entry);
+        let result = if let Some(mut state) = self.applied.take() {
+            let result = if entry.log_id.index <= self.base {
+                Ok(())
+            } else {
+                // Validate ordering before applying to the private qualification
+                // state. At most one bounded decoded command is cloned, never
+                // a second full ShardState or full snapshot buffer.
+                if self.last.checked_add(1) != Some(entry.log_id.index) {
+                    Err(anyhow::anyhow!("retained replay gap or overlap"))
+                } else {
+                    state.last_applied = Some(entry.log_id);
+                    let outcome = match &entry.payload {
+                        openraft::EntryPayload::Normal(command) => {
+                            Some(state.apply(command.clone(), &mut Vec::new()))
+                        }
+                        openraft::EntryPayload::Membership(membership) => {
+                            state.membership = openraft::StoredMembership::new(
+                                Some(entry.log_id),
+                                membership.clone(),
+                            );
+                            None
+                        }
+                        openraft::EntryPayload::Blank => None,
+                    };
+                    // These are runtime disposal/metrics buffers, not
+                    // replicated state. The real state machine drains them
+                    // after each apply; qualification must not retain every
+                    // superseded full session image for the whole WAL window.
+                    state.deleted_discard.clear();
+                    state.turns_finished.clear();
+                    self.push_inner(entry, outcome.as_ref()).and_then(|()| {
+                        anyhow::ensure!(
+                            self.parts.len() == state.parts.len()
+                                && self.parts.iter().all(|(id, part)| state
+                                    .parts
+                                    .get(id)
+                                    .is_some_and(|actual| actual.at_ms == part.at_ms
+                                        && actual.total == part.total
+                                        && actual.next == part.next
+                                        && actual.data == part.data)),
+                            "applied assembly projection differs"
+                        );
+                        Ok(())
+                    })
+                }
+            };
+            self.applied = Some(state);
+            result
+        } else {
+            self.push_inner(entry, None)
+        };
         self.failed |= result.is_err();
         result
     }
 
-    fn push_inner(&mut self, entry: &Entry) -> anyhow::Result<()> {
+    fn push_inner(&mut self, entry: &Entry, outcome: Option<&Response>) -> anyhow::Result<()> {
         let index = entry.log_id.index;
         if index <= self.base {
             return Ok(());
@@ -105,12 +289,14 @@ impl Replay {
         );
         self.budget.entries -= 1;
         let mut packs = BTreeSet::new();
+        let mut legacy = BTreeSet::new();
         if let openraft::EntryPayload::Normal(command) = &entry.payload {
-            self.command(command, &mut packs, 0)?;
+            self.command(command, &mut packs, &mut legacy, 0, false, outcome)?;
         }
         self.roots.push(EntryRoots {
             log_id: entry.log_id,
             packs,
+            legacy_segments: legacy,
         });
         self.last = index;
         Ok(())
@@ -120,7 +306,10 @@ impl Replay {
         &mut self,
         command: &Command,
         packs: &mut BTreeSet<PackId>,
+        legacy: &mut BTreeSet<LegacySegment>,
         depth: u32,
+        conditional: bool,
+        outcome: Option<&Response>,
     ) -> anyhow::Result<()> {
         anyhow::ensure!(
             depth < 128 && self.budget.commands > 0,
@@ -132,10 +321,30 @@ impl Replay {
         }
         match command {
             Command::Batch { commands } | Command::Chain { commands } => {
-                // Conservative over-capture of rejected nested writes is
-                // scoped to this retained entry, not an indefinite global pin.
-                for command in commands {
-                    self.command(command, packs, depth + 1)?;
+                if let Some(outcome) = outcome {
+                    // Full preflight can refuse the whole Batch. Otherwise the
+                    // real reducer returns one response per child, including a
+                    // Chain's skipped suffix. Never infer execution from time.
+                    if let Response::Batch { responses } = outcome {
+                        anyhow::ensure!(
+                            responses.len() == commands.len(),
+                            "applied batch shape differs"
+                        );
+                        for (child, result) in commands.iter().zip(responses) {
+                            self.command(child, packs, legacy, depth + 1, false, Some(result))?;
+                            if matches!(command, Command::Chain { .. })
+                                && !matches!(result, Response::Ok | Response::Value { .. })
+                            {
+                                break;
+                            }
+                        }
+                    }
+                } else {
+                    let conditional =
+                        conditional || !parts_only(command, self.budget.commands.saturating_add(1));
+                    for command in commands {
+                        self.command(command, packs, legacy, depth + 1, conditional, None)?;
+                    }
                 }
             }
             Command::Part {
@@ -145,12 +354,28 @@ impl Replay {
                 at_ms,
                 data,
             } => {
-                // Do not age out opaque prefixes by wall clock. A later failed
-                // retry is not proof that earlier fragments were never applied.
+                // This projection lacks sessions and therefore cannot prove
+                // whether a Chain suffix was applied. Refuse that transition,
+                // rather than using a skipped fragment to clear live roots.
+                anyhow::ensure!(
+                    !conditional,
+                    "conditional multipart needs an applied witness"
+                );
                 anyhow::ensure!(*total > 0 && *seq < *total, "invalid retained fragment");
                 if *seq == 0 {
+                    // Expiry is caused by this committed first fragment, NOT
+                    // current wall clock or a failed retry. Mirror apply's
+                    // deterministic time while refusing overflow/unknown data.
                     anyhow::ensure!(
-                        !self.parts.contains_key(id),
+                        self.parts
+                            .values()
+                            .all(|a| a.at_ms.checked_add(crate::state::PART_TTL_MS).is_some()),
+                        "retained assembly expiry overflow"
+                    );
+                    self.parts
+                        .retain(|_, a| a.at_ms + crate::state::PART_TTL_MS > *at_ms);
+                    anyhow::ensure!(
+                        outcome.is_some() || !self.parts.contains_key(id),
                         "ambiguous retained fragment restart"
                     );
                     self.parts.insert(
@@ -175,6 +400,15 @@ impl Replay {
                     self.parts.len() <= self.max_assemblies,
                     "retained assembly count budget exceeded"
                 );
+                if outcome.is_some()
+                    && self
+                        .parts
+                        .get(id)
+                        .is_none_or(|part| part.next != *seq || part.total != *total)
+                {
+                    self.parts.remove(id);
+                    return Ok(());
+                }
                 let part = self
                     .parts
                     .get_mut(id)
@@ -192,16 +426,54 @@ impl Replay {
                         .ok_or_else(|| anyhow::anyhow!("retained assembly absent"))?;
                     let command: Command = serde_json::from_str(&part.data)
                         .map_err(|_| anyhow::anyhow!("invalid retained command"))?;
-                    self.command(&command, packs, depth + 1)?;
+                    self.command(&command, packs, legacy, depth + 1, false, outcome)?;
                 }
             }
             _ => {
-                let prepared = super::encode_command(
+                // These six ref-bearing reducers install their image/segment
+                // only on success. A proved rejection owns no new dependency;
+                // unknown future variants stay conservative and are still
+                // checked by the serializer's contextual completeness guard.
+                if outcome
+                    .is_some_and(|result| !matches!(result, Response::Ok | Response::Value { .. }))
+                    && matches!(
+                        command,
+                        Command::Stored { .. }
+                            | Command::DeleteHistoryPart { .. }
+                            | Command::Import { .. }
+                            | Command::ImportFork { .. }
+                            | Command::Revert { .. }
+                            | Command::ScheduleRestore { .. }
+                    )
+                {
+                    return Ok(());
+                }
+                // These are all typed command fields carrying SegRef or a
+                // SessionState. PackId capture below covers nested pack refs;
+                // legacy segment keys additionally require the outer session.
+                let legacy_occurrences = match command {
+                    Command::Stored { session, seg }
+                    | Command::DeleteHistoryPart { session, seg, .. } => {
+                        self.legacy(*session, std::iter::once(seg), legacy)?
+                    }
+                    Command::Import { session, image }
+                    | Command::ImportFork { session, image }
+                    | Command::Revert { session, image, .. }
+                    | Command::ScheduleRestore { session, image, .. } => {
+                        self.legacy(*session, image.segments.iter(), legacy)?
+                    }
+                    _ => 0,
+                };
+                // Count every legacy SegRef during the actual encoding too.
+                // A new typed field missed by the contextual walk must fail,
+                // rather than silently certify an incomplete closure.
+                let prepared = super::capture::encode_with_legacy(
                     command,
                     BudgetWriter(&mut self.budget.encoded_bytes),
                     super::Limits {
                         pages: self.budget.pages,
                     },
+                    legacy_occurrences,
                 )?;
                 let pages = prepared.manifest.pages;
                 prepared.visit(|pack| {
@@ -221,6 +493,35 @@ impl Replay {
         Ok(())
     }
 
+    fn legacy<'a>(
+        &mut self,
+        session: everruns_contracts::typed_id::SessionId,
+        segments: impl Iterator<Item = &'a crate::store::SegRef>,
+        named: &mut BTreeSet<LegacySegment>,
+    ) -> anyhow::Result<u64> {
+        let mut occurrences = 0_u64;
+        for seg in segments.filter(|seg| seg.pack.is_none()) {
+            occurrences = occurrences
+                .checked_add(1)
+                .ok_or_else(|| anyhow::anyhow!("legacy occurrence count overflow"))?;
+            let reference = LegacySegment {
+                session,
+                from: seg.from,
+                to: seg.to,
+                branch: seg.branch,
+            };
+            if !named.contains(&reference) {
+                anyhow::ensure!(
+                    self.budget.references > 0,
+                    "retained replay reference budget exceeded"
+                );
+                self.budget.references -= 1;
+                named.insert(reference);
+            }
+        }
+        Ok(occurrences)
+    }
+
     /// Complete the exact selected range end, after verifying its source bytes.
     /// An independent successful-shipment MINIMUM must additionally be checked
     /// by the source adapter. Neither an observed end nor a listing is itself
@@ -234,6 +535,26 @@ impl Replay {
         );
         Ok(self.roots)
     }
+}
+
+/// Closed structural class, not a reimplementation of stateful guards.
+/// Bounded independently so a large/nested rejected batch cannot make this
+/// safety check an unbounded scan before the ordinary command budget applies.
+fn parts_only(command: &Command, mut remaining: usize) -> bool {
+    fn visit(command: &Command, remaining: &mut usize, depth: usize) -> bool {
+        if *remaining == 0 || depth >= 128 {
+            return false;
+        }
+        *remaining -= 1;
+        match command {
+            Command::Part { .. } => true,
+            Command::Batch { commands } => commands
+                .iter()
+                .all(|command| visit(command, remaining, depth + 1)),
+            _ => false,
+        }
+    }
+    visit(command, &mut remaining, 0)
 }
 
 struct BudgetWriter<'a>(&'a mut u64);
