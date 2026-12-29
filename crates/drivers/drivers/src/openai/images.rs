@@ -433,7 +433,8 @@ async fn parse_stream(
         }
         ImagesHttpBody::Stream(stream) => stream,
     };
-    let mut events = stream.eventsource();
+    let mut events =
+        everruns_contracts::event_stream_bytes::skip_byte_order_mark(stream).eventsource();
     let mut images = Vec::new();
     let mut usage = None;
     let send = |event: ImageProgress| {

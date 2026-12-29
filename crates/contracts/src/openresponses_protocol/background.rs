@@ -187,7 +187,9 @@ impl BackgroundResponses {
             url.push_str(&format!("&starting_after={after}"));
         }
         let response = self.send("GET", url).await?;
-        Ok(Box::pin(response.bytes_stream().eventsource()))
+        Ok(Box::pin(
+            crate::event_stream_bytes::skip_byte_order_mark(response.bytes_stream()).eventsource(),
+        ))
     }
 
     async fn cancel(&self, id: &str) {

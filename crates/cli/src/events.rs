@@ -191,9 +191,11 @@ impl<'a> EventStream<'a> {
             let body = response.text().await.unwrap_or_default();
             return Err(anyhow!("event stream refused ({status}): {body}"));
         }
-        Ok(Box::pin(response.bytes_stream().eventsource().map(
-            |message| message.map_err(|error| anyhow!("event stream failed: {error}")),
-        )))
+        Ok(Box::pin(
+            everruns_contracts::event_stream_bytes::skip_byte_order_mark(response.bytes_stream())
+                .eventsource()
+                .map(|message| message.map_err(|error| anyhow!("event stream failed: {error}"))),
+        ))
     }
 
     /// Wait before the next reconnect. `false` when retries are spent.

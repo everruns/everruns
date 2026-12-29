@@ -225,7 +225,10 @@ where
                 .or_else(|| Some(crate::rt::Instant::now()));
         }
         retry_metadata.absorb(metadata);
-        let events = Box::pin(response.into().bytes_stream().eventsource());
+        let events = Box::pin(
+            crate::event_stream_bytes::skip_byte_order_mark(response.into().bytes_stream())
+                .eventsource(),
+        );
 
         // Peek the first item: an immediate transport failure at stream open
         // (the observed "error decoding response body") lands here. Bound this

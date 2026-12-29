@@ -664,7 +664,10 @@ fn follow(
                 Ok(response) if response.status().is_success() => {
                     // An HTTP chunk may split an event or contain several.
                     // Only durable events advance the gateway replay cursor.
-                    let mut frames = response.bytes_stream().eventsource();
+                    let mut frames = everruns_contracts::event_stream_bytes::skip_byte_order_mark(
+                        response.bytes_stream(),
+                    )
+                    .eventsource();
                     loop {
                         match frames.next().await {
                             Some(Ok(frame)) => match frame.event.as_str() {
