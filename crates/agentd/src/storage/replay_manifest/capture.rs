@@ -47,44 +47,51 @@ impl Builder {
 struct Reset;
 impl Drop for Reset {
     fn drop(&mut self) {
-        CAPTURE.with(|capture| {
+        let _ = CAPTURE.try_with(|capture| {
             capture.borrow_mut().take();
         });
     }
 }
 
 pub(crate) fn record(pack: PackId) -> Result<(), &'static str> {
-    CAPTURE.with(|capture| {
-        let mut capture = capture.borrow_mut();
-        let Some(builder) = capture.as_mut() else {
-            return Ok(());
-        };
-        if builder.failed {
-            return Err("manifest capture previously failed");
-        }
-        builder.pending.push(pack);
-        if builder.pending.len() == PAGE_REFS {
-            // Never expose IDs, input JSON or private spool paths in errors.
-            if builder.flush().is_err() {
-                builder.failed = true;
-                return Err("manifest page capture failed");
+    // A different TLS destructor can still serialize after capture's key has
+    // been destroyed. No capture can be active then; preserve normal encoding.
+    CAPTURE
+        .try_with(|capture| {
+            let mut capture = capture.borrow_mut();
+            let Some(builder) = capture.as_mut() else {
+                return Ok(());
+            };
+            if builder.failed {
+                return Err("manifest capture previously failed");
             }
-        }
-        Ok(())
-    })
+            builder.pending.push(pack);
+            if builder.pending.len() == PAGE_REFS {
+                // Never expose IDs, input JSON or private spool paths in errors.
+                if builder.flush().is_err() {
+                    builder.failed = true;
+                    return Err("manifest page capture failed");
+                }
+            }
+            Ok(())
+        })
+        .unwrap_or(Ok(()))
 }
 
 /// Raw multipart strings do not establish their typed dependency closure.
 /// Both new capture and any future consumer must fail closed at this boundary.
 pub(crate) fn opaque<S: serde::Serializer>(text: &str, serializer: S) -> Result<S::Ok, S::Error> {
-    if CAPTURE.with(|capture| {
-        if let Some(builder) = capture.borrow_mut().as_mut() {
-            builder.failed = true;
-            true
-        } else {
-            false
-        }
-    }) {
+    if CAPTURE
+        .try_with(|capture| {
+            if let Some(builder) = capture.borrow_mut().as_mut() {
+                builder.failed = true;
+                true
+            } else {
+                false
+            }
+        })
+        .unwrap_or(false)
+    {
         return Err(serde::ser::Error::custom(
             "multipart dependency witness required",
         ));
@@ -126,8 +133,10 @@ pub(super) fn encode<T: Serialize + ?Sized, W: Write>(
         "manifest budget exceeds hard limit"
     );
     anyhow::ensure!(
-        CAPTURE.with(|capture| capture.borrow().is_none()),
-        "nested manifest capture"
+        CAPTURE
+            .try_with(|capture| capture.borrow().is_none())
+            .unwrap_or(false),
+        "nested or unavailable manifest capture"
     );
     let builder = Builder {
         spool: tempfile::tempfile()?,
@@ -162,4 +171,94 @@ pub(super) fn encode<T: Serialize + ?Sized, W: Write>(
             references: builder.references,
         },
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    struct OnExit(Arc<[AtomicBool; 4]>);
+    thread_local! { static ON_EXIT: RefCell<Option<OnExit>> = const { RefCell::new(None) }; }
+
+    impl Drop for OnExit {
+        fn drop(&mut self) {
+            self.0[0].store(CAPTURE.try_with(|_| ()).is_err(), Ordering::SeqCst);
+            let pack = PackId {
+                shard: 1,
+                inc: 2,
+                writer: 3,
+                stamp: 4,
+            };
+            // Catch inside the destructor so a regression fails this test,
+            // rather than aborting the process while unwinding TLS teardown.
+            self.0[1].store(
+                std::panic::catch_unwind(|| serde_json::to_vec(&pack))
+                    .is_ok_and(|result| result.is_ok()),
+                Ordering::SeqCst,
+            );
+            let command = crate::state::Command::Part {
+                id: uuid::Uuid::nil(),
+                seq: 0,
+                total: 2,
+                at_ms: 1,
+                data: "opaque".into(),
+            };
+            self.0[2].store(
+                std::panic::catch_unwind(|| serde_json::to_vec(&command))
+                    .is_ok_and(|result| result.is_ok()),
+                Ordering::SeqCst,
+            );
+            self.0[3].store(
+                std::panic::catch_unwind(|| {
+                    encode(
+                        &crate::state::Command::FeedAcked { through: (0, 0) },
+                        io::sink(),
+                        Limits::default(),
+                    )
+                })
+                .is_ok_and(|result| result.is_err()),
+                Ordering::SeqCst,
+            );
+        }
+    }
+
+    #[test]
+    fn ordinary_encoding_survives_capture_tls_teardown() {
+        let observed = Arc::new(std::array::from_fn(|_| AtomicBool::new(false)));
+        let output = observed.clone();
+        std::thread::spawn(move || {
+            // Initialize the exit probe first; independently check that capture
+            // really is unavailable before evaluating teardown behavior.
+            ON_EXIT.with(|slot| *slot.borrow_mut() = Some(OnExit(output)));
+            record(PackId {
+                shard: 1,
+                inc: 2,
+                writer: 3,
+                stamp: 4,
+            })
+            .unwrap();
+        })
+        .join()
+        .unwrap();
+        assert!(
+            observed[0].load(Ordering::SeqCst),
+            "fixture missed destroyed capture"
+        );
+        assert!(
+            observed[1].load(Ordering::SeqCst),
+            "ordinary pack encoding panicked"
+        );
+        assert!(
+            observed[2].load(Ordering::SeqCst),
+            "ordinary part encoding panicked"
+        );
+        assert!(
+            observed[3].load(Ordering::SeqCst),
+            "unavailable capture must refuse without panic"
+        );
+    }
 }
