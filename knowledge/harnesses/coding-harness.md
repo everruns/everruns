@@ -71,6 +71,12 @@ is step 6, "Sandbox repositories", of the [GitHub model](../integrations/github-
 - **One work branch per session**, `<branch_prefix><session short id>`, the
   same in every repository. Writable repositories start on it. `repo_push`
   pushes only that branch and never forces.
+- **Direct pushes are opt-in per repository.** Some repositories take commits
+  straight on `main` with pull requests off. `direct_push` names the repository
+  and the branch, and `repo_push` with `direct: true` moves it by fast-forward.
+  Both come from the config, since the checkout's recorded base is the agent's
+  to edit, and the setting gives no write access of its own. The agent still
+  works on the work branch, so pushing it for a look stays possible.
 - **Change set.** `repo_status` reports, per repository, the branch,
   uncommitted files, commits ahead of the base branch and commits not pushed.
   It is read from the sandbox on each call; nothing is kept in the worker.

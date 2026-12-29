@@ -2,6 +2,9 @@
 
 ## 2026-12-29
 
+- [Coding harness](harnesses/coding-harness.md): `direct_push` names repositories and branches an
+  agent may push to without a pull request; [TM-GITHUB-009](security/threat-model.md) covers it.
+
 - [Archived snapshot readers](execution/data-plane-v2/archived-restore.md): an explicit local-only compressed archive writer stages and verifies before durable create-only publication; plain defaults and Raft checkpoint encoding stay unchanged.
 
 - [Archived snapshot readers](execution/data-plane-v2/archived-restore.md): verify streaming input before use, preserve seed bytes, and distinguish bounded transport buffers from whole-state memory.

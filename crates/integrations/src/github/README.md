@@ -91,7 +91,8 @@ Several GitHub repositories in one sandbox:
 - `repo_add` brings in another repository, within the `add_repositories`
   setting.
 - `repo_sync` fetches a branch; `repo_push` pushes the session's work branch of
-  a writable repository.
+  a writable repository, or with `direct: true` the branch that the
+  `direct_push` setting names for it.
 - Every clone, fetch and push gets its own short-lived installation token for
   that one git command. Access is the capability's config, never the state of
   the checkout.

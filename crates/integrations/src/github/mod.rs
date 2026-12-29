@@ -43,6 +43,7 @@ mod operation;
 pub use framework::{GitHub, GitHubTokenProvider, GitHubTokenRequest};
 mod pull_requests;
 mod repositories;
+mod repositories_config;
 mod repository_changes;
 mod reviews;
 mod tools;
@@ -64,8 +65,8 @@ use pull_requests::{
     GetGitHubPullRequestDiffTool, GetGitHubPullRequestTool, UpsertGitHubCommentTool,
 };
 pub use repositories::{
-    AddRepositories, REPOSITORIES_CAPABILITY_ID, RepositoriesCapability, RepositoriesConfig,
-    RepositoryAccess, RepositoryEntry,
+    AddRepositories, DirectPush, REPOSITORIES_CAPABILITY_ID, RepositoriesCapability,
+    RepositoriesConfig, RepositoryAccess, RepositoryEntry,
 };
 pub use repository_changes::read_repository_changes;
 use reviews::SubmitGitHubReviewTool;
