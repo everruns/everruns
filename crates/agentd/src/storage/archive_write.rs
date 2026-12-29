@@ -7,6 +7,7 @@
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 
+use futures::TryStreamExt;
 use object_store::{CopyMode, CopyOptions, ObjectStore, ObjectStoreExt, PutMode, PutOptions};
 use sha2::Digest;
 use tokio_util::sync::CancellationToken;
@@ -129,12 +130,12 @@ impl Store {
         let mut packs = packs.to_vec();
         packs.sort_unstable();
         packs.dedup();
-        let expected = serde_json::to_vec(&packs)?;
+        let expected = bytes::Bytes::from(serde_json::to_vec(&packs)?);
         crate::store::count_put(&sidecar);
         match backend
             .put_opts(
                 &sidecar,
-                expected.into(),
+                expected.clone().into(),
                 PutOptions {
                     mode: PutMode::Create,
                     ..Default::default()
@@ -146,11 +147,23 @@ impl Store {
             Err(object_store::Error::AlreadyExists { .. }) => {}
             Err(error) => return Err(error.into()),
         }
-        let bytes = backend.get(&sidecar).await?.bytes().await?;
-        let mut actual: Vec<PackId> = serde_json::from_slice(&bytes)?;
-        actual.sort_unstable();
-        actual.dedup();
-        anyhow::ensure!(actual == packs, "archive sidecar differs");
+        let actual = backend.get(&sidecar).await?;
+        anyhow::ensure!(
+            actual.meta.size == expected.len() as u64,
+            "archive sidecar length differs"
+        );
+        // Canonical new-writer sidecars have known bytes. LocalFileSystem
+        // streams 8 KiB chunks; never collect an existing object's full body.
+        let mut input = actual.into_stream();
+        let mut offset = 0;
+        while let Some(chunk) = input.try_next().await? {
+            anyhow::ensure!(
+                expected[offset..].starts_with(&chunk),
+                "archive sidecar differs"
+            );
+            offset += chunk.len();
+        }
+        anyhow::ensure!(offset == expected.len(), "archive sidecar truncated");
         // LocalFileSystem's create-mode copy is an atomic hard link. Its fsync
         // mode makes the verified data and new parent entries durable. It never
         // overwrites an existing archive, including a legacy/plain writer's.

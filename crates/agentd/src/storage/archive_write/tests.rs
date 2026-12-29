@@ -470,3 +470,5 @@ async fn natural_leader_archiver_uses_the_opt_in_writer_without_changing_checkpo
         1
     );
 }
+
+mod sidecar;

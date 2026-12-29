@@ -58,7 +58,8 @@ read back before the verified inode is atomically linked into the selectable
 snapshot namespace. The opt-in names distinguish sealed byte content even when
 native stamps repeat across writers or restarts; frozen retries retain their
 identity. Existing bodies or sidecars may be accepted only if they match;
-conflicting data is never overwritten. Failure before publication cannot
+sidecar readback is bounded to its expected canonical bytes. Conflicting data is
+never overwritten. Failure before publication cannot
 authorize thinning old bases. The ordinary collector runs only after successful
 publication, without adopting the separate GC prototype.
 
