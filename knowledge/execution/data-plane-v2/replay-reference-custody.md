@@ -88,9 +88,14 @@ a durable all-writer capability/fencing boundary, verified recovery images and
 an inventory of off-path writers. Do not raise the advertised protocol maximum
 or rely on automatic ratcheting to establish this boundary.
 
-In particular, the old off-path pack sweep does not read protocol state, and
-its path parser recognizes a pack by suffix, not by namespace ownership. A
-protocol floor alone does not fence that collector. A new storage generation
+In particular, the off-path pack sweep does not read protocol state. Its
+candidate classification now requires the exact canonical `Store::pack_key`
+for the parsed identity before using its timestamp or considering deletion.
+Nested namespaces and numeric aliases stay untouched without corrupting the
+first-pack timestamp and blocking pre-pack legacy snapshots; ordinary
+unreferenced packs still expire. Older collectors only recognized a
+pack by suffix. This guard is not a generation fence, and a protocol floor
+alone does not fence those older collectors. A new storage generation
 must either enforce deletion authority below every writer/collector, or keep
 its objects outside the actual legacy listing prefix and parser grammar. Merely
 nesting new objects under `packs` does not isolate them. Any old objects still
