@@ -1,6 +1,6 @@
 ---
 title: "Switching organizations stays where you put it"
-description: "Choosing another organization, or opening a link into one, no longer bounces you back to the previous organization."
+description: "Choosing another organization, or opening a link into one, no longer bounces you back to the previous organization while Chat is open."
 date: 2026-12-29
 kind: fix
 significance: minor
