@@ -18,7 +18,12 @@ Repositories capability:
 ```json
 {
   "add_repositories": "write",
-  "direct_push": [{ "repo": "acme/site", "branch": "main" }]
+  "direct_push": [
+    {
+      "repo": "acme/site",
+      "branch": "main"
+    }
+  ]
 }
 ```
 
