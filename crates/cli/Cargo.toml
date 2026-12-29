@@ -23,7 +23,7 @@ everruns-cli-contract = { workspace = true, features = ["terminal-ui"] }
 # CLI
 clap.workspace = true
 
-everruns-contracts = { workspace = true, default-features = false, features = ["tls-aws-lc-rs"] }
+everruns-contracts = { workspace = true, default-features = false, features = ["event-stream", "tls-aws-lc-rs"] }
 
 # HTTP client and the session event stream
 reqwest.workspace = true

@@ -127,7 +127,7 @@ pub mod stream_accumulator;
 mod stream_error;
 pub mod stream_event;
 pub use request_projection::ToolRequestProjection;
-#[cfg(feature = "http")]
+#[cfg(feature = "event-stream")]
 pub mod event_stream_bytes;
 #[cfg(feature = "http")]
 pub mod stream_reconnect;
