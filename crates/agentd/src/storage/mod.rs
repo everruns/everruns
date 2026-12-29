@@ -1,5 +1,6 @@
 //! Log persistence, snapshots, object storage and recovery.
 
+pub(crate) mod archive_codec;
 pub mod packs;
 pub mod payload;
 pub mod prompt_packs;
