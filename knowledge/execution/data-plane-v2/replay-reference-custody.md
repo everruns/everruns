@@ -1,0 +1,164 @@
+---
+type: Design
+title: Replay reference custody before sparse archives
+description: "Bounded typed pack manifests are a prerequisite; custody, mixed writers and reclamation remain separate activation gates."
+tags:
+  - execution
+  - data-plane-v2
+  - recovery
+---
+
+# Replay reference custody before sparse archives
+
+## Status and safety boundary
+
+This is a staged design, not an enabled collection or cadence policy. The
+[manifest primitive](../../../crates/agentd/src/storage/replay_manifest.rs)
+captures typed pack references while encoding a command, state or WAL range.
+It has no ordinary writer call site, root registration, deletion or timer. Its
+namespace is not a collector root. Default archives, checkpoint frequency,
+retention and legacy collection remain unchanged.
+
+The primitive uses an unlinked spool, fixed-size immutable pages and a bounded
+cursor. A large valid closure does not become unknown at an existence-check
+budget. Duplicate references may cross pages; its reference count is not a
+distinct-pack metric. Publication is create-only with bounded sealed readback;
+the returned manifest binds the exact source JSON. It proves enumeration, not
+that the source was admitted or the referenced objects exist. Failed preparation
+returns no manifest. Interrupted page publication may leave unselected pages;
+no orphan cleanup is enabled.
+
+The current cursor is process-local. Durable mark progress, publication fsync
+ordering and a root-registry transaction are not supplied by this API. File-store
+reopen fixtures prove readable immutable pages, not power-loss durability or
+remote/NFS behavior. Its operation bound covers manifest metadata, not the
+caller's existing full-state allocation, source serialization or backend chunk
+allocation.
+
+## What must be live
+
+The deletion proof is the union of every retained snapshot, the WAL needed from
+the oldest retained base, unfinished command assemblies, history/feed custody,
+restore pins and proposals that can still become durable. Packs belong to their
+object identity, not necessarily the shard currently referring to them. Imports,
+forks, reverts and schedules can carry another shard's history.
+
+Typed `PackId` capture covers nested typed images and stored-segment commands.
+It deliberately does not scan strings in arbitrary JSON. Current opaque `Part`
+and `Assembly` strings fail capture instead of yielding a false empty closure.
+The [focused fixtures](../../../crates/agentd/src/storage/replay_manifest/tests.rs)
+exercise that boundary, more than 256 refs, deleted history, nested imports,
+file-store reopen, damaged pages, interrupted publication and retry.
+
+That is not yet a complete all-object manifest. Legacy segment pairs require the
+session and branch as well as the range; workspace lists can refer transitively
+to blobs; payload and SQL database storage have their own object families.
+[Files](../../../crates/agentd/src/session/files.rs) retain blobs without GC today.
+Do not extend deletion to them as a side effect of a pack manifest. The existing
+[pack collector](../../../crates/agentd/src/storage/packs.rs) and
+[legacy segment collector](../../../crates/agentd/src/storage/restore_points.rs)
+have different root contracts. Each collectible family needs an explicit closure
+adapter and proof before it participates in the new epoch.
+
+## Producer coverage and multipart transition
+
+The typed manifest must be prepared before a reference-bearing proposal can
+become a Raft entry, not merely when an already-committed range is shipped.
+Publishing roots in `put_log` alone leaves an unsafe commit-to-shipment interval.
+The [batcher](../../../crates/agentd/src/raft/batch.rs) currently serializes the
+whole typed command before cutting it into opaque pieces. That is the capture
+point, but not yet the durable handoff.
+
+The next wire increment must bind the full command manifest to its exact
+serialization and every ordered fragment. Assemblies must retain that witness
+in local and archived snapshots until completion or deterministic abandonment.
+A fragment hash alone cannot prove the full command's closure. Missing,
+conflicting or incomplete witnesses must not authorize deletion. The current
+primitive refuses those cases; it does not introduce an unverified witness.
+
+Every admission route must use this pre-proposal contract, including direct
+Raft proposals, imports/forks/reverts, schedule restores and multipart commands.
+Raw snapshot APIs, rebuild/seed, installed snapshots, history/feed escrow,
+repack and restore pins also require explicit adapters. An API that receives
+opaque JSON cannot silently assert the coverage of a typed producer.
+
+Old writers ignore new metadata and local advisory locks. An optional field
+alone therefore cannot enable safe mixed-version collection. Activation needs
+a durable all-writer capability/fencing boundary, verified recovery images and
+an inventory of off-path writers. Do not raise the advertised protocol maximum
+or rely on automatic ratcheting to establish this boundary.
+
+In particular, the old off-path pack sweep does not read protocol state, and
+its path parser recognizes a pack by suffix, not by namespace ownership. A
+protocol floor alone does not fence that collector. A new storage generation
+must either enforce deletion authority below every writer/collector, or keep
+its objects outside the actual legacy listing prefix and parser grammar. Merely
+nesting new objects under `packs` does not isolate them. Any old objects still
+referenced by the new epoch need explicit custody during transition; moving only
+the new writes to a different prefix does not solve that problem. Preserve the
+ordinary legacy collection path while qualifying this transition separately.
+
+Existing legacy WAL must be replayed from a trusted retained base to establish
+its closure, including partial assemblies. A listing or absence of a sidecar
+is not that proof. If coverage cannot be reconstructed, keep the baseline
+cadence/GC path; do not enable sparse archives and globally pin all packs while
+waiting. Any transition rewrite or wait for legacy expiration is a separate
+qualified migration, not a default behavior change in this primitive.
+
+## Durable handoff and bounded collection
+
+Prepare immutable dependency pages and verify referents before registering a
+durable proposal intent. Register the intent before allowing the proposal to
+become durable. A shipped-range seal binds the exact range body and its complete
+manifest; it is distinct from the independent successful-shipment watermark.
+Prepared intent is not evidence of admission or shipment.
+
+A lost acknowledgement leaves the intent unresolved. Negative WAL lookup is
+insufficient to remove it: it may still protect an applied but unshipped proposal.
+Resolving an orphan needs a fenced producer plus a durable admitted/aborted
+decision, or a replacement base proven to subsume the complete relevant log
+prefix. The decision and reference coverage must survive restart. Time alone
+does not discharge custody. Roots should retain only their known objects, never
+become indefinite global pack pins.
+
+Marking must be resumable over a durable root-registry generation, not an
+unbounded global census in every sweep. Pages bound each work unit. Completing
+a partial mark is not permission to delete. Candidate deletion must include
+new roots since the mark began and exclude concurrent reference publication.
+On a local filesystem this needs a process-shared writer/collector barrier plus
+durable generation validation; a Tokio mutex does not cover other processes.
+The final small delete batch may run only after the mark catches up under that
+barrier. A writer acquiring it later must refuse an already-collected referent
+before admitting its proposal. Network filesystems and object stores need an
+equivalent qualified fencing/CAS contract, not a cooperative lock assumption.
+
+First make a replacement archive, complete sidecars and all referenced objects
+durable and restore-verified. Then retire covered WAL according to the retained
+base and restore window. Only after durable WAL/root retirement may dependency
+pages, sidecars and unreachable data become candidates. Unknown roots stop that
+epoch's activation/deletion; they are neither empty nor automatically expired.
+Interrupted cleanup must resume without deleting a selected root. Actual
+garbage reclamation, including abandoned intents/pages, is a required result.
+
+## Release gates
+
+The primitive's fixtures are not proof of a concurrent collector or store-only
+state recovery. Before landing the handoff/collector, run the actual Store and
+Raft paths with a populated synthetic state: archive, prolonged archive outage,
+new cross-shard pack refs, collection, loss of every original local checkpoint
+and WAL, restore/replay, restart, a second collection and repeat recovery. Cover
+multipart prefixes on both sides of the base, mixed/legacy ranges, off-path
+writers, large closures, failure at each publication/retirement boundary and
+eventual reclamation after expiration. Retaining everything does not pass.
+Known-tip recovery must use an independent watermark; quiet time is legitimate.
+
+Only after those gates can a separate opt-in archive cadence skip copies while
+local Raft checkpoints continue normally. Keep the newest three archives, the
+pre-window base, continuous required WAL and all transitive refs across the
+restore window. Pick spacing from measured replay/restore time. Old recovery
+images must remain usable for every retained format, or activation must declare
+the compatible recovery-image floor. Switching the option off changes future
+writes; it does not roll back already-written envelopes or custody state.
+
+See [archived readers and writer](archived-restore.md) for the qualified transport
+boundary. No production savings or restore-time objective is claimed here.

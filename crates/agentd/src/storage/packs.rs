@@ -133,6 +133,8 @@ impl std::str::FromStr for PackId {
 // them small.
 impl Serialize for PackId {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        crate::storage::replay_manifest::capture::record(*self)
+            .map_err(serde::ser::Error::custom)?;
         s.collect_str(self)
     }
 }

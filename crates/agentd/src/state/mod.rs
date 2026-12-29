@@ -502,6 +502,7 @@ pub enum Command {
         seq: u32,
         total: u32,
         at_ms: i64,
+        #[serde(serialize_with = "crate::storage::replay_manifest::capture::opaque")]
         data: String,
     },
 }
@@ -518,6 +519,7 @@ pub struct Assembly {
     pub at_ms: i64,
     pub total: u32,
     pub next: u32,
+    #[serde(serialize_with = "crate::storage::replay_manifest::capture::opaque")]
     pub data: String,
 }
 

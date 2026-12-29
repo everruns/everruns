@@ -9,7 +9,7 @@
 //!
 //! Test fleets may also set `AGENTD_STORE_FAULTS` when built with the
 //! `store-faults` feature. Rules are consumed in order:
-//! `put:<key-prefix>:503|429|lost_ack:<count>` or
+//! `put:<key-prefix>:503|429|lost_ack|precondition:<count>` or
 //! `get:<key-prefix>:503|429:<count>`. `lost_ack` stores the object and then
 //! reports failure, as a PUT whose response was lost. Streaming uploads accept
 //! `multipart:<prefix>:503|429:<count>` at creation, `part:<prefix>:503|429:<count>`
@@ -58,6 +58,7 @@ enum Failure {
     Unavailable,
     SlowDown,
     LostAck,
+    Precondition,
 }
 
 #[cfg(any(test, feature = "store-faults"))]
@@ -67,6 +68,12 @@ impl Failure {
             Self::Unavailable => "503 Service Unavailable",
             Self::SlowDown => "429 SlowDown",
             Self::LostAck => "PUT response lost after store succeeded",
+            Self::Precondition => {
+                return object_store::Error::Precondition {
+                    path: "injected-create-conflict".into(),
+                    source: Box::new(std::io::Error::other("create-only precondition failed")),
+                };
+            }
         };
         object_store::Error::Generic {
             store: "injected S3",
@@ -123,6 +130,7 @@ impl Slow {
                 "503" => Failure::Unavailable,
                 "429" => Failure::SlowDown,
                 "lost_ack" if matches!(method, Method::Put | Method::Complete) => Failure::LostAck,
+                "precondition" if matches!(method, Method::Put) => Failure::Precondition,
                 _ => anyhow::bail!("invalid object-store fault mode {:?}", parts[2]),
             };
             let remaining = parts[3].parse::<usize>()?;
@@ -233,7 +241,9 @@ impl ObjectStore for Slow {
         #[cfg(any(test, feature = "store-faults"))]
         let fault = self.take_fault(Method::Put, location);
         #[cfg(any(test, feature = "store-faults"))]
-        if let Some(failure @ (Failure::Unavailable | Failure::SlowDown)) = fault {
+        if let Some(failure @ (Failure::Unavailable | Failure::SlowDown | Failure::Precondition)) =
+            fault
+        {
             return Err(failure.error());
         }
         let result = self.inner.put_opts(location, payload, opts).await;

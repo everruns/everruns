@@ -124,6 +124,7 @@ pub use storage::payload;
 pub use storage::prompt_packs;
 pub use storage::prompt_parts;
 pub use storage::repack;
+pub use storage::replay_manifest;
 pub use storage::restore;
 pub use storage::restore_points;
 pub use storage::ship;
