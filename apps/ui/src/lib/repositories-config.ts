@@ -1,9 +1,9 @@
 // The `repositories` capability config as the UI reads and writes it. Mirrors
-// `RepositoriesConfig` in crates/integrations/src/github/repositories_config.rs.
+// `RepositoriesConfig` in crates/integrations/src/github/repositories.rs.
 //
 // Values equal to the server's defaults are dropped on write, so a stored
 // config says only what its author chose and later default changes still reach
-// it. Fields this UI has no control for (`acts_as`, `direct_push`) pass through untouched.
+// it. Fields this UI has no control for (`acts_as`) pass through untouched.
 
 export const REPOSITORIES_CAPABILITY_ID = "repositories";
 

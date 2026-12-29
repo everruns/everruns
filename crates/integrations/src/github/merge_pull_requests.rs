@@ -79,19 +79,25 @@ fn optional_text(arguments: &Value, name: &str, max: usize) -> Result<Option<Str
     }
 }
 
+/// The `head_sha` argument. A full commit id: an abbreviation could name a
+/// different commit later.
+pub(crate) fn full_commit(arguments: &Value, source: &str) -> Result<String, ToolExecutionResult> {
+    arguments
+        .get("head_sha")
+        .and_then(Value::as_str)
+        .filter(|sha| sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(str::to_ascii_lowercase)
+        .ok_or_else(|| {
+            ToolExecutionResult::tool_error(format!(
+                "head_sha must be the full 40-character head commit, as {source} reports it"
+            ))
+        })
+}
+
 pub(crate) fn parse_merge(arguments: &Value) -> Result<MergeRequest, ToolExecutionResult> {
     let (repo, number) = target(arguments)?;
     let error = |message: String| ToolExecutionResult::tool_error(message);
-    let head_sha = arguments
-        .get("head_sha")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    // A full commit id: an abbreviation could name a different commit later.
-    if head_sha.len() != 40 || !head_sha.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(error(
-            "head_sha must be the full 40-character head commit, as get_github_pull_request reports it".into(),
-        ));
-    }
+    let head_sha = full_commit(arguments, "get_github_pull_request")?;
     let method = arguments
         .get("method")
         .and_then(Value::as_str)
@@ -102,7 +108,7 @@ pub(crate) fn parse_merge(arguments: &Value) -> Result<MergeRequest, ToolExecuti
     Ok(MergeRequest {
         repo,
         number,
-        head_sha: head_sha.to_ascii_lowercase(),
+        head_sha,
         method: method.to_string(),
         commit_title: optional_text(arguments, "commit_title", MAX_TITLE_BYTES).map_err(error)?,
         commit_message: optional_text(arguments, "commit_message", MAX_MESSAGE_BYTES)

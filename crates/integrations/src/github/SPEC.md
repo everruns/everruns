@@ -10,18 +10,19 @@ The GitHub integration contributes three capabilities: `github`, with host-facin
 - `upsert_github_issue` keys an issue by `<!-- everruns:finding:<fingerprint> -->` at the start of a bot-authored issue body among the newest 1,000 issues: open is updated, closed is left alone, missing is created. With `private_issues_only` it refuses public repositories.
 - `create_github_pull_request` exists only with `allow_pull_requests: true`. Head must be a branch of the same repository; draft by default; an open pull request from the same head is returned instead of a second one.
 - Only `Bot`-authored comments, reviews and issues are matched against markers, so a person cannot suppress a finding by pasting a marker.
-- Tools act as the identity in `acts_as` (`agent` default, `person`, `person_or_agent`) through `get_github_token`, and each call's token is limited to the one repository it names and that tool's permissions (read tools `pull_requests: read`; comment `issues` + `pull_requests: write`; review `pull_requests: write`; issue `issues: write`; pull request `pull_requests: write` + `contents: read`).
+- `merge_github_branch` exists only with `allow_merge: true`. It lands a pushed branch on the default branch of a repository whose Pull requests feature is off on GitHub, read on every call and failing closed. Fast-forward only, at the named head commit, refused while a check on that commit fails or runs. No setting names a repository.
+
+- Tools act as the identity in `acts_as` (`agent` default, `person`, `person_or_agent`) through `get_github_token`, and each call's token is limited to the one repository it names and that tool's permissions (read tools `pull_requests: read`; comment `issues` + `pull_requests: write`; review `pull_requests: write`; issue `issues: write`; pull request `pull_requests: write` + `contents: read`; branch merge `contents: write` + `checks: read`).
 - Arguments are validated (`owner/repo`, positive number) before any token is resolved or request sent.
 - Diffs are capped on a UTF-8 boundary; the result reports total size and truncation.
 
 ## `repositories` capability
 
-- Config: `repositories` (`repo`, optional `ref`, `access` `read` or `write`; at most 20, no duplicates), `add_repositories` (`off`, `read` default, `write`), `direct_push` (`repo`, `branch`; none by default), `branch_prefix`, `depth`, `commit_name`, `commit_email`, `acts_as`.
+- Config: `repositories` (`repo`, optional `ref`, `access` `read` or `write`; at most 20, no duplicates), `add_repositories` (`off`, `read` default, `write`), `branch_prefix`, `depth`, `commit_name`, `commit_email`, `acts_as`.
 - `repo_status` clones listed repositories that are missing, then lists every git checkout directly under the workspace root. `repo_add` exists unless `add_repositories` is `off`; `repo_push` exists only when a listed repository is writable or `add_repositories` is `write`.
 - Layout: `/workspace/<name>`, else `/workspace/<owner>-<name>` when the name holds another repository or other files. Clones are shallow (`depth`), record the starting branch as `everruns.base`, and writable ones start on the work branch `<branch_prefix><last 8 hex of the session id>`.
 - Tokens: one per operation through `get_github_token`, delivered with `exec_with_secret_file`. Clone and fetch ask `contents: read` for the repositories of one owner and require `permits_clone`; push asks `contents: write` for one repository and requires `permits_push`. Without installation-mint evidence nothing is delivered.
 - `repo_push` authorizes by repository name against the config, requires the checkout to be on the work branch, pushes `HEAD` to `refs/heads/<work branch>` at `https://github.com/<repo>.git` (never the checkout's `origin`), and never forces.
-- With `direct: true`, `repo_push` pushes `HEAD` to the branch `direct_push` names for that repository instead. The repository must be writable too; the branch comes only from the config, never from the checkout; a push that is not a fast-forward is refused by GitHub.
 - The credential helper answers only for host `github.com`; git hooks are disabled on these commands.
 - A repository's `AGENTS.md` (first 16 KiB) is returned with its first checkout.
 

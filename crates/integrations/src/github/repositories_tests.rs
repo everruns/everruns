@@ -13,7 +13,6 @@ use everruns_contracts::runtime::connection_services::UserConnectionResolver;
 use everruns_contracts::session_sandbox::SessionSandboxExecResponse;
 
 use super::*;
-use crate::github::repositories_config::DEFAULT_COMMIT_EMAIL;
 
 const TOKEN: &str = "ghs_repositorytoken456";
 
@@ -496,128 +495,6 @@ async fn push_is_refused_without_asking_for_a_token() {
     assert_eq!(fixture.requests().len(), asked);
 }
 
-fn direct_config() -> Value {
-    json!({
-        "add_repositories": "write",
-        "direct_push": [{ "repo": "Acme/App", "branch": "main" }]
-    })
-}
-
-#[tokio::test]
-async fn a_direct_push_lands_on_the_configured_branch() {
-    let fixture = Fixture::new(&["acme/app"]);
-    let config = direct_config();
-    let added = fixture
-        .ok(&config, "repo_add", json!({ "repo": "acme/app" }))
-        .await;
-    assert_eq!(added["direct_push_branch"], "main");
-    let branch = work_branch(&config, &fixture);
-    let app = fixture.checkout("app");
-    // The recorded base is the agent's to edit and decides nothing.
-    fixture.sh(
-        &app,
-        "echo change >> README.md && git commit -q -am change && git config everruns.base other",
-    );
-
-    let pushed = fixture
-        .ok(
-            &config,
-            "repo_push",
-            json!({ "repo": "acme/app", "direct": true }),
-        )
-        .await;
-    assert_eq!(pushed["branch"], "main");
-    let head = fixture.sh(&app, "git rev-parse HEAD");
-    let bare = fixture.bare("acme/app");
-    assert_eq!(fixture.sh(&bare, "git rev-parse refs/heads/main"), head);
-    let branches = fixture.sh(&bare, "git branch --list");
-    assert!(!branches.contains(&branch) && !branches.contains("other"));
-    // The token is as narrow as any push token.
-    assert_eq!(
-        fixture.requests().pop().unwrap().permissions,
-        BTreeMap::from([("contents".to_string(), "write".to_string())])
-    );
-}
-
-#[tokio::test]
-async fn a_direct_push_never_overwrites_commits_it_does_not_have() {
-    let fixture = Fixture::new(&["acme/app"]);
-    let config = direct_config();
-    fixture
-        .ok(&config, "repo_add", json!({ "repo": "acme/app" }))
-        .await;
-    let app = fixture.checkout("app");
-    fixture.sh(
-        &app,
-        "echo mine > mine.txt && git add . && git commit -q -m mine",
-    );
-    // Someone else lands a commit first.
-    let bare = fixture.bare("acme/app");
-    let theirs = fixture.sh(
-        &bare,
-        "c=$(git commit-tree -p main -m theirs 'main^{tree}') && \
-         git update-ref refs/heads/main $c && echo $c",
-    );
-    let push = json!({ "repo": "acme/app", "direct": true });
-
-    let error = fixture.error(&config, "repo_push", push.clone()).await;
-    assert!(error.contains("rebase"), "{error}");
-    assert_eq!(fixture.sh(&bare, "git rev-parse main"), theirs);
-
-    fixture
-        .ok(&config, "repo_sync", json!({ "repo": "acme/app" }))
-        .await;
-    fixture.sh(&app, "git rebase -q origin/main");
-    fixture.ok(&config, "repo_push", push).await;
-    assert_eq!(fixture.sh(&bare, "git rev-parse main~1"), theirs);
-}
-
-#[tokio::test]
-async fn a_direct_push_needs_both_the_setting_and_write_access() {
-    let fixture = Fixture::new(&["acme/app", "acme/lib"]);
-    // Listed for direct pushes, but only readable; and writable, not listed.
-    let config = json!({
-        "repositories": [{ "repo": "acme/app", "access": "write" }, { "repo": "acme/lib" }],
-        "direct_push": [{ "repo": "acme/lib", "branch": "main" }]
-    });
-    let status = fixture.ok(&config, "repo_status", json!({})).await;
-    let asked = fixture.requests().len();
-    for repo in ["acme/app", "acme/lib"] {
-        assert!(
-            repository(&status, repo)
-                .get("direct_push_branch")
-                .is_none()
-        );
-        let error = fixture
-            .error(
-                &config,
-                "repo_push",
-                json!({ "repo": repo, "direct": true }),
-            )
-            .await;
-        assert!(
-            error.contains("without a pull request") || error.contains("read-only"),
-            "{error}"
-        );
-    }
-    let error = fixture
-        .error(
-            &config,
-            "repo_push",
-            json!({ "repo": "acme/app", "direct": "main" }),
-        )
-        .await;
-    assert!(error.contains("true or false"), "{error}");
-    assert_eq!(fixture.requests().len(), asked, "no token was asked for");
-
-    let parsed = RepositoriesConfig::parse(&config).unwrap();
-    let block = environment_block(&parsed, fixture.context.session_id);
-    assert!(!block.contains("direct: true"), "{block}");
-    let parsed = RepositoriesConfig::parse(&direct_config()).unwrap();
-    let block = environment_block(&parsed, fixture.context.session_id);
-    assert!(block.contains("- `Acme/App`: `main`"), "{block}");
-}
-
 #[tokio::test]
 async fn a_push_the_app_may_not_make_says_which_permission_is_missing() {
     let fixture = Fixture::with_resolver(
@@ -796,18 +673,6 @@ fn config_is_validated() {
     assert!(valid(json!({ "depth": 0 })).is_err());
     assert!(valid(json!({ "commit_email": "a\nb" })).is_err());
     assert!(valid(json!({ "unknown": true })).is_err());
-    let direct = |entries: Value| valid(json!({ "direct_push": entries }));
-    assert!(direct(json!([{ "repo": "acme/app", "branch": "main" }])).is_ok());
-    assert!(direct(json!([{ "repo": "acme/app" }])).is_err());
-    assert!(direct(json!([{ "repo": "app", "branch": "main" }])).is_err());
-    assert!(direct(json!([{ "repo": "acme/app", "branch": "a..b" }])).is_err());
-    assert!(
-        direct(json!([
-            { "repo": "acme/app", "branch": "main" },
-            { "repo": "Acme/App", "branch": "next" }
-        ]))
-        .is_err()
-    );
     assert!(RepositoriesCapability.config_schema().is_some());
 }
 
@@ -852,10 +717,6 @@ fn only_a_writable_configuration_can_push() {
         &json!({ "repositories": [{ "repo": "acme/app", "access": "write" }] })
     ));
     assert!(can_push(&json!({ "add_repositories": "write" })));
-    // Naming a branch for direct pushes gives no access of its own.
-    assert!(!can_push(
-        &json!({ "direct_push": [{ "repo": "acme/app", "branch": "main" }] })
-    ));
     // A config that does not parse grants nothing.
     assert!(!can_push(&json!({ "repositories": "everything" })));
 }

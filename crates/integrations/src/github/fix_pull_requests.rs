@@ -88,6 +88,18 @@ pub(crate) fn parse_pull(arguments: &Value) -> Result<PullDraft, String> {
     })
 }
 
+/// A repository with its Pull requests feature off refuses with a bare status;
+/// say so, and name the way that works there.
+async fn why_not_created(client: &GitHubClient, repo: &str, error: String) -> String {
+    match client.repository(repo).await {
+        Ok(repository) if repository.has_pull_requests == Some(false) => {
+            "This repository has pull requests turned off. Land the pushed branch with merge_github_branch, or report the branch if you do not have that tool."
+                .into()
+        }
+        _ => error,
+    }
+}
+
 pub(crate) async fn open(client: &GitHubClient, pull: PullDraft) -> Result<Value, String> {
     let owner = pull.repo.split('/').next().unwrap_or_default();
     let existing = client
@@ -111,7 +123,11 @@ pub(crate) async fn open(client: &GitHubClient, pull: PullDraft) -> Result<Value
                 "draft": pull.draft,
             }),
         )
-        .await?;
+        .await;
+    let created = match created {
+        Ok(created) => created,
+        Err(error) => return Err(why_not_created(client, &pull.repo, error).await),
+    };
     Ok(json!({
         "action": "created",
         "number": created.number,
@@ -317,5 +333,29 @@ mod tests {
             (result["action"].as_str(), result["number"].as_u64()),
             (Some("existing"), Some(8))
         );
+    }
+
+    #[tokio::test]
+    async fn a_repository_without_pull_requests_names_the_other_way() {
+        for (pull_requests, expected) in [(false, "merge_github_branch"), (true, "404")] {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/repos/acme/app/pulls"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+                .mount(&server)
+                .await;
+            Mock::given(method("GET"))
+                .and(path("/repos/acme/app"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(
+                    json!({ "full_name": "acme/app", "has_pull_requests": pull_requests }),
+                ))
+                .mount(&server)
+                .await;
+            let client = GitHubClient::with_base_url("token".into(), server.uri());
+            let error = open(&client, parse_pull(&arguments()).unwrap())
+                .await
+                .unwrap_err();
+            assert!(error.contains(expected), "{pull_requests}: {error}");
+        }
     }
 }

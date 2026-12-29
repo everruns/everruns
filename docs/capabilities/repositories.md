@@ -26,11 +26,14 @@ The built-in [Coding](/built-ins/harnesses/coding/) harness includes it.
 | `repo_status` | Checks out the session's repositories that are not in `/workspace` yet, then reports every repository there: path, access, branch, uncommitted files, commits ahead of the base branch and commits not pushed. |
 | `repo_add` | Checks out another repository next to the ones already there. Not offered when `add_repositories` is `off`. |
 | `repo_sync` | Fetches a branch (the base branch by default) into `origin/<branch>` and reports how far the checkout is ahead and behind. It merges nothing. |
-| `repo_push` | Pushes the session's work branch of one writable repository. Never forces. Only offered when something is writable. With `direct: true` it pushes to the branch `direct_push` allows, without a pull request. |
+| `repo_push` | Pushes the session's work branch of one writable repository. Never forces. Only offered when something is writable. |
 
 Commits, diffs, merges and rebases are ordinary git in the shell. Open the pull
 request with `create_github_pull_request` from the
-[GitHub](/capabilities/github/) capability.
+[GitHub](/capabilities/github/) capability. A repository with pull requests
+turned off takes the branch through
+[`merge_github_branch`](/capabilities/github/#repositories-without-pull-requests)
+instead.
 
 ## Configuration
 
@@ -48,7 +51,6 @@ request with `create_github_pull_request` from the
 |---|---|---|
 | `repositories` | none | The repositories to check out. `access` is `read` (default) or `write`; `ref` is the branch to start from, the default branch when omitted. Up to 20. |
 | `add_repositories` | `read` | What the agent may do with a repository it adds itself: `off` (it cannot add any), `read`, or `write`. |
-| `direct_push` | none | Branches the agent may push to without a pull request, as `{ "repo": "acme/site", "branch": "main" }`, one per repository. See [Pushing without a pull request](#pushing-without-a-pull-request). |
 | `branch_prefix` | `everruns/` | Start of the work branch name. The session's short id is appended. |
 | `depth` | `200` | Commits of history to fetch. `repo_sync` can fetch more later. |
 | `commit_name`, `commit_email` | `Everruns Agent`, `agent@everruns.invalid` | Author of the agent's commits when the sandbox has no git identity. Set the email to your GitHub App's `<id>+<slug>[bot]@users.noreply.github.com` address to show the bot as author. |
@@ -101,33 +103,12 @@ not a repository.
 
 Writable repositories start on the session's work branch, `everruns/<short id>`
 by default, with the same name in every repository. Read-only repositories stay
-on their starting branch. Unless you allow [direct pushes](#pushing-without-a-pull-request),
-`repo_push` pushes the work branch and nothing else, so a change across repositories ends as one pull request per repository, all
+on their starting branch. `repo_push` pushes the work branch and nothing else,
+so a change across repositories ends as one pull request per repository, all
 from branches with the same name.
 
 The first time a repository is checked out, its `AGENTS.md` comes back with the
 result, so the agent reads each repository's own rules before changing it.
-
-## Pushing without a pull request
-
-Some repositories take commits straight on `main` and have pull requests turned
-off. Name each one, with its branch, in `direct_push`:
-
-```json
-{
-  "add_repositories": "write",
-  "direct_push": [{ "repo": "acme/site", "branch": "main" }]
-}
-```
-
-The agent still commits on its work branch, then calls `repo_push` with
-`direct: true`, and the commits land on `main`. The repository must be writable
-as well. A push never forces: when someone else pushed first, GitHub refuses it
-and the agent has to rebase. GitHub's branch rules still apply.
-
-No pull request means no review and no checks before the commits land, and a
-repository that deploys from `main` deploys them. Leave a repository out when
-you want to see its changes first.
 
 ## Authentication
 

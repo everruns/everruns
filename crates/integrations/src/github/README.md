@@ -62,6 +62,9 @@ assert_eq!(GitHubScoutCapability.id(), "github_scout");
 Capability config (`GitHubConfig`), both off by default:
 
 - `allow_pull_requests`: offer `create_github_pull_request`.
+- `allow_merge`: offer `mark_github_pull_request_ready`,
+  `merge_github_pull_request` and `merge_github_branch`. The last lands a pushed
+  branch where the repository has pull requests turned off on GitHub.
 - `private_issues_only`: `upsert_github_issue` refuses public repositories.
 
 All of them authenticate as the session's `github` connection. For an agent with
@@ -91,8 +94,7 @@ Several GitHub repositories in one sandbox:
 - `repo_add` brings in another repository, within the `add_repositories`
   setting.
 - `repo_sync` fetches a branch; `repo_push` pushes the session's work branch of
-  a writable repository, or with `direct: true` the branch that the
-  `direct_push` setting names for it.
+  a writable repository.
 - Every clone, fetch and push gets its own short-lived installation token for
   that one git command. Access is the capability's config, never the state of
   the checkout.

@@ -38,12 +38,12 @@ mod client;
 mod fix_pull_requests;
 mod framework;
 mod issues;
+mod merge_branches;
 mod merge_pull_requests;
 mod operation;
 pub use framework::{GitHub, GitHubTokenProvider, GitHubTokenRequest};
 mod pull_requests;
 mod repositories;
-mod repositories_config;
 mod repository_changes;
 mod reviews;
 mod tools;
@@ -60,13 +60,14 @@ use serde::{Deserialize, Serialize};
 use checkout::CheckoutGitHubPullRequestTool;
 use fix_pull_requests::CreateGitHubPullRequestTool;
 use issues::UpsertGitHubIssueTool;
+use merge_branches::MergeGitHubBranchTool;
 use merge_pull_requests::{MarkGitHubPullRequestReadyTool, MergeGitHubPullRequestTool};
 use pull_requests::{
     GetGitHubPullRequestDiffTool, GetGitHubPullRequestTool, UpsertGitHubCommentTool,
 };
 pub use repositories::{
-    AddRepositories, DirectPush, REPOSITORIES_CAPABILITY_ID, RepositoriesCapability,
-    RepositoriesConfig, RepositoryAccess, RepositoryEntry,
+    AddRepositories, REPOSITORIES_CAPABILITY_ID, RepositoriesCapability, RepositoriesConfig,
+    RepositoryAccess, RepositoryEntry,
 };
 pub use repository_changes::read_repository_changes;
 use reviews::SubmitGitHubReviewTool;
@@ -142,9 +143,12 @@ pub struct GitHubConfig {
     /// so the agent can take a pull request out of draft and merge it. GitHub
     /// must report it ready: no conflicts, required reviews in, every check
     /// passed. Protect the branch on GitHub to set what "ready" requires.
+    /// Also offer `merge_github_branch`, which lands a pushed branch on the
+    /// default branch of a repository that has pull requests turned off on
+    /// GitHub.
     /// The agent's own GitHub App also asks for Actions write, so it can
     /// re-run failed CI jobs on that work.
-    #[schemars(title = "Merge pull requests")]
+    #[schemars(title = "Merge changes")]
     pub allow_merge: bool,
     /// Refuse to file issues on public repositories, so findings such as
     /// vulnerabilities are never disclosed in a public issue.
@@ -219,6 +223,7 @@ impl Capability for GitHubCapability {
         if config.allow_merge {
             tools.push(Box::new(MarkGitHubPullRequestReadyTool { acts_as }));
             tools.push(Box::new(MergeGitHubPullRequestTool { acts_as }));
+            tools.push(Box::new(MergeGitHubBranchTool { acts_as }));
         }
         tools
     }
@@ -373,20 +378,21 @@ mod tests {
         let merge = [
             "mark_github_pull_request_ready",
             "merge_github_pull_request",
+            "merge_github_branch",
         ];
         let has = |names: &[String]| merge.map(|tool| names.contains(&tool.to_string()));
-        assert_eq!(has(&names(serde_json::json!({}))), [false, false]);
+        assert_eq!(has(&names(serde_json::json!({}))), [false; 3]);
         assert_eq!(
             has(&names(serde_json::json!({"allow_pull_requests": true}))),
-            [false, false],
+            [false; 3],
             "opening pull requests does not bring merging"
         );
         let enabled = names(serde_json::json!({"allow_merge": true}));
-        assert_eq!(has(&enabled), [true, true]);
+        assert_eq!(has(&enabled), [true; 3]);
         assert!(!enabled.contains(&"create_github_pull_request".to_string()));
         assert_eq!(
             has(&names(serde_json::json!({"allow_merge": "yes"}))),
-            [false, false]
+            [false; 3]
         );
     }
 

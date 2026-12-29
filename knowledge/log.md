@@ -2,8 +2,9 @@
 
 ## 2026-12-29
 
-- [Coding harness](harnesses/coding-harness.md): `direct_push` names repositories and branches an
-  agent may push to without a pull request; [TM-GITHUB-009](security/threat-model.md) covers it.
+- [GitHub model](integrations/github-model.md): an agent that may merge lands its branch directly
+  where the repository has pull requests turned off; no agent config names a repository.
+  Threat TM-GHAPP-016.
 
 - [Archived snapshot readers](execution/data-plane-v2/archived-restore.md): an explicit local-only compressed archive writer stages and verifies before durable create-only publication; plain defaults and Raft checkpoint encoding stay unchanged.
 
