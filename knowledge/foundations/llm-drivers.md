@@ -1142,7 +1142,7 @@ unrelated failures retain their classification. No thread cache is durable.
 
 See the [implementation](../../crates/drivers/drivers/src/anthropic/message_threads.rs),
 [wire tests](../../crates/drivers/drivers/tests/anthropic_message_threads_wire.rs),
-and [Framework session test](../../crates/everruns/tests/anthropic_message_threads.rs).
+and [Framework session test](../../crates/everruns/tests/consolidated/anthropic_message_threads.rs).
 The [live acceptance suite](../../crates/llm-tests/tests/provider_live/anthropic_message_threads.rs)
 must prove real provider state across delta-only text and tool turns, and recovery
 after a response ID is consumed. Missing credentials or silent unthreaded fallback

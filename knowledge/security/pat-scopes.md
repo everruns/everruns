@@ -463,7 +463,7 @@ Settled while building step 5:
   is reported unchanged.
 - **Test 7 runs against a stub server.** The CLI end-to-end job runs the
   server with `AUTH_MODE=none`, where no PAT exists, so
-  [`pat_scope_integration_test.rs`](../../crates/cli/tests/pat_scope_integration_test.rs)
+  [`pat_scope_integration_test.rs`](../../crates/cli/tests/consolidated/pat_scope_integration_test.rs)
   drives the built binary against a stub that answers with the server's
   problem document.
 - **No `login --read-only`.** It would need `/v1/platform/auth/cli/exchange` to accept

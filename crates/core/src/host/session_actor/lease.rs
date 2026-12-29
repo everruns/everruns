@@ -597,6 +597,44 @@ impl Lease {
         self.scan(false).await
     }
 
+    /// Turn inputs past the cursor and before `started_at`, where the open
+    /// turn of `own` started, that came after `own`. Leaves the cursor: the
+    /// caller moves it once the host knows they joined the turn.
+    pub(crate) async fn inputs_before(
+        &self,
+        started_at: i64,
+        own: MessageId,
+    ) -> Result<Vec<MessageId>> {
+        let mut inputs = Vec::new();
+        let mut after = self.cursor();
+        while after + 1 < started_at {
+            let journal = self
+                .store
+                .read_actor_journal(
+                    self.session_id,
+                    Some(i32::try_from(after).unwrap_or(i32::MAX)),
+                    self.page,
+                )
+                .await?;
+            for event in &journal.events {
+                if sequence(event) >= started_at {
+                    return Ok(inputs);
+                }
+                match turn_input(event) {
+                    // Input before the turn's own was never marked for it.
+                    Some(message_id) if message_id == own => inputs.clear(),
+                    Some(message_id) => inputs.push(message_id),
+                    None => {}
+                }
+            }
+            match journal.events.last() {
+                Some(last) if journal.has_more => after = sequence(last),
+                _ => break,
+            }
+        }
+        Ok(inputs)
+    }
+
     /// Move the cursor over events that are no turn's input (a resolution's
     /// writes, the turn's own events), stopping in front of the next input,
     /// so a release leaves the actor runnable only for real input.

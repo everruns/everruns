@@ -857,6 +857,8 @@ mod causal;
 #[cfg(feature = "local")]
 #[path = "hosted_sessions/members.rs"]
 mod members;
+#[path = "hosted_sessions/stopping_points.rs"]
+mod stopping_points;
 #[path = "hosted_sessions/turn_loop.rs"]
 mod turn_loop;
 

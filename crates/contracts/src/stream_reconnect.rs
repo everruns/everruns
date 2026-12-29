@@ -30,7 +30,7 @@ use futures::{Stream, StreamExt, stream};
 use crate::error::AgentLoopError;
 use crate::llm_retry::{LlmRetryConfig, RetryMetadata, remaining_retry_time, reserve_retry_wait};
 
-/// SSE item type produced by [`crate::sse::events`] over a response body.
+/// SSE item type produced by `reqwest::Response::bytes_stream().eventsource()`.
 pub type SseItem = Result<Event, EventStreamError<crate::http_transport::HttpError>>;
 
 /// A `'static` SSE event stream. Boxed so the returned stream is independent of
@@ -225,7 +225,9 @@ where
                 .or_else(|| Some(crate::rt::Instant::now()));
         }
         retry_metadata.absorb(metadata);
-        let events = Box::pin(crate::sse::events(response.into().bytes_stream()));
+        let events = Box::pin(crate::event_stream_bytes::event_stream(
+            response.into().bytes_stream(),
+        ));
 
         // Peek the first item: an immediate transport failure at stream open
         // (the observed "error decoding response body") lands here. Bound this

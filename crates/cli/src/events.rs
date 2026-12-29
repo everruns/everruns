@@ -191,7 +191,7 @@ impl<'a> EventStream<'a> {
             return Err(anyhow!("event stream refused ({status}): {body}"));
         }
         Ok(Box::pin(
-            everruns_contracts::sse::events(response.bytes_stream())
+            everruns_contracts::event_stream_bytes::event_stream(response.bytes_stream())
                 .map(|message| message.map_err(|error| anyhow!("event stream failed: {error}"))),
         ))
     }

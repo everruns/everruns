@@ -57,7 +57,7 @@ and test there and reference the threat ID it guards.
   `cargo deny check advisories` (config in `deny.toml`), enforced by
   `.github/workflows/licenses.yml` on PRs that touch Cargo or crate files. The
   advisories step gates against RustSec vulnerabilities and yanked crates
-  (vulnerabilities fail except for the qualified exception below; unmaintained
+  (vulnerabilities fail except for the qualified exceptions below; unmaintained
   advisories are not yet gated).
 - **Dependency updates**: handled by Dependabot (`.github/dependabot.yml`),
   which covers the `cargo`, `docker`, and `npm` ecosystems, with security alerts
@@ -73,6 +73,15 @@ and test there and reference the threat ID it guards.
   even for lockfile-only changes, and toolchain changes trigger that workflow.
   Remove the exception when the legacy upstream has
   a supported fix. Normal dependency updates retain the seven-day floor.
+- **Event stream parser exception**: `eventsource-stream` has no release that
+  fixes RUSTSEC-2026-0733, a panic on bytes a server controls. The exemption rests
+  on one constructor,
+  [`event_stream`](../../crates/contracts/src/event_stream_bytes.rs), that keeps
+  those bytes from the affected code. Clippy rejects any other constructor call in
+  the workspace, and the same scope check rejects a new dependent, another version
+  or a copied source in any committed lockfile. The published `everruns-sdk` calls
+  the parser directly, so it stays a dev-dependency, used by a load test against
+  our own server. Remove all of it once a fixed release exists.
 - **Alert visibility**: `.github/workflows/security-alerts.yml` publishes only
   aggregate code-scanning and Dependabot alert counts into a job log daily; alert
   details remain protected by the security-alert API's access control. The alert APIs are

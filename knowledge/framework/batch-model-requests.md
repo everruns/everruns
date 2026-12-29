@@ -67,8 +67,8 @@ automatic tool execution or transparent agent-loop durability is promised.
 - Demonstrate submission, process reconstruction, collection and cancellation in
   runnable real-provider examples, with deterministic tests at the public API.
 
-The [Anthropic acceptance suite](../../crates/everruns/tests/provider_batch.rs),
-[multi-provider suite](../../crates/everruns/tests/provider_batch_multi.rs) and
+The [Anthropic acceptance suite](../../crates/everruns/tests/consolidated/provider_batch.rs),
+[multi-provider suite](../../crates/everruns/tests/consolidated/provider_batch_multi.rs) and
 [classification example](../../crates/everruns/examples/batch_classification.rs)
 are the executable evidence for the lifecycle and recovery boundary.
 
@@ -89,5 +89,5 @@ The published Fireworks API exposes deletion without a cancellation contract;
 the batch cancellation operation therefore fails explicitly rather than deleting
 collectable state. The public guide owns provider-specific limits and partial
 result support. Native HTTP peers in the
-[additional-provider acceptance suite](../../crates/everruns/tests/provider_batch_additional.rs)
+[additional-provider acceptance suite](../../crates/everruns/tests/consolidated/provider_batch_additional.rs)
 cover these boundaries without paid calls.

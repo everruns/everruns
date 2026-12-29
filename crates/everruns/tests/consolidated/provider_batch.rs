@@ -1,6 +1,5 @@
 //! Offline acceptance tests of the public Framework API and real HTTP driver.
 //! Dedicated servers isolate timed-out responses and shared-client keepalive connections.
-#![cfg(feature = "anthropic")]
 
 use std::time::Duration;
 

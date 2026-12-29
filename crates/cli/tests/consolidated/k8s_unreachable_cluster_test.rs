@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 //! `everruns k8s destroy`, `status` and `health` for an install whose cluster does not answer, run as
 //! the built binary with stand-in `kubectl` and `helm` scripts

@@ -164,34 +164,7 @@ impl<A: RuntimeHostAdapter> CustomDrive<'_, A> {
     async fn enter(&mut self, plan: TurnPlan) -> Result<LoopStep<()>> {
         if matches!(plan, TurnPlan::ScheduleReason(_)) {
             self.read_log().await?;
-            let Some(output) = self.unfinished_output().await? else {
-                return Ok(LoopStep::Go(()));
-            };
-            // The process died between an output and the `reason.completed`
-            // after it. The calls never ran (they start only after it), so
-            // finish the step the way it would have.
-            let result = self.step_result(&output, 1, None).await?;
-            self.emit_reason_completed(
-                self.fresh_context(),
-                ReasonCompletedData::success(
-                    &output.text,
-                    true,
-                    output.tool_calls.len() as u32,
-                    None,
-                    None,
-                ),
-            )
-            .await?;
-            let plan = self.settle(result).await?;
-            return Ok(match self.advance(plan).await? {
-                LoopStep::Go(act) => {
-                    if let Some(act) = act {
-                        self.keep_results(&act).await?;
-                    }
-                    LoopStep::Go(())
-                }
-                LoopStep::Ended(end) => LoopStep::Ended(end),
-            });
+            return Ok(LoopStep::Go(()));
         }
         if let TurnPlan::ScheduleAct(act) = &plan {
             self.tally.tool_calls_count += act.input.tool_calls.len();
@@ -230,34 +203,6 @@ impl<A: RuntimeHostAdapter> CustomDrive<'_, A> {
             }
         }
         Ok(())
-    }
-
-    /// The turn's latest output, when it has calls without results.
-    async fn unfinished_output(&self) -> Result<Option<LoopOutput>> {
-        let messages = self.turn_messages().await?;
-        let Some(message) = messages
-            .iter()
-            .rev()
-            .find(|message| message.role == RuntimeMessageRole::Agent)
-        else {
-            return Ok(None);
-        };
-        let tool_calls: Vec<ToolCall> = message
-            .tool_calls()
-            .into_iter()
-            .filter(|call| !self.results.contains_key(&call.id))
-            .map(|call| ToolCall {
-                id: call.id.clone(),
-                name: call.name.clone(),
-                arguments: call.arguments.clone(),
-            })
-            .collect();
-        if tool_calls.is_empty() {
-            return Ok(None);
-        }
-        let mut output = LoopOutput::with_tools(message.text().unwrap_or_default(), tool_calls);
-        output.id = message.id;
-        Ok(Some(output))
     }
 
     async fn surface(&mut self) -> Result<&Surface> {

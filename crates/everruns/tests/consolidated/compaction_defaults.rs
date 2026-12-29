@@ -1,5 +1,4 @@
 //! Default harnesses and the no-harness Framework lane share managed continuity.
-#![cfg(feature = "builtins")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use everruns::hosting::{AgentBuild, MemoryHosting};
 use everruns::{Agent, Engine, Harness, Model, SessionId};
