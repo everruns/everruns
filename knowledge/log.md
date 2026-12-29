@@ -1,5 +1,9 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-29
+
+- [Archived snapshot readers](execution/data-plane-v2/archived-restore.md): verify streaming input before use, preserve seed bytes, and distinguish bounded transport buffers from whole-state memory.
+
 ## 2026-12-28
 
 - [Session sandbox](runtime-resources/session-sandbox.md): every sandbox request and start has a time

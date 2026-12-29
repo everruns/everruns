@@ -765,11 +765,16 @@ impl Shared {
 pub(crate) type Meta = SnapshotMeta<NodeId, openraft::BasicNode>;
 
 mod archive;
+#[cfg(test)]
+mod archive_transport_tests;
 mod snapshot_format;
 use archive::{Archiver, SnapshotStamp};
 pub use snapshot_format::decode_archived;
+#[cfg(test)]
+pub(crate) use snapshot_format::split_snapshot;
 pub(crate) use snapshot_format::{
-    archived_parts, open_snapshot_file, read_snapshot_file, split_snapshot, write_snapshot_file,
+    archived_parts, decode_archived_reader, open_snapshot_file, read_snapshot_file,
+    stage_archived_reader, write_snapshot_file, write_snapshot_stream,
 };
 
 /// The Raft-facing state machine.
