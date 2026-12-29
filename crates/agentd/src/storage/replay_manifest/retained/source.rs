@@ -8,7 +8,7 @@ use object_store::ObjectStoreExt;
 use serde::Deserialize;
 use sha2::Digest;
 
-use super::{Budget, EntryRoots, Replay};
+use super::{EntryRoots, Replay, ReplayBudget};
 use crate::restore::ShippedTip;
 use crate::restore_points::SnapshotCopy;
 use crate::state::Assembly;
@@ -16,7 +16,7 @@ use crate::store::Store;
 use crate::types::Entry;
 
 pub struct ReadBudget {
-    pub replay: Budget,
+    pub replay: ReplayBudget,
     pub ranges: usize,
     pub rows: usize,
     pub wal_bytes: u64,

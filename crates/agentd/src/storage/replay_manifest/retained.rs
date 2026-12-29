@@ -18,7 +18,7 @@ pub use source::{Observed, RangeSeal, ReadBudget, observe};
 
 /// Explicit whole-operation budgets, not a threshold for declaring refs empty.
 #[derive(Clone, Copy)]
-pub struct Budget {
+pub struct ReplayBudget {
     pub entries: usize,
     pub references: usize,
     pub commands: usize,
@@ -43,7 +43,7 @@ pub struct Replay {
     last: u64,
     parts: BTreeMap<uuid::Uuid, Assembly>,
     roots: Vec<EntryRoots>,
-    budget: Budget,
+    budget: ReplayBudget,
     max_assemblies: usize,
     failed: bool,
 }
@@ -52,7 +52,7 @@ impl Replay {
     pub fn new(
         base: u64,
         parts: BTreeMap<uuid::Uuid, Assembly>,
-        budget: Budget,
+        budget: ReplayBudget,
     ) -> anyhow::Result<Self> {
         let bytes = parts
             .values()

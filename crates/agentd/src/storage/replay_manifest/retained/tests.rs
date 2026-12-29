@@ -6,8 +6,8 @@ use everruns_contracts::typed_id::SessionId;
 mod recovery;
 mod source_guards;
 
-fn budget() -> Budget {
-    Budget {
+fn budget() -> ReplayBudget {
+    ReplayBudget {
         entries: 100,
         references: 4096,
         commands: 4096,
@@ -133,19 +133,19 @@ fn missing_tail_middle_or_unfinished_legacy_is_not_an_empty_closure() {
 #[test]
 fn budgets_poison_preparation_without_publishing_partial_refs() {
     for limits in [
-        Budget {
+        ReplayBudget {
             references: 256,
             ..budget()
         },
-        Budget {
+        ReplayBudget {
             pages: 2,
             ..budget()
         },
-        Budget {
+        ReplayBudget {
             encoded_bytes: 1,
             ..budget()
         },
-        Budget {
+        ReplayBudget {
             commands: 0,
             ..budget()
         },
@@ -167,7 +167,7 @@ fn budgets_poison_preparation_without_publishing_partial_refs() {
     let mut replay = Replay::new(
         0,
         BTreeMap::new(),
-        Budget {
+        ReplayBudget {
             assembly_bytes: 2,
             ..budget()
         },
