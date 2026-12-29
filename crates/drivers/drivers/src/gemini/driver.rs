@@ -41,7 +41,6 @@ mod streaming;
 use streaming::{ContinuationRequest, convert_gemini_stream};
 
 use async_trait::async_trait;
-use eventsource_stream::Eventsource;
 use futures::StreamExt;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};

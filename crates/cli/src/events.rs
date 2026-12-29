@@ -21,7 +21,6 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
-use eventsource_stream::Eventsource;
 use futures::{Stream, StreamExt};
 use serde::Deserialize;
 use serde_json::Value;
@@ -192,8 +191,7 @@ impl<'a> EventStream<'a> {
             return Err(anyhow!("event stream refused ({status}): {body}"));
         }
         Ok(Box::pin(
-            everruns_contracts::event_stream_bytes::skip_byte_order_mark(response.bytes_stream())
-                .eventsource()
+            everruns_contracts::event_stream_bytes::event_stream(response.bytes_stream())
                 .map(|message| message.map_err(|error| anyhow!("event stream failed: {error}"))),
         ))
     }

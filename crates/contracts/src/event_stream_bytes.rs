@@ -1,18 +1,34 @@
-//! Bytes of a server-sent event stream, made safe for the parser.
+//! The one place that builds a server-sent event parser.
 //!
-//! Decision: `eventsource-stream` 0.2.3 panics on a stream that starts with a
-//! UTF-8 byte order mark (RUSTSEC-2026-0733), which the event stream format
-//! allows and a server controls. No release has the fix, so every stream goes
-//! through [`skip_byte_order_mark`] before `eventsource()`. That is what the
-//! exception in `deny.toml` rests on; drop both once a fixed release exists.
+//! Decision: `eventsource-stream` 0.2.3 panics when the first text it reads
+//! starts with a UTF-8 byte order mark (RUSTSEC-2026-0733), and a server
+//! controls that text. No release has the fix, so [`event_stream`] feeds the
+//! parser a comment line of its own first. The parser looks for a mark only in
+//! its first text, so nothing a server sends reaches the code that panics. The
+//! one mark the format allows is removed here instead.
+//!
+//! The exception in `deny.toml` rests on this. `clippy.toml` rejects any other
+//! constructor call, and `scripts/test-nonworkspace-advisories.sh` checks who
+//! depends on the parser. Drop all of it once a fixed release exists.
 
 use bytes::Bytes;
+use eventsource_stream::{EventStream, Eventsource};
 use futures::{Stream, StreamExt, future, stream};
 
 const BYTE_ORDER_MARK: &[u8] = b"\xEF\xBB\xBF";
 
+/// The events of a server-sent event stream.
+#[allow(clippy::disallowed_methods)] // The comment line goes in first.
+pub fn event_stream<B: Into<Bytes>, E>(
+    body: impl Stream<Item = Result<B, E>>,
+) -> EventStream<impl Stream<Item = Result<Bytes, E>>> {
+    stream::iter([Ok(Bytes::from_static(b":\n"))])
+        .chain(skip_byte_order_mark(body))
+        .eventsource()
+}
+
 /// `body` without a leading UTF-8 byte order mark, also when chunks split it.
-pub fn skip_byte_order_mark<B: Into<Bytes>, E>(
+fn skip_byte_order_mark<B: Into<Bytes>, E>(
     body: impl Stream<Item = Result<B, E>>,
 ) -> impl Stream<Item = Result<Bytes, E>> {
     // The first bytes, until they tell whether they are a mark.
@@ -47,13 +63,11 @@ pub fn skip_byte_order_mark<B: Into<Bytes>, E>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use eventsource_stream::Eventsource;
 
     async fn events(chunks: &[&'static [u8]]) -> Vec<String> {
         let body = stream::iter(chunks.to_vec())
             .map(|chunk| Ok::<_, std::io::Error>(Bytes::from_static(chunk)));
-        skip_byte_order_mark(body)
-            .eventsource()
+        event_stream(body)
             .map(|event| event.unwrap().data)
             .collect()
             .await
@@ -78,5 +92,19 @@ mod tests {
             events(&[b"data: a\n\n", b"data: \xEF\xBB\xBFb\n\n"]).await,
             ["a", "\u{feff}b"]
         );
+    }
+
+    /// Only the first mark belongs to the format. The parser itself panics on
+    /// the second, so this covers what the advisory is about.
+    #[tokio::test]
+    async fn repeated_byte_order_marks_never_reach_the_code_that_panics() {
+        const MARKS: &[u8] = b"\xEF\xBB\xBF\xEF\xBB\xBF\xEF\xBB\xBFdata: a\n\ndata: b\n\n";
+        for (marks, expected) in [(1, vec!["a", "b"]), (2, vec!["b"]), (3, vec!["b"])] {
+            let body = &MARKS[(3 - marks) * 3..];
+            for split in 0..=body.len() {
+                let (start, rest) = body.split_at(split);
+                assert_eq!(events(&[start, rest]).await, expected, "{marks} at {split}");
+            }
+        }
     }
 }

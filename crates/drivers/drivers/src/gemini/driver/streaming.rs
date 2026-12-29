@@ -42,8 +42,7 @@ pub(super) fn convert_gemini_stream(
     state.can_continue = continuation.is_some();
     // THREAT[TM-TOOL-038]: decode UTF-8 and SSE framing before parsing provider JSON. Transport chunks
     // may split a character, line or event anywhere.
-    let event_stream =
-        everruns_contracts::event_stream_bytes::skip_byte_order_mark(byte_stream).eventsource();
+    let event_stream = everruns_contracts::event_stream_bytes::event_stream(byte_stream);
     Box::pin(futures::stream::unfold(
         (event_stream, state, continuation),
         |(mut stream, mut state, mut continuation)| async move {
@@ -106,9 +105,7 @@ pub(super) fn convert_gemini_stream(
                                 state.retry_metadata.get_or_insert_default().absorb(retries);
                             }
                             state.next_hop();
-                            stream =
-                                everruns_contracts::event_stream_bytes::skip_byte_order_mark(bytes)
-                                    .eventsource();
+                            stream = everruns_contracts::event_stream_bytes::event_stream(bytes);
                         }
                         Err(error) => state.fail(error),
                     }
