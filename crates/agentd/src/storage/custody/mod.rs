@@ -26,3 +26,5 @@ pub(crate) use append::AppendCustody;
 
 #[cfg(test)]
 mod lifecycle_tests;
+#[cfg(test)]
+mod purge_tests;

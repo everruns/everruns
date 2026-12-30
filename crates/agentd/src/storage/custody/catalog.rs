@@ -8,6 +8,7 @@ use everruns::sqlite::{self, OptionalExtension, params};
 use uuid::Uuid;
 
 mod bases;
+mod coverage;
 mod fences;
 mod frames;
 mod objects;
@@ -112,6 +113,7 @@ impl Catalog {
         sources::schema(&tx)?;
         fences::schema(&tx)?;
         bases::schema(&tx)?;
+        coverage::schema(&tx)?;
         let store = *Uuid::new_v4().as_bytes();
         tx.execute("INSERT INTO metadata VALUES(1,?1,1)", params![&store])?;
         tx.commit()?;
@@ -202,6 +204,7 @@ impl Catalog {
             sources::validate(&db)?;
             fences::validate(&db)?;
             bases::validate(&db)?;
+            coverage::validate(&db)?;
         }
         let gate = Gate {
             _lock: lock,

@@ -1016,6 +1016,10 @@ impl RaftLogStorage<TypeConfig> for Wal {
 
     async fn purge(&mut self, log_id: LogId) -> Result<(), StorageError> {
         let started = std::time::Instant::now();
+        #[cfg(unix)]
+        if let Some(custody) = &self.custody {
+            custody.wait_primary(log_id).await.map_err(io_err)?;
+        }
         let result = self
             .blocking(move |wal| {
                 let mut inner = wal.inner.lock();

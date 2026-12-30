@@ -183,11 +183,16 @@ impl Gate {
         stored_ms: i64,
     ) -> anyhow::Result<()> {
         self.identity()?;
-        let count = self.db.execute(
+        let tx = self.db.unchecked_transaction()?;
+        let (scope,first,last):(Vec<u8>,i64,i64)=tx.query_row("SELECT scope,first_index,last_index FROM sources WHERE name=?1 AND sha256=?2 AND scope IS ?3",
+            params![name,&hash,self.scope.as_ref().map(|s|s.as_slice())],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
+        let count = tx.execute(
             "UPDATE sources SET live=1,stored=coalesce(stored,?4) WHERE name=?1 AND sha256=?2 AND scope IS ?3",
             params![name, &hash, self.scope.as_ref().map(|s| s.as_slice()),stored_ms],
         )?;
         anyhow::ensure!(count == 1, "WAL publication identity changed");
+        super::coverage::published(&tx, &scope, first, last)?;
+        tx.commit()?;
         Ok(())
     }
 

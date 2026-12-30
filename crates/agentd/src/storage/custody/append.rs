@@ -16,4 +16,25 @@ impl AppendCustody {
             .and_then(|gate| gate.bind_entries(entries))
             .map_err(std::io::Error::other)
     }
+
+    /// A checkpoint is local durability, not proof that primary recovery can
+    /// bridge it. Wait outside the WAL I/O mutex and the store Gate so shipping
+    /// can catch up. Cancellation leaves the original local log intact.
+    pub(crate) async fn wait_primary(&self, through: crate::types::LogId) -> std::io::Result<()> {
+        loop {
+            let gate = self
+                .catalog
+                .acquire()
+                .await
+                .map_err(std::io::Error::other)?;
+            let ready = tokio::task::spawn_blocking(move || gate.durable_through(through))
+                .await
+                .map_err(std::io::Error::other)?
+                .map_err(std::io::Error::other)?;
+            if ready {
+                return Ok(());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    }
 }
