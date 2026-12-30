@@ -36,10 +36,8 @@ jobs:
         include:
           - name: Daytona Live API Tests
             command: cargo test -p everruns-integrations --features daytona-live-tests --test daytona_live_api_test --test daytona_live_openapi_test -- --test-threads=1
-          # Browserless Live API Tests are out of the sweep: the account runs on
-          # a small credit allowance, so its live job runs only when the
-          # integration changes or on manual dispatch of
-          # browserless-integration.yml.
+          # Browserless is experimental and its live suite needs a paid plan, so
+          # no workflow runs it (scripts/test-ci-sandbox-live-filter.sh).
           - name: Brave Search API Tests
             command: cargo test -p everruns-integrations --features brave-search-integration
           - name: TypeSafe System One API Tests

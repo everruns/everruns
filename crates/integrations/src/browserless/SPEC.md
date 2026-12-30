@@ -10,7 +10,7 @@ Two operating modes:
 
 Both modes use the network guard below. The REST endpoints remain only as a fallback for Browserless cloud tokens that cannot open CDP sessions.
 
-**Status**: Available (All environments)
+**Status**: Experimental (available in all environments, no feature flag). The capability may change, and nothing in CI checks it against the live service.
 
 ## Architecture
 
@@ -262,7 +262,7 @@ Tests against the real Browserless API require `BROWSERLESS_TOKEN` in Doppler. G
 doppler run -- cargo test -p everruns-integrations --features browserless-live-tests
 ```
 
-CI keeps Browserless live coverage off `pull_request`. The account runs on a small credit allowance, so `.github/workflows/browserless-integration.yml` runs the live suite only on pushes to `main` that change `crates/integrations/src/browserless/**` or `crates/integrations/tests/browserless_*.rs` (docs excluded), and on manual `workflow_dispatch`. It is not part of `ci.yml` or the weekly `integration-live-sweep.yml`; `scripts/test-ci-sandbox-live-filter.sh` enforces this.
+No CI workflow runs them: part of the suite needs a paid Browserless plan (guarded browser contexts use a third-party proxy, which other plans refuse). `scripts/test-ci-sandbox-live-filter.sh` keeps it that way. Run them by hand when you change the integration. The offline unit and wiremock tests run in `ci.yml`.
 
 ## Crate Structure
 
