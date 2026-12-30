@@ -6,6 +6,8 @@ use crate::{restore_points::SnapshotCopy, store::Store};
 use object_store::ObjectStoreExt;
 use std::collections::BTreeMap;
 mod activate;
+#[cfg(test)]
+mod fixture;
 mod seed;
 
 pub(in crate::storage::custody) struct PreparedRebuild {

@@ -148,6 +148,9 @@ impl Gate {
                 )?;
             }
             tx.commit()?;
+            // Only the durable all-owner handoff can abandon attempts at the
+            // SAME index. Ordinary live publication uncertainty is untouched.
+            self.retire_rebuild_attempts(&scope, &selected, &gone, budget)?;
             self.unlink_retired_bases(store, &scope, &mut budget, &mut done)?;
             if let Some(first) = first {
                 self.unlink_old_sources(store, &scope, first, &mut budget, &mut done)?;

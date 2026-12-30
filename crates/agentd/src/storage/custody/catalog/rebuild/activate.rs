@@ -42,6 +42,12 @@ impl SeededRebuild {
             let owner=gate.frozen.as_ref().ok_or_else(||anyhow::anyhow!("native activation owner absent"))?;
             let stamp=owner.stamp()?;
             let members=serde_json::to_vec(&plan.members.keys().copied().collect::<Vec<_>>())?;
+            // Before activation, the target can contain only this owned
+            // rebuild's provisional bases, never live commands or WAL.
+            let marker=format!("-{}_zstd1_",plan.owner.to_string().replace('-',"_"));
+            let foreign:bool=gate.db.query_row("SELECT EXISTS(SELECT 1 FROM intents WHERE scope=?1) OR EXISTS(SELECT 1 FROM sources WHERE scope=?1) OR EXISTS(SELECT 1 FROM bases WHERE scope=?1 AND (log<>?2 OR idx<>?3 OR instr(name,?4)=0 OR live=2))",
+                params![&target_scope,&super::super::sources::log_bytes(plan.log),i64::try_from(plan.log.index)?,&marker],|row|row.get(0))?;
+            anyhow::ensure!(!foreign,"native activation target contains history outside its owned rebuild");
             let tx=gate.db.transaction_with_behavior(sqlite::TransactionBehavior::Immediate)?;
             tx.execute("INSERT INTO closed_scopes(scope,shard,successor,owner,tip,base,sha,bytes,closed_ms,expired,excluded_partial) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,0,?10)",
                 params![&plan.scope,shard,&target_scope,plan.owner.as_bytes(),&super::super::sources::log_bytes(plan.log),&base.ticket.name,&base.ticket.sha256,i64::try_from(base.bytes)?,closed,prepared.excluded_partial_assemblies.map(i64::try_from).transpose()?])?;

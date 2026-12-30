@@ -394,6 +394,7 @@ async fn guarded_rebuild_writer_renews_real_primary_state_and_reuses_durable_arc
     assert_eq!(prepared.excluded_partial_assemblies, Some(1));
     let copy = prepared.copy.clone();
     let plan = prepared.plan.clone();
+    let abandoned_name = prepared.unlinked_attempt_for_test().unwrap();
     {
         let preview = prepared.preview().await.unwrap();
         let restored = &preview.state.sessions[&session];
@@ -622,6 +623,13 @@ async fn guarded_rebuild_writer_renews_real_primary_state_and_reuses_durable_arc
     assert_eq!(
         swept.deleted, 1,
         "only actual orphan is reclaimable inside the closed restore window"
+    );
+    assert!(
+        !Catalog::open(&primary.path().join(".custody"))
+            .unwrap()
+            .has_base_for_test(&abandoned_name)
+            .unwrap(),
+        "completed handoff must release its unlinked same-index attempt"
     );
     let historical = crate::restore::state_at(&view, 0, Some(old_clock))
         .await

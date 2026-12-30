@@ -56,6 +56,60 @@ impl Gate {
         }
         anyhow::bail!("closed successor chain exceeds bound")
     }
+    pub(super) fn retire_rebuild_attempts(
+        &self,
+        scope: &Scope,
+        selected: &[SnapshotCopy],
+        gone: &[SnapshotCopy],
+        budget: usize,
+    ) -> anyhow::Result<()> {
+        let receipt: Option<(Vec<u8>, Vec<u8>)> = self
+            .db
+            .query_row(
+                "SELECT owner,tip FROM closed_scopes WHERE successor=?1",
+                params![scope],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((owner, tip)) = receipt else {
+            return Ok(());
+        };
+        let owner = Uuid::from_slice(&owner)?;
+        let log = super::super::fences::decode(&tip)?;
+        if !selected
+            .iter()
+            .any(|copy| copy.index >= log.index && !gone.contains(copy))
+        {
+            return Ok(());
+        }
+        // The new generation had no live actor before this handoff. These
+        // exact-owner attempts were never visible through the ordinary Store.
+        // A delayed worker still owns the obsolete recovery fence and cannot
+        // publish once activation has committed. Keep roots through unlink.
+        let marker = format!("-{}_zstd1_", owner.to_string().replace('-', "_"));
+        let names = {
+            let mut query=self.db.prepare("SELECT name FROM bases WHERE scope=?1 AND live=0 AND idx=?2 AND log=?3 AND instr(name,?4)>0 ORDER BY name LIMIT ?5")?;
+            query
+                .query_map(
+                    params![
+                        scope,
+                        i64::try_from(log.index)?,
+                        &tip,
+                        &marker,
+                        i64::try_from(budget)?
+                    ],
+                    |r| r.get::<_, String>(0),
+                )?
+                .collect::<Result<Vec<_>, _>>()?
+        };
+        for name in names {
+            self.db.execute(
+                "UPDATE bases SET live=2 WHERE name=?1 AND scope=?2 AND live=0",
+                params![name, scope],
+            )?;
+        }
+        Ok(())
+    }
     pub(super) fn reap_closed_intents(
         &self,
         scope: &Scope,
@@ -90,3 +144,6 @@ impl Gate {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;
