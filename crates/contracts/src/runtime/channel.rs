@@ -689,10 +689,77 @@ impl ApprovalPrompt {
     }
 }
 
+/// A permission the turn waits for a person to allow, as a channel shows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PermissionPrompt {
+    /// The open request an answer names.
+    pub request_id: String,
+    /// The call it holds back.
+    pub tool: String,
+    pub request: crate::permissions::PermissionRequest,
+}
+
+impl PermissionPrompt {
+    /// The facts and the agent's note as plain text, for a platform that
+    /// draws them as one block. The note is always marked as the agent's.
+    pub fn text(&self) -> String {
+        use crate::permissions::PermissionDetail as D;
+        let request = &self.request;
+        let mut lines = vec![match &request.target {
+            Some(target) => format!("{} on {}", request.title, target.id),
+            None => request.title.clone(),
+        }];
+        if let Some(person) = &request.requested_for {
+            lines.push(format!("Asked for by: {person}"));
+        }
+        for detail in &request.details {
+            match detail {
+                D::Fields { fields } => lines.extend(
+                    fields
+                        .iter()
+                        .map(|field| format!("{}: {}", field.label, field.value)),
+                ),
+                D::Text { text } => lines.push(text.clone()),
+                D::List { title, items } => {
+                    lines.extend(title.clone());
+                    lines.extend(items.iter().map(|item| format!("• {item}")));
+                }
+                D::Link { url, label } => lines.push(format!("{label}: {url}")),
+                D::File { path, name } => {
+                    lines.push(format!("File: {}", name.as_ref().unwrap_or(path)));
+                }
+                // Better read on the full card than squeezed into a line.
+                D::Table { .. } | D::Diff { .. } | D::Image { .. } => {}
+            }
+        }
+        if let Some(reason) = &request.reason {
+            lines.push(format!("The agent says: {reason}"));
+        }
+        if !request.approvers.roles.is_empty() {
+            lines.push(format!(
+                "Can be allowed by: {}",
+                request.approvers.roles.join(", ")
+            ));
+        }
+        lines.join("\n")
+    }
+}
+
 /// Draws an approval prompt in a conversation. An answer comes back as the
 /// next user message on the session, so no answer path is needed here.
 #[async_trait]
 pub trait ChannelApprovalPrompt: Send + Sync {
+    /// Show a permission the turn waits on. The answer names the request; the
+    /// default shows nothing and leaves it to the console.
+    async fn permission(
+        &self,
+        _session_id: SessionId,
+        _prompt: &PermissionPrompt,
+        _context: &DeliveryContext,
+    ) -> DeliveryResult {
+        DeliveryResult::Ok
+    }
+
     async fn prompt(
         &self,
         session_id: SessionId,

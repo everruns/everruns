@@ -12,6 +12,11 @@
 //! - Opened material is kept in memory for [`KEEP`], so a turn's steps do
 //!   not go back to the directory shard, and a key rotation reaches running
 //!   sessions within that time. It is never written anywhere.
+//! - An agent or a session may override the key and nothing else: a
+//!   [`KEY_KIND`] connection in its scope names the secret, and every other
+//!   setting stays the namespace provider's. An `llm_provider` connection in
+//!   a scope, which a secret's `bind` makes, still replaces the provider
+//!   whole. One scope holds one or the other (`install/providers.rs`).
 //! - A lookup without a session (the Engine checks, when it builds an
 //!   agent, that something serves its provider) answers a provider with no
 //!   key and no endpoint: whether the org has that provider is the control
@@ -35,6 +40,15 @@ use parking_lot::Mutex;
 pub use everruns_contracts::dataplane::{
     LLM_PROVIDER as KIND, LlmProviderSettings as Settings, llm_provider_connection as connection_id,
 };
+
+/// The connection kind of a key-only override: its token secret is the key,
+/// it has no settings.
+pub const KEY_KIND: &str = "llm_provider_key";
+
+/// The key-only override of `provider`, before its scope is added.
+pub fn key_connection_id(provider: &str) -> String {
+    format!("llm-key:{}", ProviderKey::new(provider))
+}
 
 /// How long opened provider material is reused.
 const KEEP: Duration = Duration::from_secs(30);
@@ -193,19 +207,74 @@ pub trait OrgMaterial: Send + Sync {
     }
 }
 
-/// (org, key) -> the provider, opened, and when.
-type Opened = lru::LruCache<(String, String), (Instant, Option<ProviderConfig>)>;
+/// What a connection in one scope says about a provider, opened.
+#[derive(Clone)]
+enum Material {
+    Provider(Box<ProviderConfig>),
+    /// Only the key; an empty secret is no key.
+    Key(Option<String>),
+}
+
+/// (org, connection) -> what it says, opened, and when.
+type Opened = lru::LruCache<(String, String), (Instant, Option<Material>)>;
+
+/// Read and open `org`'s connection `id`.
+async fn open_material(
+    material: &dyn OrgMaterial,
+    org: &str,
+    id: &str,
+) -> Result<Option<Material>> {
+    let Some(connection) = material.connection(org, id).await.map_err(unavailable)? else {
+        return Ok(None);
+    };
+    if connection.kind != KIND && connection.kind != KEY_KIND {
+        return Ok(None);
+    }
+    // A driver that needs no credential has a provider without a secret.
+    let key = if connection.token_secret_id.is_empty() {
+        None
+    } else {
+        let secret = material
+            .secret(org, &connection.token_secret_id)
+            .await
+            .map_err(unavailable)?;
+        let key = String::from_utf8(secret).map_err(|_| unavailable("its secret is not text"))?;
+        (!key.is_empty()).then_some(key)
+    };
+    if connection.kind == KEY_KIND {
+        return Ok(Some(Material::Key(key)));
+    }
+    let settings: Settings = serde_json::from_value(connection.settings).map_err(unavailable)?;
+    Ok(Some(Material::Provider(Box::new(settings.config(key)))))
+}
+
+/// `org`'s own provider, opened now rather than from the cache.
+pub(crate) async fn open(
+    material: &dyn OrgMaterial,
+    org: &str,
+    provider: &str,
+) -> Result<Option<ProviderConfig>> {
+    Ok(
+        match open_material(material, org, &connection_id(provider)).await? {
+            Some(Material::Provider(config)) => Some(*config),
+            _ => None,
+        },
+    )
+}
 
 /// The providers of the orgs whose turns run here.
 pub struct OrgProviders {
     material: OnceLock<Weak<dyn OrgMaterial>>,
     opened: Mutex<Opened>,
+    /// Providers the host serves itself, which need no org material.
+    hosted: OnceLock<Vec<String>>,
 }
 
 impl Default for OrgProviders {
     fn default() -> Self {
         Self {
             material: OnceLock::new(),
+            hosted: OnceLock::new(),
             opened: Mutex::new(Opened::new(
                 std::num::NonZeroUsize::new(10_000).unwrap_or(std::num::NonZeroUsize::MIN),
             )),
@@ -221,52 +290,31 @@ impl OrgProviders {
 
     /// As the Engine takes them, with every driver this build has.
     pub fn host_providers(self: &Arc<Self>, host: &dyn crate::host::Host) -> HostProviders {
-        HostProviders::shared(self.clone(), drivers(host))
+        let drivers = drivers(host);
+        let _ = self.hosted.set(drivers.registered_provider_ids());
+        HostProviders::shared(self.clone(), drivers)
     }
 
     fn material(&self) -> Option<Arc<dyn OrgMaterial>> {
         self.material.get().and_then(Weak::upgrade)
     }
 
-    /// `org`'s provider `key`, opened: its binding in `scope`, or the
-    /// org's own when `None`.
-    async fn of(
-        &self,
-        org: &str,
-        key: &ProviderKey,
-        scope: Option<&str>,
-    ) -> Result<Option<ProviderConfig>> {
-        let base = connection_id(key.as_str());
-        let id = scope.map_or_else(
-            || base.clone(),
-            |scope| crate::install::scoped(&base, scope),
-        );
-        let slot = (org.to_owned(), id.clone());
-        if let Some((at, config)) = self.opened.lock().get(&slot)
+    /// `org`'s connection `id`, opened, at most [`KEEP`] old.
+    async fn of(&self, org: &str, id: String) -> Result<Option<Material>> {
+        let slot = (org.to_owned(), id);
+        if let Some((at, opened)) = self.opened.lock().get(&slot)
             && at.elapsed() < KEEP
         {
-            return Ok(config.clone());
+            return Ok(opened.clone());
         }
         let Some(material) = self.material() else {
             return Ok(None);
         };
-        let config = match material.connection(org, &id).await.map_err(unavailable)? {
-            Some(connection) if connection.kind == KIND => {
-                let settings: Settings =
-                    serde_json::from_value(connection.settings).map_err(unavailable)?;
-                let secret = material
-                    .secret(org, &connection.token_secret_id)
-                    .await
-                    .map_err(unavailable)?;
-                let key = String::from_utf8(secret).map_err(unavailable)?;
-                Some(settings.config((!key.is_empty()).then_some(key)))
-            }
-            _ => None,
-        };
+        let opened = open_material(material.as_ref(), org, &slot.1).await?;
         self.opened
             .lock()
-            .put(slot, (Instant::now(), config.clone()));
-        Ok(config)
+            .put(slot, (Instant::now(), opened.clone()));
+        Ok(opened)
     }
 }
 
@@ -290,6 +338,13 @@ pub fn drivers(host: &dyn crate::host::Host) -> DriverRegistry {
     everruns_llmsim::register_driver(&mut drivers);
     host.register_drivers(&mut drivers);
     drivers
+}
+
+fn with_key(mut config: ProviderConfig, key: Option<Option<String>>) -> ProviderConfig {
+    if let Some(key) = key {
+        config.api_key = key;
+    }
+    config
 }
 
 fn unavailable(error: impl std::fmt::Display) -> AgentLoopError {
@@ -320,13 +375,48 @@ impl ProviderStore for OrgProviders {
         let Some(org) = material.tenant(session) else {
             return Ok(None);
         };
-        // A session's own key, then its agent's, then its org's.
+        // The session's scope, then its agent's, then the org itself: the
+        // first key found is used, with the first whole provider found.
+        let whole = connection_id(provider.as_str());
+        let only_key = key_connection_id(provider.as_str());
+        let mut key = None;
         for scope in material.scopes(session) {
-            if let Some(config) = self.of(&org, provider, Some(&scope)).await? {
-                return Ok(Some(config));
+            let (own, over) = tokio::try_join!(
+                self.of(&org, crate::install::scoped(&whole, &scope)),
+                self.of(&org, crate::install::scoped(&only_key, &scope)),
+            )?;
+            if key.is_none()
+                && let Some(Material::Key(found)) = over
+            {
+                key = Some(found);
+            }
+            if let Some(Material::Provider(config)) = own {
+                return Ok(Some(with_key(*config, key)));
             }
         }
-        self.of(&org, provider, None).await
+        if let Some(Material::Provider(config)) = self.of(&org, whole.clone()).await? {
+            return Ok(Some(with_key(*config, key)));
+        }
+        // Decision: a missing provider is never remembered. Someone who reads
+        // that it is missing creates it and tries again at once; a remembered
+        // miss would keep telling them to create it. Missing overrides stay
+        // remembered: almost every session has none, at each model call.
+        self.opened.lock().pop(&(org.clone(), whole));
+        if self
+            .hosted
+            .get()
+            .is_some_and(|ids| ids.iter().any(|id| id == provider.as_str()))
+        {
+            return Ok(None);
+        }
+        // Decision: say what is missing. `None` reaches the session as an
+        // internal error, and its author reads "try again later". The words
+        // "missing API key" classify as `provider_misconfigured`, which a
+        // client can act on.
+        Err(AgentLoopError::config(format!(
+            "missing API key: namespace {org:?} has no model provider {provider:?}",
+            provider = provider.as_str(),
+        )))
     }
 
     async fn get_provider_config(&self, provider: &ProviderKey) -> Result<Option<ProviderConfig>> {
@@ -426,12 +516,146 @@ mod tests {
         let shape = providers.get_provider_config(&key).await.unwrap().unwrap();
         assert_eq!((shape.api_key, shape.base_url), (None, None));
         let missing = ProviderKey::new("anthropic");
+        let error = providers
+            .get_provider_config_for_session(&missing, SessionId::new())
+            .await
+            .unwrap_err()
+            .to_string();
         assert!(
-            providers
-                .get_provider_config_for_session(&missing, SessionId::new())
-                .await
-                .unwrap()
-                .is_none()
+            error.contains("anthropic") && error.contains("org-a"),
+            "{error}"
         );
+        let shown = everruns_contracts::user_facing_error::classify_runtime_error_message(
+            &error,
+            &Default::default(),
+        );
+        assert_eq!(shown.code, "provider_misconfigured");
+    }
+
+    /// Connections by id, each a kind and its settings; a secret opens as
+    /// `value-of-{id}`.
+    struct Scoped(Vec<(&'static str, &'static str, serde_json::Value)>);
+
+    #[async_trait::async_trait]
+    impl OrgMaterial for Scoped {
+        fn tenant(&self, _session: SessionId) -> Option<String> {
+            Some("shop".into())
+        }
+
+        fn scopes(&self, _session: SessionId) -> Vec<String> {
+            vec!["session.s".into(), "agent.a".into()]
+        }
+
+        async fn connection(&self, _org: &str, id: &str) -> anyhow::Result<Option<Connection>> {
+            Ok(self
+                .0
+                .iter()
+                .find(|(found, ..)| *found == id)
+                .map(|(id, kind, settings)| Connection {
+                    connection_id: (*id).into(),
+                    kind: (*kind).into(),
+                    settings: settings.clone(),
+                    token_secret_id: if settings["provider_type"] == "llmsim" {
+                        String::new()
+                    } else {
+                        (*id).into()
+                    },
+                    refresh_owner: Default::default(),
+                }))
+        }
+
+        async fn secret(&self, _org: &str, secret_id: &str) -> anyhow::Result<Vec<u8>> {
+            anyhow::ensure!(!secret_id.is_empty(), "no secret");
+            Ok(format!("value-of-{secret_id}").into_bytes())
+        }
+    }
+
+    async fn resolved(
+        connections: Vec<(&'static str, &'static str, serde_json::Value)>,
+    ) -> ProviderConfig {
+        let providers = Arc::new(OrgProviders::default());
+        let material: Arc<dyn OrgMaterial> = Arc::new(Scoped(connections));
+        providers.bind(Arc::downgrade(&material));
+        providers
+            .get_provider_config_for_session(&ProviderKey::new("main"), SessionId::new())
+            .await
+            .unwrap()
+            .unwrap()
+    }
+
+    fn provider(base_url: &str) -> serde_json::Value {
+        serde_json::json!({
+            "provider_key": "main", "provider_type": "openai", "base_url": base_url,
+        })
+    }
+
+    /// `Scoped`, whose connections can be added while it runs.
+    struct Growing(Mutex<Scoped>);
+
+    #[async_trait::async_trait]
+    impl OrgMaterial for Growing {
+        fn tenant(&self, _session: SessionId) -> Option<String> {
+            Some("shop".into())
+        }
+
+        async fn connection(&self, _org: &str, id: &str) -> anyhow::Result<Option<Connection>> {
+            let now = Scoped(self.0.lock().0.clone());
+            now.connection(_org, id).await
+        }
+
+        async fn secret(&self, _org: &str, secret_id: &str) -> anyhow::Result<Vec<u8>> {
+            Ok(secret_id.into())
+        }
+    }
+
+    /// 0.1.2: a turn that failed for a missing provider kept failing for 30
+    /// seconds after the provider was created.
+    #[tokio::test]
+    async fn a_provider_created_after_a_failed_turn_works_at_once() {
+        let providers = Arc::new(OrgProviders::default());
+        let growing = Arc::new(Growing(Mutex::new(Scoped(Vec::new()))));
+        let material: Arc<dyn OrgMaterial> = growing.clone();
+        providers.bind(Arc::downgrade(&material));
+        let key = ProviderKey::new("main");
+        let session = SessionId::new();
+        let ask = || providers.get_provider_config_for_session(&key, session);
+        assert!(ask().await.is_err());
+        let made = ("llm:main", KIND, provider("https://shared"));
+        growing.0.lock().0.push(made);
+        let config = ask().await.unwrap().unwrap();
+        assert_eq!(config.base_url.unwrap(), "https://shared");
+    }
+
+    #[tokio::test]
+    async fn an_override_changes_the_key_and_nothing_else() {
+        let shared = || ("llm:main", KIND, provider("https://shared"));
+        let agent = || ("llm-key:main@agent.a", KEY_KIND, serde_json::Value::Null);
+        let session = || ("llm-key:main@session.s", KEY_KIND, serde_json::Value::Null);
+
+        let config = resolved(vec![shared(), agent()]).await;
+        assert_eq!(config.api_key.unwrap(), "value-of-llm-key:main@agent.a");
+        assert_eq!(config.base_url.unwrap(), "https://shared");
+
+        let config = resolved(vec![shared(), agent(), session()]).await;
+        assert_eq!(config.api_key.unwrap(), "value-of-llm-key:main@session.s");
+        assert_eq!(config.base_url.unwrap(), "https://shared");
+    }
+
+    #[tokio::test]
+    async fn a_scoped_binding_still_replaces_the_provider_whole() {
+        let config = resolved(vec![
+            ("llm:main", KIND, provider("https://shared")),
+            ("llm:main@agent.a", KIND, provider("https://agent")),
+        ])
+        .await;
+        assert_eq!(config.api_key.unwrap(), "value-of-llm:main@agent.a");
+        assert_eq!(config.base_url.unwrap(), "https://agent");
+    }
+
+    #[tokio::test]
+    async fn a_provider_without_a_secret_opens_none() {
+        let settings = serde_json::json!({ "provider_key": "main", "provider_type": "llmsim" });
+        let config = resolved(vec![("llm:main", KIND, settings)]).await;
+        assert_eq!(config.api_key, None);
     }
 }

@@ -2,11 +2,18 @@
 
 ## 2026-12-29
 
+- [Permissions](execution/permissions.md): agents ask in chat for what they may not do yet; one schema for
+  GitHub merges, MCP servers, role changes and any declared tool, with grants for once, this chat or
+  always. [Roles](runtime-resources/roles.md) gain `can_approve`. Threat model: TM-TOOL-072.
 - [GitHub model](integrations/github-model.md): an agent that may merge lands its branch directly
   where the repository has pull requests turned off; no agent config names a repository.
   Threat TM-GHAPP-016.
 - [Durable execution guarantees](framework/durable-execution-guarantees.md): a test loses the executor
   at every stored write of a turn and checks the outcome of the resumed turn.
+- [agentd namespaces](execution/data-plane-v2/namespaces.md): model providers are a namespace object of
+  their own, with key-only overrides and model listing on an executor.
+  [Threat model](security/threat-model.md): TM-API-037.
+
 - [Archived snapshot readers](execution/data-plane-v2/archived-restore.md): an explicit local-only compressed archive writer stages and verifies before durable create-only publication; plain defaults and Raft checkpoint encoding stay unchanged.
 
 - [Archived snapshot readers](execution/data-plane-v2/archived-restore.md): verify streaming input before use, preserve seed bytes, and distinguish bounded transport buffers from whole-state memory.

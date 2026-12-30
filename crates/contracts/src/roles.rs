@@ -17,10 +17,14 @@
 //!   way credential captures name their ticket, so the approval answer path
 //!   can check who answers without a new field on the parked request.
 
+use crate::permissions::PermissionScope;
 use serde::{Deserialize, Serialize};
 
 /// The capability that gives an agent roles.
 pub const ROLES_CAPABILITY_ID: &str = "roles";
+
+/// The permission of giving someone a role from a chat.
+pub const ROLES_ASSIGN_PERMISSION: &str = "roles.assign";
 
 /// `risk` prefix of a call held for someone holding a role.
 pub const ROLE_HOLD_RISK_PREFIX: &str = "role:";
@@ -42,6 +46,31 @@ pub fn roles_from_risk(risk: &str) -> Option<Vec<String>> {
             .map(str::to_string)
             .collect()
     })
+}
+
+/// Something holders of a role may allow when an agent asks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct RoleApproval {
+    /// A permission, a group of permissions, or a pattern ending in `.*`.
+    #[cfg_attr(feature = "openapi", schema(example = "github.*"))]
+    pub permission: String,
+    /// The longest they may allow it for.
+    #[serde(default = "once")]
+    pub up_to: PermissionScope,
+}
+
+fn once() -> PermissionScope {
+    PermissionScope::Once
+}
+
+impl RoleApproval {
+    /// Whether it names `permission`, or one of the `groups` it belongs to.
+    pub fn names<'a>(&self, permission: &str, groups: impl IntoIterator<Item = &'a str>) -> bool {
+        crate::permissions::pattern_matches(&self.permission, permission)
+            || groups.into_iter().any(|group| group == self.permission)
+    }
 }
 
 /// Whether `held` (role names, any case) contains one of `wanted`.
@@ -105,6 +134,9 @@ pub struct RoleSummary {
     pub can_steer: bool,
     #[serde(default)]
     pub can_assign: Vec<String>,
+    /// What holders may allow when the agent asks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub can_approve: Vec<RoleApproval>,
     #[serde(default)]
     pub holders: Vec<RoleHolder>,
     /// Rules that give the role to everyone with a binding (`slack/T123`).

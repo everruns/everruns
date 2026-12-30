@@ -272,6 +272,7 @@ pub fn builtin_capability_docs_slug(id: &str) -> Option<&'static str> {
         "claude_message_threads" => Some("claude-message-threads"),
         "guardrails" => Some("guardrails"),
         "roles" => Some("roles"),
+        "permissions" => Some("permissions"),
         "host_shell" => Some("host-shell"),
         "message_metadata" => Some("message-metadata"),
         "openai_server_tools" => Some("openai-server-tools"),

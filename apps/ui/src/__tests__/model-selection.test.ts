@@ -4,6 +4,13 @@ import {
   recommendedModelIds,
   selectionChanges,
 } from "@/lib/model-selection";
+import { isChatModel, isEmbeddingModel, matchesModelService } from "@/lib/model-capabilities";
+import {
+  RESEARCH_MODEL_OPTION,
+  agentModelId,
+  agentModelRequest,
+  agentModelValue,
+} from "@/lib/agent-model-role";
 import type { ModelWithProvider } from "@/lib/api/types";
 
 const model = (overrides: Partial<ModelWithProvider> & { id: string }): ModelWithProvider =>
@@ -62,5 +69,56 @@ describe("labels and ordering", () => {
       profiled("new", "gpt", "2026-01-01"),
     ].sort(compareByRecency);
     expect(sorted.map((m) => m.id)).toEqual(["new", "old", "undated"]);
+  });
+});
+
+describe("model capabilities", () => {
+  it("keeps embedding models out of chat model selectors", () => {
+    const embeddingModel = { capabilities: ["Embeddings"] };
+
+    expect(isEmbeddingModel(embeddingModel)).toBe(true);
+    expect(isChatModel(embeddingModel)).toBe(false);
+  });
+
+  it("treats existing untagged models as chat models", () => {
+    expect(isChatModel({ capabilities: [] })).toBe(true);
+  });
+
+  it("allows extraction capabilities without changing a model's chat identity", () => {
+    const chatModel = { service: "chat" as const, capabilities: ["extractions"] };
+    expect(isChatModel(chatModel)).toBe(true);
+    expect(matchesModelService(chatModel, "extractions")).toBe(true);
+    expect(matchesModelService({ service: "chat", capabilities: [] }, "extractions")).toBe(false);
+  });
+});
+
+describe("agent model role", () => {
+  it("shows a research-role agent as the research option", () => {
+    expect(agentModelValue({ default_model_id: null, model_role: "research" })).toBe(
+      RESEARCH_MODEL_OPTION,
+    );
+    expect(agentModelValue({ default_model_id: "model-1" })).toBe("model-1");
+    expect(agentModelValue({})).toBe("");
+  });
+
+  it("sends the role, a pinned model, or a cleared role", () => {
+    expect(agentModelRequest(RESEARCH_MODEL_OPTION, "model-1")).toEqual({
+      model_role: "research",
+    });
+    expect(agentModelRequest("model-2", RESEARCH_MODEL_OPTION)).toEqual({
+      default_model_id: "model-2",
+    });
+    expect(agentModelRequest(undefined, RESEARCH_MODEL_OPTION)).toEqual({
+      default_model_id: undefined,
+      model_role: null,
+    });
+    expect(agentModelRequest("model-1", "model-1")).toEqual({ default_model_id: "model-1" });
+  });
+
+  it("resolves the research option to the organization's research model", () => {
+    const org = { effective_research_model_id: "fable" };
+    expect(agentModelId(RESEARCH_MODEL_OPTION, org)).toBe("fable");
+    expect(agentModelId("model-1", org)).toBe("model-1");
+    expect(agentModelId(RESEARCH_MODEL_OPTION, undefined)).toBe("");
   });
 });

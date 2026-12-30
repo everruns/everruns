@@ -19,7 +19,13 @@ const repository: RoleSet = {
   description: "Who may steer the repository agents",
   everyone_steers: false,
   roles: [
-    { name: "Maintainer", can_steer: true, can_assign: ["Contributor"], rules: [] },
+    {
+      name: "Maintainer",
+      can_steer: true,
+      can_assign: ["Contributor"],
+      can_approve: [{ permission: "github.*", up_to: "chat" }],
+      rules: [],
+    },
     {
       name: "Contributor",
       can_steer: true,
@@ -73,6 +79,25 @@ jest.mock("@/hooks/use-roles", () => ({
   }),
   useRoleSetMutations: () => mockMutations,
 }));
+// Covered by agent-permissions.test.ts; it reads the agent's tools over HTTP.
+jest.mock("@/components/permissions/agent-permissions-section", () => ({
+  AgentPermissionsSection: () => null,
+}));
+const mockRevoke = jest.fn();
+jest.mock("@/hooks/use-permissions", () => ({
+  usePermissionGrants: () => ({
+    data: [
+      {
+        id: "grant_1",
+        title: "Merge pull requests",
+        target: { type: "github_repository", id: "everruns/styk" },
+        scope: "always",
+        approved_by_name: "Mia",
+      },
+    ],
+  }),
+  useRevokePermissionGrant: () => ({ mutate: mockRevoke, isPending: false, error: null }),
+}));
 jest.mock("@/components/virtual-user/virtual-user-select", () => ({
   VirtualUserSelect: () => null,
 }));
@@ -88,6 +113,7 @@ describe("Identities > Roles", () => {
     expect(screen.getByRole("heading", { name: "Repository" })).toBeInTheDocument();
     expect(screen.getByText("Used by Housekeeping")).toBeInTheDocument();
     expect(screen.getByText("GitHub owner everruns")).toBeInTheDocument();
+    expect(screen.getByText("github.*")).toBeInTheDocument();
     const maintainer = screen.getByText("Maintainer", { selector: "div" }).closest("tr")!;
     expect(within(maintainer).getByText("Ann")).toBeInTheDocument();
     expect(within(maintainer).getByText("Contributor")).toBeInTheDocument();
@@ -121,6 +147,14 @@ describe("Identities > Roles", () => {
 });
 
 describe("Agent > Access", () => {
+  it("lists what people allowed and takes it back", () => {
+    render(<AgentAccessTab agent={housekeeping} canEdit />);
+    expect(screen.getByText("everruns/styk")).toBeInTheDocument();
+    expect(screen.getByText("Always")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Revoke" }));
+    expect(mockRevoke).toHaveBeenCalledWith("grant_1");
+  });
+
   it("shows the agent's own roles and saves edited restrictions", () => {
     render(<AgentAccessTab agent={housekeeping} canEdit />);
     expect(screen.getByText("This agent's own roles")).toBeInTheDocument();

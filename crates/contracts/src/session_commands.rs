@@ -76,6 +76,13 @@ pub const TOOL_RESULTS: SessionCommand = command(
     "tool-results",
     "the result of a parked tool call the control plane resolved",
 );
+/// Answers to the calls and permissions a parked turn waits for a person on,
+/// given on a surface the control plane serves (the agent API, AG-UI, Slack).
+/// It says who answered; the shard and the gates decide what that is worth.
+pub const APPROVALS: SessionCommand = command(
+    "approvals",
+    "a person's answers to what the parked turn asked to do",
+);
 /// An event the control plane records on the session (a reaction, feedback).
 pub const RECORD: SessionCommand = command("record", "an event the control plane records");
 /// Consume a channel approval at the canonical position the control plane checked.
@@ -216,6 +223,7 @@ pub const SESSION_COMMANDS: &[SessionCommand] = &[
     CANCEL_TURN,
     SEED,
     TOOL_RESULTS,
+    APPROVALS,
     RECORD,
     TASK_STATE,
     RETAINED_STATE_RETIRE,
@@ -273,6 +281,9 @@ pub const SESSION_ROUTES: &[(&str, Plane)] = &[
     ("sse", Plane::Shard),
     ("cancel", Plane::Shard),
     ("tool-approvals", Plane::Shard),
+    ("permission-requests", Plane::Shard),
+    // Standalone installs only: with a control plane, it keeps the grants.
+    ("grants", Plane::Shard),
     ("tool-results", Plane::Shard),
     ("tasks", Plane::Shard),
     ("schedules", Plane::Shard),

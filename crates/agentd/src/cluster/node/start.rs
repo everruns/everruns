@@ -209,6 +209,7 @@ impl Node {
                 members: parking_lot::RwLock::new(cfg.members.clone()),
                 membership_change: AsyncMutex::new(()),
                 dispatch: Default::default(),
+                listings: Default::default(),
                 control: Default::default(),
                 #[cfg(unix)]
                 custody,

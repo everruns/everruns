@@ -1,4 +1,5 @@
-import type { RoomEvent, RoomMember, RoomMessage } from "@/lib/api/rooms";
+import { addRoomMember, type RoomEvent, type RoomMember, type RoomMessage } from "@/lib/api/rooms";
+import { api } from "@/lib/api/client";
 import {
   countMembers,
   draftWakes,
@@ -10,6 +11,8 @@ import {
   sessionsByMember,
   wakesByMessage,
 } from "@/lib/rooms";
+
+jest.mock("@/lib/api/client", () => ({ api: { post: jest.fn() } }));
 
 const member = (
   id: string,
@@ -199,4 +202,15 @@ describe("rooms in the console", () => {
     expect(sameUserId("user_0193ab", "0193ac")).toBe(false);
     expect(sameUserId(undefined, "0193ab")).toBe(false);
   });
+});
+
+it("sends the flat Room member command accepted by the server", async () => {
+  const roomMember = {
+    kind: "agent" as const,
+    agent_id: "agent_editor",
+    wake: "mentions" as const,
+  };
+  (api.post as jest.Mock).mockResolvedValue({ data: { id: "rmem_editor" } });
+  await addRoomMember("room_editorial", roomMember);
+  expect(api.post).toHaveBeenCalledWith("/v1/platform/rooms/room_editorial/members", roomMember);
 });

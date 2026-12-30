@@ -1,0 +1,98 @@
+// de product copy for permissions: the request card, Agent > Access and what
+// people allowed (knowledge/execution/permissions.md).
+export const messages: Readonly<Record<string, string>> = {
+  "A person can allow it for up to": "Eine Person kann es höchstens erlauben für",
+  "Acts as": "Handelt als",
+  "Add from the catalog, turn on, turn off, remove and connect servers in chat. Turning off and removing never ask.":
+    "Server im Chat aus dem Katalog hinzufügen, ein- und ausschalten, entfernen und verbinden. Ausschalten und Entfernen fragen nie nach.",
+  "Add permission": "Berechtigung hinzufügen",
+  "Add an MCP server by address": "Einen MCP-Server per Adresse hinzufügen",
+  "Add MCP servers from the catalog": "MCP-Server aus dem Katalog hinzufügen",
+  "Remove MCP servers": "MCP-Server entfernen",
+  "Turn on MCP servers": "MCP-Server einschalten",
+  "Turn off MCP servers": "MCP-Server ausschalten",
+  "Allow in this chat": "In diesem Chat erlauben",
+  "Allow runs without asking. Auto lets a reviewer model decide and ask when unsure. Ask shows a card in the chat. Never cannot be allowed from chat.":
+    "„Erlauben“ läuft ohne Nachfrage. „Auto“ lässt ein Prüfmodell entscheiden, das im Zweifel fragt. „Fragen“ zeigt eine Karte im Chat. „Nie“ lässt sich im Chat nicht erlauben.",
+  "Allowed by people": "Von Personen erlaubt",
+  Always: "Immer",
+  Ask: "Fragen",
+  "Ask the person first": "Zuerst die Person fragen",
+  "Asked for": "Angefragt für",
+  "Can approve": "Kann genehmigen",
+  "Can assign": "Kann zuweisen",
+  "Can start work": "Kann Arbeit starten",
+  "Cancel request": "Anfrage abbrechen",
+  "Could not load what people allowed.": "Was Personen erlaubt haben, konnte nicht geladen werden.",
+  "Could not read what this agent's tools need. Saved settings are shown.":
+    "Es ließ sich nicht lesen, was die Werkzeuge dieses Agenten brauchen. Gespeicherte Einstellungen werden gezeigt.",
+  "Could not record your answer. Try again.":
+    "Ihre Antwort konnte nicht gespeichert werden. Versuchen Sie es erneut.",
+  "Default: {mode}": "Standard: {mode}",
+  "Deny with a note": "Mit Notiz ablehnen",
+  For: "Für",
+  "For up to": "Höchstens",
+  "Give someone a role": "Jemandem eine Rolle geben",
+  "Given from a chat when an agent asked. Taking one back works from its next action.":
+    "In einem Chat gegeben, als ein Agent gefragt hat. Ein Widerruf gilt ab seiner nächsten Aktion.",
+  "Holders may approve": "Inhaber dürfen genehmigen",
+  "Manage my MCP servers": "Meine MCP-Server verwalten",
+  "Mark pull requests ready for review": "Pull Requests als bereit zur Prüfung markieren",
+  "Merge pull requests": "Pull Requests mergen",
+  "No extra limit": "Keine weitere Grenze",
+  "None of this agent's tools asks for a permission.":
+    "Keines der Werkzeuge dieses Agenten fragt nach einer Berechtigung.",
+  "Not allowed": "Nicht erlaubt",
+  "Not needed": "Nicht nötig",
+  "Note for the agent": "Notiz für den Agenten",
+  "Note from the agent": "Notiz des Agenten",
+  "Nothing yet.": "Noch nichts.",
+  Once: "Einmal",
+  "Only this: {action}": "Nur dies: {action}",
+  "Open pull requests": "Pull Requests öffnen",
+  "Open until {date}. The agent continues when you answer.":
+    "Offen bis {date}. Der Agent macht weiter, sobald Sie antworten.",
+  Permission: "Berechtigung",
+  "Permission name": "Name der Berechtigung",
+  Permissions: "Berechtigungen",
+  "Permissions such as github.pull_request.merge, a group such as mcp.manage, or github.* for all of them.":
+    "Berechtigungen wie github.pull_request.merge, eine Gruppe wie mcp.manage oder github.* für alle.",
+  "Remove permission": "Berechtigung entfernen",
+  "Remove setting": "Einstellung entfernen",
+  "Same as group": "Wie die Gruppe",
+  "Set for each action": "Für jede Aktion einzeln",
+  Setting: "Einstellung",
+  "Sign in in your browser": "Im Browser anmelden",
+  "The agent may also offer a server by address, not only from the MCP catalog. The person allows each one.":
+    "Der Agent darf auch einen Server per Adresse anbieten, nicht nur aus dem MCP-Katalog. Die Person erlaubt jeden einzeln.",
+  "The agent's own account": "Eigenes Konto des Agenten",
+  "The enabled MCP servers of the person chatting join their turns, signed in as them.":
+    "Die eingeschalteten MCP-Server der chattenden Person nehmen an ihren Zügen teil, in ihrem Namen angemeldet.",
+  "The person chatting": "Die chattende Person",
+  "This agent, whoever asks": "Dieser Agent, egal wer fragt",
+  "This agent, whoever asks. Allowed by {name}": "Dieser Agent, egal wer fragt. Erlaubt von {name}",
+  "This chat": "Dieser Chat",
+  "Tools or permissions only some roles may use. Use * as a wildcard. Anything not listed follows the settings above.":
+    "Werkzeuge oder Berechtigungen, die nur manche Rollen nutzen dürfen. * steht für beliebigen Text. Alles andere folgt den Einstellungen oben.",
+  Until: "Bis",
+  "Waiting for your other answers.": "Wartet auf Ihre anderen Antworten.",
+  "Waiting for {who}": "Wartet auf {who}",
+  What: "Was",
+  "What I allowed": "Was ich erlaubt habe",
+  "What should the agent do instead?": "Was soll der Agent stattdessen tun?",
+  "What to allow": "Was erlaubt wird",
+  "Without a role set, anyone in the organization who uses this agent may give it work and allow what it asks for, once or for the chat.":
+    "Ohne Rollensatz darf jede Person der Organisation, die diesen Agenten nutzt, ihm Arbeit geben und Anfragen einmalig oder für den Chat erlauben.",
+  "Without asking": "Ohne Nachfrage",
+  "Work on pull requests": "An Pull Requests arbeiten",
+  "You can answer because you hold the role {role}.":
+    "Sie können antworten, weil Sie die Rolle {role} haben.",
+  "You. Nobody else can use this.": "Sie. Niemand sonst kann das nutzen.",
+  "the person it is for": "die betroffene Person",
+  "up to: {scope}": "höchstens: {scope}",
+  "{action} in {target}": "{action} in {target}",
+  "{count} actions": "{count} Aktionen",
+  "{name} only": "Nur {name}",
+  "{name} only. Always covers everyone who uses this agent.":
+    "Nur {name}. „Immer“ gilt für alle, die diesen Agenten nutzen.",
+};

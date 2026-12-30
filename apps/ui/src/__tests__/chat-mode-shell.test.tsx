@@ -1,4 +1,4 @@
-import { fireEvent, render as rtlRender, screen } from "@testing-library/react";
+import { fireEvent, render as rtlRender, renderHook, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import {
@@ -6,6 +6,7 @@ import {
   clampChatWidth,
   clampFloatingBox,
 } from "@/components/chat-mode/chat-mode-shell";
+import { landingTarget, useLandingRedirect } from "@/components/chat-mode/landing";
 import { defaultNavigationSections, type NavigationSection } from "@/lib/navigation";
 import { useChatMode } from "@/components/chat-mode/chat-mode-context";
 
@@ -16,7 +17,8 @@ let mockHasRole = true;
 let mockMainChatError: Error | null = null;
 const mockSearch = jest.fn();
 const mockPush = jest.fn();
-const mockQuery = new URLSearchParams();
+const mockReplace = jest.fn();
+let mockQuery = new URLSearchParams();
 function render(ui: ReactNode) {
   const client = new QueryClient();
   return rtlRender(ui, {
@@ -28,7 +30,7 @@ function render(ui: ReactNode) {
 jest.mock("next/navigation", () => ({
   usePathname: () => mockPathname,
   useSearchParams: () => mockQuery,
-  useRouter: () => ({ replace: jest.fn(), push: mockPush }),
+  useRouter: () => ({ replace: mockReplace, push: mockPush }),
 }));
 jest.mock("next/link", () => ({
   __esModule: true,
@@ -560,5 +562,40 @@ describe("classic layout with floating or docked Chat", () => {
 
   it("leaves the docked page its minimum after the sidebar", () => {
     expect(clampChatWidth(2000, 1440, 240)).toBe(1440 - 480 - 240);
+  });
+});
+
+describe("landing route", () => {
+  beforeEach(() => {
+    mockReplace.mockClear();
+    mockQuery = new URLSearchParams("landing");
+    mockPathname = "/chats";
+  });
+
+  afterEach(() => {
+    mockQuery = new URLSearchParams();
+  });
+
+  it("lands chat-first people on Overview, with Chat beside it", () => {
+    expect(landingTarget("chat_first")).toBe("/home");
+  });
+
+  it("lands classic people on full-screen Chat", () => {
+    expect(landingTarget("classic")).toBe("/chats");
+  });
+
+  it("waits for the organization and layout before redirecting", () => {
+    const { rerender } = renderHook(({ ready }) => useLandingRedirect(ready, "chat_first"), {
+      initialProps: { ready: false },
+    });
+    expect(mockReplace).not.toHaveBeenCalled();
+    rerender({ ready: true });
+    expect(mockReplace).toHaveBeenCalledWith("/home");
+  });
+
+  it("only redirects an arrival, not an ordinary visit to Chat", () => {
+    mockQuery = new URLSearchParams();
+    renderHook(() => useLandingRedirect(true, "chat_first"));
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 });

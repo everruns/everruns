@@ -198,6 +198,9 @@ pub struct Node {
     membership_change: AsyncMutex<()>,
     /// Credits from executors outside the shard (`ExecutorMode::Pull`).
     pub dispatch: crate::dispatch::Dispatch,
+    /// Model listings waiting for an executor, while this node leads the
+    /// directory shard.
+    pub(crate) listings: crate::model_listing::Listings,
     /// How close the shard's nodes are to their memory limits.
     pub pressure: crate::pressure::Pressure,
     /// Whether this follower is far behind its leader (`catchup.rs`).

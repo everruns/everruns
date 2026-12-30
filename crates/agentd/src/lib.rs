@@ -65,6 +65,7 @@ pub use execution::detach;
 pub use execution::dispatch;
 pub use execution::executor;
 pub use execution::lease_sweep;
+pub use execution::model_listing;
 pub use execution::schedule_quota;
 pub use execution::senders;
 pub use execution::subagents;

@@ -80,6 +80,7 @@ organization has configured.
 | Function tools (`.tool(...)`, `#[everruns::tool]`) | Client-side tools in the agent's `tools` field, which the model calls and your client executes when it receives `tool.call_requested`; or a remote MCP server that exposes the same tools |
 | Custom capabilities written with `everruns::capability` | Built-in capabilities, a remote MCP server, or client-side tools. The Platform does not load application code |
 | Lifecycle hooks (`.on_turn_start`, `.on_tool_start`, ...) | [User Hooks](/capabilities/user-hooks/), which run shell commands at lifecycle and tool events |
+| `.permission_approver(...)` | [Permissions](/capabilities/permissions/), answered in the chat, in Slack or over the API |
 | `.approver(...)` | [Tool Approval](/capabilities/tool-approval/), answered by a person in the UI or by your client over the API |
 | `.ask_user(...)` | [Ask User](/capabilities/ask-user/), answered by the session's user |
 | stdio MCP servers | Not supported. The Platform connects only to remote MCP servers |

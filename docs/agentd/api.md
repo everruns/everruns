@@ -52,7 +52,7 @@ namespace's sessions can never open another's.
 
 | Route | Behavior |
 | --- | --- |
-| `PUT /v1/namespaces/{ns}/agents/{agent}` | Push an [agent definition](/reference/agent-package/). Returns `{"id", "revision", "changed"}`: pushing the same definition keeps its revision (`changed: false`). Returns `400` if `agentd` cannot build it. |
+| `PUT /v1/namespaces/{ns}/agents/{agent}` | Push an [agent definition](/reference/agent-package/). Returns `{"id", "revision", "changed"}`: pushing the same definition keeps its revision (`changed: false`). `warnings` names a [provider](#providers) that does not exist yet. Returns `400` if `agentd` cannot build it. |
 | `GET /v1/namespaces/{ns}/agents` | Returns `{"data": [{"id", "revision", ...}]}`. |
 | `GET /v1/namespaces/{ns}/agents/{agent}` | Returns the agent at its current revision with its definition. |
 | `DELETE /v1/namespaces/{ns}/agents/{agent}` | Deletes the agent. Running sessions keep the revision they started with. |
@@ -109,35 +109,23 @@ own, with no controller:
 
 ## Secrets
 
-A secret body specifies one source and, for a model key, a provider binding:
+A secret holds a value. A [provider](#providers) or a connection uses it. The
+body gives one source:
 
 ```json
-{
-  "value": "sk-...",
-  "bind": {
-    "model": "openai",
-    "provider_type": "openai",
-    "base_url": "https://...",
-    "api": "chat_completions"
-  }
-}
+{"value": "sk-..."}
 ```
 
-- **Source**: `value` (stored encrypted under the namespace's data key), `env`
-  (an environment variable read on the executor; requires `--env-secrets`), or
-  `resolve: {"ref": "..."}` (fetched from your `AGENTD_RESOLVER_URL`; requires
-  `--allow-secret-resolver`). The encrypted record authenticates its source
-  type.
-- **`connection`**: `{"id", "kind", "settings", "refresh": "agentd" | "controller"}`
-  makes the secret a connection's token (an MCP server or app grant). With
-  `refresh: "controller"`, your controller refreshes it and puts it again;
-  with `"agentd"`, `agentd` refreshes it and reports the new value sealed with
-  the namespace's key on the stream. A secret has a `bind` or a `connection`,
-  not both.
-- **`bind.model`**: provider name agents reference in `model.provider`.
-- **`provider_type`**: driver name when `bind.model` is not a built-in driver
-  (`openai`, `anthropic`, `openrouter`, `gemini`, `mistral`, ...); `base_url`
-  and `api` configure OpenAI-compatible endpoints.
+- **`value`**: stored encrypted under the namespace's data key. A credential
+  with several values is one secret with an object of strings:
+  `{"value": {"access_key_id": "...", "secret_access_key": "..."}}`. It is
+  replaced as a whole.
+- **`env`**: the name of an environment variable read on the executor. Requires
+  `--env-secrets`.
+- **`resolve`**: `{"ref": "..."}`, fetched from your `AGENTD_RESOLVER_URL`.
+  Requires `--allow-secret-resolver`.
+
+The encrypted record authenticates its source type.
 
 | Route | Scope |
 | --- | --- |
@@ -147,8 +135,126 @@ A secret body specifies one source and, for a model key, a provider binding:
 | `GET /v1/namespaces/{ns}/secrets` | Lists secret names and revisions; values are never returned. |
 
 `/v1/secrets/...` and `/v1/agents/{agent}/secrets/...` are the same for the
-default namespace. `PUT` returns `{"name", "scope", "revision"}`. A turn picks
-the narrowest key bound to its provider: session, then agent, then namespace.
+default namespace. `PUT` returns `{"name", "scope", "revision"}`. Deleting a
+secret that a provider uses returns `409` and names the provider.
+
+A secret can also carry a **`connection`**: `{"id", "kind", "settings",
+"refresh": "agentd" | "controller"}` makes it a connection's token (an MCP
+server or app grant). With `refresh: "controller"`, your controller refreshes
+it and puts it again; with `"agentd"`, `agentd` refreshes it and reports the new
+value sealed with the namespace's key on the stream.
+
+**`bind`** is deprecated. `{"value": "sk-...", "bind": {"model": "openai"}}`
+makes a provider named `openai` together with the secret, and deleting the
+secret deletes that provider. `bind` also takes `provider_type` (the driver),
+`base_url`, `api` and `request_options`. On an agent's or a session's secret it
+replaces the whole provider there, not only the key.
+
+## Providers
+
+An agent names a provider in `model.provider`. The provider says which driver
+talks to the vendor and which secret holds the key:
+
+```http
+PUT /v1/namespaces/bike-shop/secrets/openai-key
+{"value": "sk-..."}
+
+PUT /v1/namespaces/bike-shop/providers/openai
+{"driver": "openai", "secret": "openai-key"}
+```
+
+| Route | Behavior |
+| --- | --- |
+| `PUT /v1/namespaces/{ns}/providers/{provider}` | Create or replace. Returns `400` for an unknown driver, an unsupported `api` or a missing secret. |
+| `GET /v1/namespaces/{ns}/providers` | List them with their driver, settings and secret name. |
+| `GET /v1/namespaces/{ns}/providers/{provider}` | Read one. |
+| `DELETE /v1/namespaces/{ns}/providers/{provider}` | Delete it. Its secret stays. |
+| `GET /v1/namespaces/{ns}/providers/{provider}/models` | [List its models](#models). |
+
+`/v1/providers/...` is the same for the default namespace.
+
+| Field | Meaning |
+| --- | --- |
+| `driver` | Required. An id from `GET /v1/drivers`. |
+| `secret` | A secret of the same namespace. Required when the driver needs a credential. |
+| `base_url` | The endpoint, when it is not the driver's default. |
+| `api` | The chat API, for drivers that offer more than one. |
+| `request_options` | `{"headers": [{"name", "value"}], "cache_diagnostics": bool}`, sent with every request. Reads show header names only, because a value can be a token. |
+
+You choose the provider's name. It is stored in lower case and matched in any
+case. Two endpoints on one driver are two providers, such as `openai` and
+`openai-eu`. A change reaches running sessions within 30 seconds. An agent may
+be pushed before its provider: the push succeeds and returns `warnings`, and
+turns fail until the provider exists.
+
+### Another key for one agent or session
+
+An override changes the key and nothing else. The driver, `base_url` and the
+other settings stay the provider's.
+
+```http
+PUT /v1/namespaces/bike-shop/agents/orders/providers/openai
+{"secret": "orders-key"}
+
+PUT /v1/sessions/{session}/providers/openai
+{"secret": "customer-key"}
+```
+
+The secret is one of the agent's or session's own, or else one of the
+namespace's. A turn uses the session's key, then the agent's, then the
+provider's. `DELETE` on the same path goes back to the wider key. In the default
+namespace the agent route is `/v1/agents/{agent}/providers/{provider}`.
+
+Upgrade every executor before using overrides: an older one ignores them and
+uses the provider's key.
+
+### Drivers
+
+`GET /v1/drivers` lists the drivers compiled into this `agentd`, the chat APIs
+they offer and the credentials they accept:
+
+```json
+{"data": [
+  {"id": "mai", "name": "Microsoft MAI", "apis": [],
+   "credentials": [
+     {"name": "API key",
+      "fields": [{"name": "api_key", "required": true}]},
+     {"name": "Microsoft Entra ID OAuth",
+      "fields": [{"name": "tenant_id", "required": true},
+                 {"name": "client_id", "required": true},
+                 {"name": "client_secret", "required": true},
+                 {"name": "scope", "required": false}]}]}
+]}
+```
+
+`credentials` lists alternatives. Give a secret the fields of one of them. A
+lone `api_key` can be plain text. An empty list means the driver needs no
+secret. Fields are checked when the provider is used, not when the secret is
+saved.
+
+### Models
+
+`GET /v1/namespaces/{ns}/providers/{provider}/models` asks the vendor which
+models the provider's key can use:
+
+```json
+{"supported": true,
+ "fetched_at": "2026-12-28T09:00:00Z",
+ "data": [{"id": "gpt-6-luna", "name": "GPT-6 Luna", "tool_call": true}]}
+```
+
+- `description`, `context_window`, `max_output_tokens`, `tool_call` and
+  `reasoning` are included when known.
+- A listing is kept for 10 minutes. `?refresh=true` asks again. Changing the
+  provider or its secret also asks again.
+- `"supported": false` with an empty list means agentd found no list. Bedrock
+  has none. For a custom `base_url` agentd tries the OpenAI-style
+  `GET {base_url}/models`, but not on a private or local address, and a failed
+  try also gives `false`.
+- `502` means the vendor refused the key or failed, with its reason. `503` means
+  no executor answered.
+
+The list is advice: an agent may name a model that is not on it.
 
 ## Settings
 
@@ -173,6 +279,10 @@ helper models, web search).
 | `GET /v1/sessions/{session}/sse` | Stream session events as Server-Sent Events. |
 | `POST /v1/sessions/{session}/cancel` | Cancel the running turn. |
 | `POST /v1/sessions/{session}/tool-approvals` | Answer tool calls waiting for approval. |
+| `GET /v1/sessions/{session}/permission-requests` | List what the paused turn asks a person to [allow](/capabilities/permissions/). |
+| `POST /v1/sessions/{session}/permission-requests/{request}/answer` | Answer one: `{"decision": "allow", "scope": "chat"}`, or `{"decision": "deny", "note": "..."}`. Others stay open. |
+| `GET /v1/sessions/{session}/grants` | List what people allowed for this session. |
+| `DELETE /v1/sessions/{session}/grants/{grant}` | Take one back. It counts from the next call. |
 | `POST /v1/sessions/{session}/tool-results` | Return results for `client_side` tool calls. |
 | `GET`, `PUT`, `DELETE /v1/sessions/{session}/storage/values/{key}` | Read, set (`{"value": "..."}`, up to 256 KiB), or delete one string value in the session's key-value storage. Missing keys return `404`. Session secrets stay on `/secrets/{name}` and are never returned here. |
 | `POST /v1/namespaces/{ns}/sessions/{session}/commands/{command}` | A controller's session command (seed messages, record, files, databases, model, definition, schedules). |

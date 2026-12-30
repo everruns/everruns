@@ -6,7 +6,7 @@
 // resolves them per turn from the person's own list; `use` contributes no
 // tools and no static servers.
 //
-// With `manage` on, the agent also gets tools to list, add, remove, enable,
+// Unless `manage` is off, the agent also gets tools to list, add, remove, enable,
 // disable and connect that person's servers. The tools act through two host
 // seams from `everruns-core` (`UserMcpStore`, `McpLoginPrompter`), so the same
 // tools run in the hosted control plane and in a terminal host.
@@ -18,20 +18,24 @@
 // An agent or capability server with the same name wins over a user server.
 //
 // Decision: adding a server is how a prompt injection would exfiltrate data,
-// so `add` and `enable` declare `requires_approval` for the shared
-// `tool_approval` policy. Normal/protective modes hold them; absent/off permits
-// autonomous management. This capability does not install a separate gate.
-// Management authorization, URL restrictions and OAuth consent stay separate.
+// so `add` and `enable` need the permissions `mcp.server.add` and
+// `mcp.server.enable`. `manage` says what applies: on allows them, left out
+// asks the person each time until they allow more, off takes the tools away.
+// Both also declare `requires_approval`, so a stricter `tool_approval` policy
+// still holds what `manage` allows. Everything is the person's own, so only
+// that person can answer.
 //
-// Decision: custom URLs are refused unless `allow_custom_urls` is on. The tool
-// checks the setting it was built with, and the hosted store re-derives it from
-// the agent's resolved configuration, so a forged call cannot skip it.
+// Decision: custom URLs are refused unless `allow_custom_urls` is on, and are
+// a permission of their own that no group covers. The tool checks the setting
+// it was built with, and the hosted store re-derives it from the agent's
+// resolved configuration, so a forged call cannot skip it.
 
 mod forwarding;
 mod tools;
 
 use super::{Capability, CapabilityLocalization, CapabilityStatus};
 use async_trait::async_trait;
+use everruns_contracts::permissions::PermissionMode;
 use everruns_core::capabilities::SystemPromptContext;
 use everruns_core::tools::Tool;
 use serde_json::{Value, json};
@@ -43,7 +47,8 @@ pub use everruns_core::mcp::{
     UserMcpStoreCall, UserMcpStoreError, UserMcpStoreReply, UserMcpStoreResult,
 };
 pub use tools::{
-    AddUserMcpServerTool, ConnectMcpServerTool, ListMcpCatalogTool, ListUserMcpServersTool,
+    ADD_CUSTOM_PERMISSION, ADD_PERMISSION, AddUserMcpServerTool, ConnectMcpServerTool,
+    ENABLE_PERMISSION, ListMcpCatalogTool, ListUserMcpServersTool, MANAGE_GROUP,
     McpLoginPrompterExt, RemoveUserMcpServerTool, SetUserMcpServerEnabledTool, UserMcpStoreExt,
 };
 
@@ -57,12 +62,19 @@ pub fn user_mcp_use_enabled(config: &Value) -> bool {
     config.get("use").and_then(Value::as_bool).unwrap_or(true)
 }
 
-/// Whether the agent gets the manage tools (`manage`, default off).
+/// What applies to changing the person's servers: `manage` on allows it, left
+/// out asks the person, off (`None`) gives the agent no tools for it.
+pub fn user_mcp_manage_mode(config: &Value) -> Option<PermissionMode> {
+    match config.get("manage").and_then(Value::as_bool) {
+        Some(true) => Some(PermissionMode::Allow),
+        Some(false) => None,
+        None => Some(PermissionMode::Ask),
+    }
+}
+
+/// Whether the agent gets the manage tools.
 pub fn user_mcp_manage_enabled(config: &Value) -> bool {
-    config
-        .get("manage")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
+    user_mcp_manage_mode(config).is_some()
 }
 
 /// Whether the agent gets `connect_mcp_server`: with `manage`, or when the
@@ -77,7 +89,7 @@ pub fn user_mcp_connect_enabled(config: &Value) -> bool {
 }
 
 /// Whether `add` may take a URL outside the catalog (`allow_custom_urls`,
-/// default off). Only meaningful with `manage`.
+/// default off). Means nothing with `manage` off.
 pub fn user_mcp_custom_urls_allowed(config: &Value) -> bool {
     user_mcp_manage_enabled(config)
         && config
@@ -91,7 +103,8 @@ list_user_mcp_servers, add_user_mcp_server, remove_user_mcp_server, enable_user_
 disable_user_mcp_server and connect_mcp_server. Before adding a catalog server, call list_mcp_catalog \
 to find approved presets and use the exact returned name as catalog; follow next_cursor until null \
 if needed. Catalog discovery is read-only and never connects or starts sign-in. Management changes only that person's own list, never \
-the organization's. Adding or enabling a server follows the agent's configured tool approval policy. \
+the organization's. Adding or turning on a server may ask the person first: just call the tool, and the \
+card appears. If they are about to change several, ask once for `mcp.manage` with request_permission. \
 A server added or enabled now is usable from their next message. To add a server for this conversation only, \
 pass scope \"chat\" to add_user_mcp_server; remove_user_mcp_server takes it away again. After \
 adding a server that needs a sign-in, offer connect_mcp_server: it shows them a Connect card and you never see or handle their credentials.";
@@ -125,7 +138,7 @@ impl Capability for UserMcpCapability {
     }
 
     fn description(&self) -> &str {
-        "Use the MCP servers the person chatting added for themselves in Settings, signed in as that person. Optionally let the agent add, remove and connect them in chat."
+        "Use the MCP servers the person chatting added for themselves in Settings, signed in as that person. The agent can add, remove and connect them in chat, asking first."
     }
 
     fn localizations(&self) -> Vec<CapabilityLocalization> {
@@ -151,12 +164,12 @@ impl Capability for UserMcpCapability {
     fn tools(&self) -> Vec<Box<dyn Tool>> {
         // The catalog lists what `manage` adds; `tools_with_config` decides
         // what a given agent actually gets.
-        tools::manage_tools(true)
+        tools::manage_tools(PermissionMode::Ask, true)
     }
 
     fn tools_with_config(&self, config: &Value) -> Vec<Box<dyn Tool>> {
-        if user_mcp_manage_enabled(config) {
-            return tools::manage_tools(user_mcp_custom_urls_allowed(config));
+        if let Some(mode) = user_mcp_manage_mode(config) {
+            return tools::manage_tools(mode, user_mcp_custom_urls_allowed(config));
         }
         if user_mcp_connect_enabled(config) {
             return tools::connect_tools();
@@ -195,13 +208,12 @@ impl Capability for UserMcpCapability {
                 "manage": {
                     "type": "boolean",
                     "title": "Let the agent manage them",
-                    "description": "Give the agent tools to list, add, remove, enable, disable and connect the person's MCP servers. Adding and enabling follow the shared Tool Approval policy.",
-                    "default": false
+                    "description": "Tools to list, add, remove, enable, disable and connect the person's MCP servers. On: without asking. Off: not at all. Left out: the agent asks the person before it adds or turns on a server."
                 },
                 "allow_custom_urls": {
                     "type": "boolean",
                     "title": "Allow servers outside the catalog",
-                    "description": "With manage on, let the agent add a server by URL instead of only from the organization's MCP catalog.",
+                    "description": "Let the agent add a server by URL instead of only from the organization's MCP catalog. It is always a question of its own, at most for one chat.",
                     "default": false
                 }
             },

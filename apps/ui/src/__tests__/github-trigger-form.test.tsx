@@ -3,6 +3,7 @@ import { type ChatModeState } from "@/components/chat-mode/chat-mode-context";
 import type { PageDraftAdapter } from "@/components/chat-mode/page-draft";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import GitHubTriggerPage from "@/app/(main)/agents/[agentId]/triggers/[triggerId]/page";
+import { ciFilter, conditionValues, splitList, withCondition } from "@/lib/github-ci-filter";
 
 let mockCanManage = true;
 jest.mock("@/hooks/use-policies", () => ({ usePolicies: () => ({ can: () => mockCanManage }) }));
@@ -207,5 +208,27 @@ describe("Webhook trigger page", () => {
     fireEvent.change(screen.getByLabelText("Token"), { target: { value: "" } });
     fireEvent.change(screen.getByLabelText("Message"), { target: { value: "Go" } });
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+});
+
+describe("GitHub CI filter", () => {
+  it("builds nothing when the draft narrows nothing", () => {
+    expect(ciFilter({ changesOnly: false })).toBeUndefined();
+    expect(ciFilter({ changesOnly: false, branches: [" "], workflows: [] })).toBeUndefined();
+  });
+
+  it("replaces one condition and keeps the others", () => {
+    const start = ciFilter({ changesOnly: true, branches: ["main"], workflows: ["CI"] });
+    const next = withCondition(start, "github.ci.branch", ["main", " release ", "main"]);
+    expect(conditionValues(next, "github.ci.branch")).toEqual(["main", "release"]);
+    expect(conditionValues(next, "github.ci.workflow")).toEqual(["CI"]);
+    expect(next.changes_only).toEqual({ path: "github.ci.outcome" });
+    const cleared = withCondition(next, "github.ci.branch", []);
+    expect(conditionValues(cleared, "github.ci.branch")).toEqual([]);
+    expect(cleared.conditions).toHaveLength(1);
+  });
+
+  it("splits comma-separated fields", () => {
+    expect(splitList(" main, release ,,")).toEqual(["main", "release"]);
   });
 });

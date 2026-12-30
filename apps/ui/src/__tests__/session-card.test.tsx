@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { LocaleProvider } from "@/providers/locale-provider";
 import { SessionCard } from "@/components/session/session-card";
+import { SessionRow } from "@/components/session/session-row";
 import type { Session } from "@/lib/api/types";
 
 const session: Session = {
@@ -90,4 +91,33 @@ it("uses British dates after a manual selection while keeping the authored title
   } finally {
     localStorage.clear();
   }
+});
+
+describe("SessionRow", () => {
+  it("constrains a long failure message to its outcome column", () => {
+    const longError =
+      "The AI provider account is out of credits for this request: it asked for up to 64000 output tokens, but the balance covers none.";
+    render(
+      <SessionRow
+        session={{
+          ...session,
+          id: "session_01933b5a00007000800000000000001",
+          organization_id: "org_1",
+          harness_id: "harness_1",
+          agent_id: "agent_1",
+          owner_principal_id: "principal_1",
+          title: "Cloudflare setup",
+          output_preview: longError,
+          activity: "failed",
+          started_at: "2026-11-18T12:00:00Z",
+          finished_at: "2026-11-18T12:01:00Z",
+        }}
+        agentName="Worker web agent"
+      />,
+    );
+
+    const error = screen.getByText(longError);
+    expect(error).toHaveClass("block", "truncate");
+    expect(error).toHaveAttribute("title", longError);
+  });
 });

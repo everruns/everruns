@@ -98,6 +98,8 @@ impl BuiltInHarnessPreset {
                 // Guidance, not a wall: free on safe work, and the gate that
                 // `ask_user` points destructive actions at.
                 CapabilityRef::new("soft_approval"),
+                // Asks a person for what the agent may not do by itself.
+                CapabilityRef::new("permissions"),
                 CapabilityRef::new("message_metadata"),
                 CapabilityRef::new("auto_tool_search"),
                 CapabilityRef::new("budgeting"),
@@ -192,6 +194,7 @@ pub const SYSTEM_CAPABILITIES: &[&str] = &[
     "compaction",
     "error_disclosure",
     "tool_call_repair",
+    "permissions",
     "loop_detection",
     "parallel_tool_calls",
     "prompt_caching",
@@ -227,7 +230,8 @@ pub const SYSTEM_CAPABILITIES: &[&str] = &[
 ];
 
 /// System capabilities the loop cannot run without: shown, never switched off.
-pub const LOCKED_SYSTEM_CAPABILITIES: &[&str] = &["tool_call_repair", "error_disclosure"];
+pub const LOCKED_SYSTEM_CAPABILITIES: &[&str] =
+    &["tool_call_repair", "error_disclosure", "permissions"];
 
 /// System capabilities that only apply to one model family; the model profile
 /// decides whether they run, so the agent page shows them read-only.
@@ -297,6 +301,7 @@ mod tests {
                 "tool_call_repair",
                 "loop_detection",
                 "soft_approval",
+                "permissions",
                 "auto_tool_search",
                 "message_metadata",
             ] {

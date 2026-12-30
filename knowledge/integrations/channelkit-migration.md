@@ -150,7 +150,7 @@ Source anchors: [server Slack driver](../../crates/server/src/channels/slack/hos
 [shared Slack driver](../../crates/integrations/src/slack_channel/mod.rs),
 [turn-specific surfaces](../../crates/server/src/channels/slack/delivery/turn_adapter.rs),
 [Socket Mode](../../crates/server/src/channels/slack/socket_mode.rs),
-[interactivity](../../crates/server/src/channels/slack/events/interactivity.rs),
+[interactivity](../../crates/server/src/channels/slack/events/interactivity/mod.rs),
 [scheduled conversations](../../crates/server/src/channels/slack/scheduled.rs),
 [reaction mapping](../../crates/server/src/channels/slack/delivery/reactions.rs),
 [Channelkit adapter contract](https://docs.rs/channelkit/0.1.0-alpha.8/channelkit/trait.Adapter.html)

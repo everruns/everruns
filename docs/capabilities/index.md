@@ -136,7 +136,7 @@ External-service capabilities and blueprint-backed workflows.
 
 | Capability | ID | Tools |
 |---|---|---|
-| [GitHub](/capabilities/github/) | `github` | 6 (7 with `allow_pull_requests`, 3 more with `allow_merge`) |
+| [GitHub](/capabilities/github/) | `github` | 10 (4 ask a person first unless you allow them) |
 | [GitHub Scout](/capabilities/github-scout/) | `github_scout` | 0 |
 | [Repositories](/capabilities/repositories/) | `repositories` | 3 (4 with a writable repository) |
 | [Slack](/capabilities/slack/) | `slack` | 4 |
@@ -199,6 +199,7 @@ Streaming-output guardrails and runtime safety nets.
 | [Tool Call Repair](/capabilities/tool-call-repair/) | `tool_call_repair` | 0 |
 | [Output Truncation](/capabilities/output-truncation/) | `output_truncation` | 0 |
 | [Guardrails](/capabilities/guardrails/) | `guardrails` | 0 |
+| [Permissions](/capabilities/permissions/) | `permissions` | 1 |
 | [Roles](/capabilities/roles/) | `roles` | 4 |
 | [Tool Approval](/capabilities/tool-approval/) | `tool_approval` | 0 |
 | [Dry Run](/capabilities/dry-run/) | `dry_run` | 0 |

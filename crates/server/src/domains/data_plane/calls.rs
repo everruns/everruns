@@ -66,6 +66,7 @@ pub const SUBAGENT_SANDBOX: &str = "subagent_sandbox";
 pub const PROVIDER_CREDENTIALS: &str = "provider_credentials";
 pub const SESSION_CREATION: &str = "session_creation";
 pub const ROLES: &str = everruns_contracts::runtime::capabilities::injected::ROLES;
+pub const PERMISSIONS: &str = everruns_contracts::runtime::capabilities::injected::PERMISSIONS;
 
 const fn call(name: &'static str, command: &'static str, person: bool) -> Call {
     Call {
@@ -113,6 +114,9 @@ pub const CALLS: &[Call] = &[
     // Acts as the turn's person: their recorded invocation is whose roles
     // count (`roles::worker`).
     call(ROLES, "worker_roles", true),
+    // Acts as the turn's person: whose grants count and who may say yes for
+    // them (`permissions::worker`).
+    call(PERMISSIONS, "worker_permissions", true),
 ];
 
 /// The call named `name`.
@@ -174,7 +178,8 @@ pub async fn answer(
     answer
 }
 
-/// A failed person record must not let a roles handler answer as the agent.
+/// A failed person record must not let a roles or permissions handler answer
+/// as the agent.
 /// Dispatch is lazy so no role query starts before this identity boundary.
 fn dispatch_after_recording<T>(
     call: &Call,
@@ -183,11 +188,12 @@ fn dispatch_after_recording<T>(
 ) -> std::result::Result<T, Answer> {
     if let Err(error) = recorded {
         tracing::warn!(call = call.name, %error, "could not record the turn's invocation");
-        if call.name == ROLES {
+        if call.name == ROLES || call.name == PERMISSIONS {
             return Err(Answer::Error {
                 kind: everruns_internal_protocol::proto::command_error::Kind::Unavailable as i32,
-                message: "Role authority is unavailable until this turn's identity is recorded"
-                    .into(),
+                message:
+                    "Roles and permissions are unavailable until this turn's identity is recorded"
+                        .into(),
             });
         }
     }

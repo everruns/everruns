@@ -58,6 +58,7 @@
     "output_truncation": "runs",
     "parallel_search": "runs",
     "parallel_tool_calls": "runs",
+    "permissions": "runs",
     "platform": "refused: capabilities: platform requires a host implementation or a Cargo feature",
     "platform_management": "runs",
     "plugins": "refused: capabilities: plugins requires a host implementation or a Cargo feature",

@@ -503,6 +503,7 @@ fn attach_server_search_metadata(definitions: &mut [ToolDefinition], servers: &S
         let ToolDefinition::Builtin(tool) = definition else {
             continue;
         };
+        crate::mcp::settle_declared_permission(&mut tool.hints, &server.auth_mode);
         // Control-plane tools keep their public native names, but no
         // user/package metadata can choose a different MCP target.
         if server.native_tool_names

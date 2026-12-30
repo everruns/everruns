@@ -26,6 +26,7 @@ use crate::builtins::capabilities::{Capability, CapabilityLocalization, SystemPr
 use crate::builtins::tool_approval::{
     ApprovalDecision, ApprovalMode, DEFAULT_APPROVAL_TIMEOUT_SECONDS, approval_deferral,
 };
+use crate::builtins::tool_approval_durable::permitted;
 use crate::builtins::tool_hooks::{BeforeToolDecision, BeforeToolHook, PolicyGate};
 use crate::builtins::tool_narration::{
     ToolNarrationContext, ToolNarrationPhase, arg_str, labeled_phrase, truncate,
@@ -34,8 +35,10 @@ use crate::builtins::tool_types::{ToolCall, ToolDefinition};
 use crate::guardrail_checks::wildcard_match;
 use crate::tool_context::ToolContext;
 use crate::tools::{Tool, ToolExecutionResult};
+use everruns_contracts::permissions::{PermissionScope, ToolPermission};
 use everruns_contracts::roles::{
-    ROLES_CAPABILITY_ID, RolesQuery, RolesRequest, RolesResponse, TurnAuthority, role_hold_risk,
+    ROLES_ASSIGN_PERMISSION, ROLES_CAPABILITY_ID, RolesQuery, RolesRequest, RolesResponse,
+    TurnAuthority, role_hold_risk,
 };
 use everruns_contracts::runtime::tool_context::ToolContextService;
 
@@ -59,7 +62,7 @@ pub enum OnMiss {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Restriction {
-    /// Tool name patterns (`*` wildcards).
+    /// Patterns (`*` wildcards) of tool names, or of the permissions tools need.
     pub tools: Vec<String>,
     /// Roles any one of which allows the call.
     pub roles: Vec<String>,
@@ -117,14 +120,21 @@ impl RolesConfig {
         Ok(parsed)
     }
 
-    /// The restrictions on `tool`, merged: the roles that allow it and the
-    /// strictest miss action. `None` when nothing restricts it.
-    pub fn restriction_for(&self, tool: &str) -> Option<(Vec<String>, OnMiss)> {
+    /// The restrictions on a tool, merged: the roles that allow it and the
+    /// strictest miss action. `names` is the tool's name and those of the
+    /// permission it needs. `None` when nothing restricts it.
+    pub fn restriction_for(&self, names: &[&str]) -> Option<(Vec<String>, OnMiss)> {
+        let named = |entry: &Restriction| {
+            entry
+                .tools
+                .iter()
+                .any(|p| names.iter().any(|name| wildcard_match(p, name)))
+        };
         let mut roles: Vec<String> = Vec::new();
         let mut on_miss = OnMiss::Hold;
         let mut hit = false;
         for entry in &self.restrict {
-            if entry.tools.iter().any(|p| wildcard_match(p, tool)) {
+            if named(entry) {
                 hit = true;
                 for role in &entry.roles {
                     if !roles.iter().any(|r| r.eq_ignore_ascii_case(role)) {
@@ -140,11 +150,7 @@ impl RolesConfig {
         // second entry can only narrow. Keep the roles every entry accepts
         // when they disagree.
         if hit {
-            let matching: Vec<&Restriction> = self
-                .restrict
-                .iter()
-                .filter(|e| e.tools.iter().any(|p| wildcard_match(p, tool)))
-                .collect();
+            let matching: Vec<&Restriction> = self.restrict.iter().filter(|e| named(e)).collect();
             roles.retain(|role| {
                 matching
                     .iter()
@@ -211,9 +217,20 @@ impl RolesGate {
         tool_def: &ToolDefinition,
         context: &ToolContext,
     ) -> BeforeToolDecision {
-        let Some((roles, on_miss)) = self.config.restriction_for(&tool_call.name) else {
+        let mut names = vec![tool_call.name.as_str()];
+        if let Some(permission) = &tool_def.hints().permission {
+            let permission = permission.for_call(&tool_call.arguments);
+            names.push(&permission.name);
+            names.extend(permission.groups.iter().map(|group| group.name.as_str()));
+        }
+        let Some((roles, on_miss)) = self.config.restriction_for(&names) else {
             return BeforeToolDecision::Continue(tool_call);
         };
+        // A person allowed it through the permission gate, and the control
+        // plane checked these same roles before it counted their yes.
+        if on_miss == OnMiss::Hold && permitted(&tool_call, context) {
+            return BeforeToolDecision::Continue(tool_call);
+        }
         let authority = turn_authority(context, &self.config.role_set).await;
         if !roles.is_empty() && authority.holds_any(&roles) {
             return BeforeToolDecision::Continue(tool_call);
@@ -401,8 +418,8 @@ impl Tool for RolesTool {
                 "Your role set: each role, what it is for, who holds it and which rules give it."
             }
             ASSIGN => {
-                "Give a role to a person, as the person this turn acts for. Allowed only when \
-                 they hold a role that may assign it. Name the person as `identity_...` or \
+                "Give a role to a person, as the person this turn acts for. When they hold no \
+                 role that may assign it, someone who does is asked. Name the person as `identity_...` or \
                  `<provider>:<subject>` (`slack:U07ABC`)."
             }
             _ => {
@@ -484,6 +501,18 @@ impl Tool for RolesTool {
         let mut hints = crate::builtins::tool_types::ToolHints::default();
         if matches!(self.name, CURRENT | LIST) {
             hints.readonly = Some(true);
+        }
+        // Someone who may give the role is not asked; anyone else's request
+        // goes to a person who may.
+        if self.name == ASSIGN {
+            hints.permission = Some(Box::new(
+                ToolPermission::new(ROLES_ASSIGN_PERMISSION)
+                    .title("Give someone a role")
+                    .target("role", "{role} for {user}")
+                    .longest(PermissionScope::Once)
+                    .field("Role", "role")
+                    .field("Person", "user"),
+            ));
         }
         hints
     }
@@ -583,7 +612,7 @@ impl Capability for RolesCapability {
                     "items": {
                         "type": "object",
                         "properties": {
-                            "tools": {"type": "array", "items": {"type": "string"}, "description": "Tool name patterns; `*` matches any run of characters."},
+                            "tools": {"type": "array", "items": {"type": "string"}, "description": "Patterns of tool names or permission names; `*` matches any run of characters."},
                             "roles": {"type": "array", "items": {"type": "string"}, "description": "Any one of these roles allows the call."},
                             "on_miss": {"type": "string", "enum": ["hold", "deny"], "default": "hold", "description": "hold: ask someone with the role. deny: refuse."}
                         },

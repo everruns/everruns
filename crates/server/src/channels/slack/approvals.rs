@@ -261,7 +261,9 @@ pub(crate) fn build_approval_card(
         return None;
     }
     Some(channelkit_slack::SlackCard {
-        title: Some("Approval needed".into()),
+        // Not a permission: the agent asks in its own words, and a yes lets
+        // nothing through that its permissions would stop.
+        title: Some("Checking with you".into()),
         text,
         actions: [
             (APPROVE_ACTION_ID, "Approve"),
@@ -294,7 +296,7 @@ pub(crate) fn build_approval_blocks(
         return None;
     }
 
-    let mut text = format!("*Approval needed*\n{}", request.action);
+    let mut text = format!("*Checking with you*\n{}", request.action);
     if let Some(question) = &request.question {
         text.push_str("\n\n");
         text.push_str(question);
@@ -347,7 +349,7 @@ pub(crate) fn build_resolved_blocks(request: &ApprovalPrompt, resolution: &str) 
             "type": "section",
             "text": {
                 "type": "mrkdwn",
-                "text": format!("*Approval needed*\n{}", request.action)
+                "text": format!("*Checking with you*\n{}", request.action)
             }
         },
         {

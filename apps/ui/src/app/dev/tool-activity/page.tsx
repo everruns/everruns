@@ -115,6 +115,78 @@ const autoReviews = new Map<string, ToolReviewedData>([
   ],
 ]);
 
+const permissionRequests = [
+  {
+    id: "tool_approval_permission_merge",
+    arguments: {
+      tool: "merge_github_pull_request",
+      expires_at: "2027-01-05T14:00:00Z",
+      permission: {
+        permission: "github.pull_request.merge",
+        title: "Merge pull requests",
+        target: { type: "github_repository", id: "acme/billing" },
+        acts_as: "agent",
+        requested_for: "Ann",
+        details: [
+          {
+            type: "fields",
+            fields: [
+              { label: "Pull request", value: "#412 Fix flaky timer test" },
+              { label: "How", value: "squash" },
+            ],
+          },
+          { type: "diff", path: "tests/timer.rs", diff: "-sleep(50);\n+clock.advance(50);" },
+        ],
+        reason: "You asked me to land the fix. The test now uses the fake clock.",
+        options: [
+          {
+            permission: "github.pull_request.merge",
+            title: "Merge pull requests",
+            includes: ["github.pull_request.merge"],
+            scopes: ["once", "chat", "always"],
+          },
+        ],
+        approvers: {},
+      },
+    },
+  },
+  {
+    id: "tool_approval_permission_mcp",
+    arguments: {
+      tool: "add_user_mcp_server",
+      expires_at: "2027-01-05T14:00:00Z",
+      permission: {
+        permission: "mcp.server.add",
+        title: "Add MCP servers from the catalog",
+        target: { type: "mcp_server", id: "linear" },
+        acts_as: "person",
+        requested_for: "Ann",
+        options: [
+          {
+            permission: "mcp.server.add",
+            title: "Add MCP servers from the catalog",
+            includes: ["mcp.server.add"],
+            scopes: ["once", "chat", "always"],
+          },
+          {
+            permission: "mcp.manage",
+            title: "Manage my MCP servers",
+            includes: [
+              "mcp.server.add",
+              "mcp.server.enable",
+              "mcp.server.disable",
+              "mcp.server.remove",
+            ],
+            scopes: ["chat", "always"],
+          },
+        ],
+        approvers: {},
+        then: "sign_in",
+      },
+    },
+  },
+];
+
 export default function ToolActivityDevPage() {
   const ui = useUiTranslations();
   return (
@@ -171,6 +243,15 @@ export default function ToolActivityDevPage() {
               ]}
             />
           </ToolReviewsContext.Provider>
+        </section>
+
+        <section aria-label="Permission requests" className="max-w-2xl space-y-3">
+          <h2 className="text-lg font-semibold text-foreground">Permission requests</h2>
+          <ToolApprovalRequests
+            sessionId="permission-preview"
+            toolResultsMap={new Map()}
+            requests={permissionRequests}
+          />
         </section>
 
         <section aria-label="Approval control characters" className="max-w-3xl space-y-3">

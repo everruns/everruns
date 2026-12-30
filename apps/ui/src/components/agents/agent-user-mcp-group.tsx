@@ -16,6 +16,13 @@ import { Badge } from "@/components/ui/badge";
 import { LinkButton } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useUpdateAgent } from "@/hooks/use-agents";
 import { useUserMcpServers } from "@/hooks/use-user-mcp-servers";
@@ -23,7 +30,7 @@ import type { Agent, AgentMcpAttachment } from "@/lib/api/types";
 
 export const USER_MCP_CAPABILITY_ID = "user_mcp";
 
-type Setting = "use" | "manage" | "allow_custom_urls";
+type Setting = "use" | "allow_custom_urls";
 
 const SETTINGS: { key: Setting; label: string; help: string; fallback: boolean }[] = [
   {
@@ -33,17 +40,21 @@ const SETTINGS: { key: Setting; label: string; help: string; fallback: boolean }
     fallback: true,
   },
   {
-    key: "manage",
-    label: "Let the agent manage them",
-    help: "The agent can list, add, remove, enable, disable and connect them in chat. Adding and enabling ask the person first.",
-    fallback: false,
-  },
-  {
     key: "allow_custom_urls",
     label: "Allow servers outside the catalog",
-    help: "With manage on, the agent may add a server by URL, not only from the MCP catalog.",
+    help: "The agent may also offer a server by address, not only from the MCP catalog. The person allows each one.",
     fallback: false,
   },
+];
+
+type Manage = "ask" | "allow" | "off";
+
+// `manage` on lets the agent change servers without asking, left out asks the
+// person, off gives it no tools for it (knowledge/integrations/user-mcp-servers.md).
+const MANAGE: { value: Manage; label: string; config: boolean | undefined }[] = [
+  { value: "ask", label: "Ask the person first", config: undefined },
+  { value: "allow", label: "Without asking", config: true },
+  { value: "off", label: "Off", config: false },
 ];
 
 function settingValue(config: Record<string, unknown>, setting: (typeof SETTINGS)[number]) {
@@ -89,14 +100,18 @@ function UserMcpGroup({
   const [error, setError] = useState<string | null>(null);
 
   const readOnly = definitionReadOnly || agent.is_built_in === true;
-  const manage = settingValue(config, SETTINGS[1]);
+  const manage =
+    MANAGE.find((option) => option.config === (config.manage as boolean | undefined))?.value ??
+    "ask";
   const byName = new Map(attachments.map((attachment) => [attachment.name, attachment]));
   const clashes = myServers.filter((server) => byName.has(server.name));
 
-  const save = async (key: Setting, value: boolean) => {
+  const save = async (key: Setting | "manage", value: boolean | undefined) => {
     setError(null);
+    const { [key]: _old, ...rest } = config;
+    const next = value === undefined ? rest : { ...rest, [key]: value };
     const capabilities = agent.capabilities.map((c) =>
-      c.ref === USER_MCP_CAPABILITY_ID ? { ...c, config: { ...c.config, [key]: value } } : c,
+      c.ref === USER_MCP_CAPABILITY_ID ? { ...c, config: next } : c,
     );
     try {
       await updateAgent.mutateAsync({ agentId: agent.id, request: { capabilities } });
@@ -121,19 +136,49 @@ function UserMcpGroup({
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="space-y-3">
+          <div className="flex items-start justify-between gap-4">
+            <div className="space-y-0.5">
+              <Label id="user-mcp-manage-label">{ui("Let the agent manage them")}</Label>
+              <p className="text-xs text-muted-foreground">
+                {ui(
+                  "Add from the catalog, turn on, turn off, remove and connect servers in chat. Turning off and removing never ask.",
+                )}
+              </p>
+            </div>
+            <Select
+              value={manage}
+              disabled={readOnly || updateAgent.isPending}
+              onValueChange={(value) =>
+                save("manage", MANAGE.find((option) => option.value === value)?.config)
+              }
+            >
+              <SelectTrigger aria-labelledby="user-mcp-manage-label" className="w-48 shrink-0">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {MANAGE.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {ui(option.label)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           {SETTINGS.map((setting) => {
             const id = `user-mcp-${setting.key}`;
             const disabled =
-              readOnly || updateAgent.isPending || (setting.key === "allow_custom_urls" && !manage);
+              readOnly ||
+              updateAgent.isPending ||
+              (setting.key === "allow_custom_urls" && manage === "off");
             return (
               <div key={setting.key} className="flex items-start justify-between gap-4">
                 <div className="space-y-0.5">
-                  <Label htmlFor={id}>{setting.label}</Label>
-                  <p className="text-xs text-muted-foreground">{setting.help}</p>
+                  <Label htmlFor={id}>{ui(setting.label)}</Label>
+                  <p className="text-xs text-muted-foreground">{ui(setting.help)}</p>
                 </div>
                 <Switch
                   id={id}
-                  aria-label={setting.label}
+                  aria-label={ui(setting.label)}
                   checked={settingValue(config, setting)}
                   disabled={disabled}
                   onCheckedChange={(value) => save(setting.key, value)}

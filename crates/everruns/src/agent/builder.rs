@@ -930,6 +930,21 @@ impl AgentBuilder {
             });
         }
 
+        #[cfg(feature = "builtins")]
+        let declares_permission = function_tools.iter().any(|t| t.declares_permission());
+        #[cfg(feature = "builtins")]
+        if let Some((gate, config)) = self.permissions.build(declares_permission) {
+            let id = everruns_contracts::permissions::PERMISSIONS_CAPABILITY_ID;
+            validate_registered_capability_config(&capability_registry, id, &config)?;
+            // Naming the capability and setting it here would leave one of
+            // the two unread.
+            if host_capability(id).is_some() || activated_capabilities.activate(id).is_err() {
+                return Err(BuildError::DuplicateCapability { id: id.into() });
+            }
+            capabilities.push(everruns_contracts::CapabilityRef::with_config(id, config));
+            capability_implementations.push(CapabilityImplementation::Permissions(gate));
+        }
+
         for function_tool in function_tools {
             let id = function_tool.name().to_string();
             everruns_contracts::validate_capability_id(&id).map_err(|error| {

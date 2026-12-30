@@ -13,7 +13,8 @@ links:
 
 Some repositories have pull requests turned off, and an agent's finished work
 used to stop there on a branch. An agent whose GitHub capability has
-`allow_merge` on can now land it. The agent asks GitHub how the repository
+`allow_merge` on can now land it, and one without the setting
+[asks a person](/capabilities/permissions/) first. The agent asks GitHub how the repository
 works: with pull requests on it opens and merges one, with pull requests off it
 moves the default branch forward to its commit:
 

@@ -74,6 +74,8 @@ pub(crate) struct PendingApproval {
     pub(crate) request_call_id: String,
     pub(crate) request: ToolApprovalRequired,
     pub(crate) expires_at: Option<DateTime<Utc>>,
+    /// The message whose turn asks: who the agent is working for.
+    pub(crate) input_message: Option<uuid::Uuid>,
 }
 
 /// Every approval request in the current `tool.call_requested` batch.
@@ -89,6 +91,12 @@ pub(crate) fn pending_approvals_from_events(events: &[EventRow]) -> Vec<PendingA
     let Some(tool_calls) = event.data.get("tool_calls").and_then(|v| v.as_array()) else {
         return Vec::new();
     };
+    let input_message = event
+        .context
+        .get("input_message_id")
+        .and_then(|value| value.as_str())
+        .and_then(|id| id.parse::<everruns_contracts::typed_id::MessageId>().ok())
+        .map(|id| id.uuid());
     tool_calls
         .iter()
         .filter_map(|call| {
@@ -103,6 +111,7 @@ pub(crate) fn pending_approvals_from_events(events: &[EventRow]) -> Vec<PendingA
                 request_call_id: id.to_string(),
                 request,
                 expires_at,
+                input_message,
             })
         })
         .collect()
@@ -128,6 +137,7 @@ pub(crate) async fn pending_tool_approvals(
 }
 
 pub(crate) use everruns_core::session_commands::ApprovalOutcome;
+use everruns_core::session_commands::settle_permission_answer;
 
 /// Why a resolution did not happen.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -153,6 +163,14 @@ pub(crate) struct ApprovalServices<'a> {
     pub(crate) event_service: &'a EventService,
     pub(crate) runner: &'a std::sync::Arc<dyn everruns_core::host::TurnBackend>,
     pub(crate) credential_authorizer: Option<&'a crate::domains::common::Ctx>,
+    /// The Everruns user whose answer this is, as the surface verified them.
+    /// A permission is only ever allowed by somebody.
+    pub(crate) approver: Option<uuid::Uuid>,
+    /// The answers as they were given: how long a yes lasts, what it covers
+    /// and what the agent is told with a no.
+    pub(crate) answers: &'a [ToolApprovalAnswer],
+    /// Leave requests that `answers` does not name open.
+    pub(crate) partial: bool,
 }
 
 /// Settle every pending approval request on a parked session and resume it.
@@ -175,10 +193,31 @@ pub(crate) async fn resolve_tool_approvals(
         event_service,
         runner,
         credential_authorizer,
+        approver,
+        answers,
+        partial,
     } = services;
     if pending.is_empty() {
         return Err(ApprovalResolveError::NotFound(
             "No pending tool approval request".to_string(),
+        ));
+    }
+    if let Some(plane) =
+        crate::domains::data_plane::session_plane::SessionPlane::of(db, org_id, session_id)
+            .await
+            .map_err(|error| ApprovalResolveError::Internal(error.to_string()))?
+    {
+        return resolve_on_data_plane(services, &plane, pending, outcomes).await;
+    }
+    // One claim settles the whole batch here, so an answer cannot leave the
+    // rest open the way a data plane session's can.
+    if *partial
+        && pending
+            .iter()
+            .any(|approval| !outcomes.contains_key(&approval.request_call_id))
+    {
+        return Err(ApprovalResolveError::Invalid(
+            "This session waits for several answers: give them together".into(),
         ));
     }
     let now = Utc::now();
@@ -251,7 +290,28 @@ pub(crate) async fn resolve_tool_approvals(
                 "A call held for a role needs a decision for this exact request".into(),
             ));
         }
-        if let Some((key, mut record)) = outcome.stored_record(request, now) {
+        let answer = answers
+            .iter()
+            .find(|answer| answer.tool_call_id == approval.request_call_id);
+        if let (Some(_), Some(answer), Some(turn)) = (&request.permission, answer, context.turn_id)
+        {
+            require_approver(outcome, *approver)?;
+            let (key, record, said) = settle_permission_answer(
+                &approval.request_call_id,
+                request,
+                answer,
+                *approver,
+                turn,
+                now,
+            )
+            .map_err(ApprovalResolveError::Invalid)?;
+            session_values.push(WaitingTurnSessionValue {
+                key,
+                value: serde_json::to_string(&record)
+                    .map_err(|error| ApprovalResolveError::Internal(error.to_string()))?,
+            });
+            spoken.push(said);
+        } else if let Some((key, mut record)) = outcome.stored_record(request, now) {
             // Who answered: the credential flow and the roles gate both check
             // the answering person when the held call runs.
             if request.risk.starts_with("credential:") || (role_held && record.allow) {
@@ -262,8 +322,10 @@ pub(crate) async fn resolve_tool_approvals(
                 value: serde_json::to_string(&record)
                     .map_err(|error| ApprovalResolveError::Internal(error.to_string()))?,
             });
+            spoken.push(outcome.spoken(&request.tool));
+        } else {
+            spoken.push(outcome.spoken(&request.tool));
         }
-        spoken.push(outcome.spoken(&request.tool));
         let summary = serde_json::json!({
             "outcome": outcome.label(),
             "approved": outcome.allows(),
@@ -367,6 +429,131 @@ pub(crate) async fn resolve_tool_approvals(
         "tool approval requests resolved"
     );
     Ok(resolved)
+}
+
+/// Whose answer it is on a surface without an Everruns sign-in (the agent
+/// API, AG-UI): the user linked to the person the turn runs for, when the
+/// answers allow a permission at all.
+///
+/// THREAT[TM-AGENTKEY-006]: the caller holds a channel key and says which of
+/// its people is speaking. That is enough to act for them in this chat, not to
+/// change what the agent may do from now on: "always" on the agent's own
+/// account is for the console.
+pub(crate) async fn channel_approver(
+    db: &StorageBackend,
+    org_id: i64,
+    session: SessionId,
+    pending: &[PendingApproval],
+    answers: &[ToolApprovalAnswer],
+) -> Result<Option<uuid::Uuid>, ApprovalResolveError> {
+    use everruns_contracts::permissions::{PermissionAccount, PermissionScope};
+    let mut approver = None;
+    for answer in answers {
+        let Some(approval) = pending
+            .iter()
+            .find(|approval| approval.request_call_id == answer.tool_call_id)
+        else {
+            continue;
+        };
+        let Some(asked) = &approval.request.permission else {
+            continue;
+        };
+        if !ApprovalOutcome::Decided(answer.decision).allows() {
+            continue;
+        }
+        if asked.acts_as == PermissionAccount::Agent
+            && (answer.scope == Some(PermissionScope::Always)
+                || answer.decision == ToolApprovalDecision::AllowAlways)
+        {
+            return Err(ApprovalResolveError::Invalid(
+                "Allowing this from now on takes someone who can edit the agent, in the console"
+                    .into(),
+            ));
+        }
+        approver = crate::domains::permissions::worker::person_user(
+            db.pool(),
+            org_id,
+            session,
+            approval.input_message,
+            &asked.approvers.people,
+        )
+        .await
+        .map_err(|error| ApprovalResolveError::Internal(error.to_string()))?;
+    }
+    Ok(approver)
+}
+
+/// A yes to a permission needs somebody behind it: it is recorded as theirs.
+fn require_approver(
+    outcome: ApprovalOutcome,
+    approver: Option<uuid::Uuid>,
+) -> Result<(), ApprovalResolveError> {
+    if outcome.allows() && approver.is_none() {
+        return Err(ApprovalResolveError::Invalid(
+            "Only someone with an Everruns account in this organization can allow this. Link the \
+             identity you write from to one, or answer from the console"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Answer a session whose turn is parked on its data plane: the shard owns
+/// the pause, so it settles the answers and resumes.
+///
+/// THREAT[TM-TOOL-066]: the approver is the user this side verified, never
+/// anything in the submission.
+async fn resolve_on_data_plane(
+    services: &ApprovalServices<'_>,
+    plane: &crate::domains::data_plane::session_plane::SessionPlane,
+    pending: &[PendingApproval],
+    outcomes: &HashMap<String, ApprovalOutcome>,
+) -> Result<Vec<ToolApprovalResolution>, ApprovalResolveError> {
+    for approval in pending {
+        let Some(outcome) = outcomes.get(&approval.request_call_id) else {
+            continue;
+        };
+        if approval.request.permission.is_some() {
+            require_approver(*outcome, services.approver)?;
+        }
+        if approval.request.risk.starts_with("credential:")
+            && outcome.allows()
+            && services.credential_authorizer.is_none()
+        {
+            return Err(ApprovalResolveError::Invalid(
+                "Approve credential storage from the authenticated session UI".into(),
+            ));
+        }
+    }
+    // Keyed by the answers: a retried submission is the same command.
+    let key = serde_json::to_vec(services.answers)
+        .map_err(|error| ApprovalResolveError::Internal(error.to_string()))?;
+    let body = serde_json::json!({
+        "command": uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, &key),
+        "decisions": services.answers,
+        "partial": services.partial,
+        "authorizer": services.approver,
+    });
+    let reply = plane
+        .command(&everruns_contracts::session_commands::APPROVALS, &body)
+        .await
+        .map_err(|error| plane_refusal(&error))?;
+    serde_json::from_value::<SubmitToolApprovalsResponse>(reply)
+        .map(|response| response.resolved)
+        .map_err(|error| ApprovalResolveError::Internal(error.to_string()))
+}
+
+/// Why the shard did not take the answers, in its own words.
+fn plane_refusal(error: &anyhow::Error) -> ApprovalResolveError {
+    let refused = error
+        .downcast_ref::<reqwest::Error>()
+        .and_then(reqwest::Error::status)
+        .is_some_and(|status| status.is_client_error());
+    if refused {
+        ApprovalResolveError::Invalid(error.to_string())
+    } else {
+        ApprovalResolveError::Internal(format!("{error:#}"))
+    }
 }
 
 /// Controls from the most recent user message in this session, if any.
@@ -522,6 +709,9 @@ pub async fn submit_tool_approvals(
             event_service: &state.event_service,
             runner: &state.runner,
             credential_authorizer: Some(&credential_ctx),
+            approver: caller.user_id,
+            answers: &req.decisions,
+            partial: req.partial,
         },
         org.org_id,
         session_id,
@@ -593,14 +783,12 @@ mod tests {
                 .ok()
                 .map(|v| v.with_timezone(&Utc)),
             request,
+            input_message: None,
         }
     }
 
     fn answer(id: &str, decision: ToolApprovalDecision) -> ToolApprovalAnswer {
-        ToolApprovalAnswer {
-            tool_call_id: id.to_string(),
-            decision,
-        }
+        ToolApprovalAnswer::new(id.to_string(), decision)
     }
 
     fn now() -> DateTime<Utc> {

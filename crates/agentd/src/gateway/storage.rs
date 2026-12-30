@@ -16,7 +16,7 @@ use crate::gateway::{Gateway, parse};
 
 type ApiError = (StatusCode, String);
 
-fn standalone(
+pub(super) fn standalone(
     gateway: &Gateway,
     caller: Option<&Extension<crate::install::Caller>>,
 ) -> Result<(), ApiError> {

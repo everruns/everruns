@@ -6,6 +6,7 @@
 //! crate produces the payload, the engine parks the turn on it, and the server
 //! answers it, and none of the three depends on another.
 
+use crate::permissions::{PermissionOption, PermissionRequest, PermissionScope, PermissionTarget};
 use crate::tool_types::{ToolCall, ToolResult};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -91,6 +92,9 @@ pub struct ToolApprovalRequired {
     /// In auto mode, why the reviewer handed this call to a person.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review_note: Option<String>,
+    /// The permission the call waits for, when the `permissions` gate asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission: Option<Box<PermissionRequest>>,
 }
 
 impl ToolApprovalRequired {
@@ -230,12 +234,56 @@ pub fn always_decision_storage_key(tool: &str) -> String {
     format!("{TOOL_APPROVAL_KV_PREFIX}always/{}", fold_key_part(tool))
 }
 
+/// Digest naming a permission on a target, for storage keys. A yes for one
+/// target must never be found under another, so the text is hashed, not folded.
+fn permission_digest(permission: &str, target: Option<&PermissionTarget>) -> String {
+    use sha2::{Digest, Sha256};
+    let encoded = serde_json::to_vec(&(permission, target)).unwrap_or_default();
+    Sha256::digest(encoded)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// Session-storage key of a person's answer about a permission that outlasts
+/// one call: a yes for the chat or for always until the gate has verified it,
+/// or a no.
+pub fn permission_answer_storage_key(
+    permission: &str,
+    target: Option<&PermissionTarget>,
+) -> String {
+    format!(
+        "{TOOL_APPROVAL_KV_PREFIX}permission/{}",
+        permission_digest(permission, target)
+    )
+}
+
+/// Session-storage key of the grants a session keeps itself, when no control
+/// plane does.
+pub const SESSION_GRANT_PREFIX: &str = "tool_approval/grant/";
+
 /// Session-storage key of a one-off answer for the call with `fingerprint`.
 pub fn one_off_decision_storage_key(fingerprint: &str) -> String {
     format!(
         "{TOOL_APPROVAL_KV_PREFIX}once/{}",
         fold_key_part(fingerprint)
     )
+}
+
+/// What a person chose on a permission request.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct StoredPermissionAnswer {
+    /// The option they allowed; for a no, the action they were asked about.
+    pub option: PermissionOption,
+    pub scope: PermissionScope,
+    /// Id of the answered request.
+    pub request_id: String,
+    /// The agent's reason, kept for the record of the grant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// What the person wrote with a no.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// A person's answer, as the tool-approvals API records it.
@@ -261,6 +309,10 @@ pub struct StoredToolApproval {
     /// When a one-off answer lapses unused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<DateTime<Utc>>,
+    /// What was chosen, when the request was for a permission. Boxed: most
+    /// answers are to plain tool approvals.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission: Option<Box<StoredPermissionAnswer>>,
 }
 
 impl StoredToolApproval {
@@ -274,6 +326,7 @@ impl StoredToolApproval {
             allow,
             decided_at: now,
             expires_at: None,
+            permission: None,
         }
     }
 
@@ -287,6 +340,7 @@ impl StoredToolApproval {
             allow,
             decided_at: now,
             expires_at: Some(now + chrono::Duration::seconds(ONE_OFF_DECISION_TTL_SECONDS)),
+            permission: None,
         }
     }
 }

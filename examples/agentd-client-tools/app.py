@@ -95,7 +95,8 @@ def ask(session, after, text):
 
 def main():
     openai_key = os.environ.get("OPENAI_API_KEY") or sys.exit("set OPENAI_API_KEY")
-    call("PUT", "/v1/secrets/openai", {"value": openai_key, "bind": {"model": "openai"}})
+    call("PUT", "/v1/secrets/openai-key", {"value": openai_key})
+    call("PUT", "/v1/providers/openai", {"driver": "openai", "secret": "openai-key"})
     definition = json.loads((HERE / "agents" / "orders.json").read_text())
     print(f"agent orders: revision {call('PUT', '/v1/agents/orders', definition)['revision']}")
 

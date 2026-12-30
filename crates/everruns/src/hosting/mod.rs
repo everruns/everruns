@@ -384,14 +384,32 @@ pub trait SessionHosting: Send + Sync + 'static {
         decisions: Vec<crate::execution_api::ToolApprovalAnswer>,
         authorizer: Option<uuid::Uuid>,
     ) -> Result<crate::execution_api::SubmitToolApprovalsResponse> {
+        let request = crate::execution_api::SubmitToolApprovalsRequest {
+            decisions,
+            partial: false,
+        };
+        self.answer_approvals(session, command, turn, request, authorizer)
+            .await
+    }
+    /// [`submit_approvals_as`](Self::submit_approvals_as) with the whole
+    /// request, which can answer some requests and leave the rest open.
+    async fn answer_approvals(
+        &self,
+        session: SessionId,
+        command: uuid::Uuid,
+        turn: TurnId,
+        request: crate::execution_api::SubmitToolApprovalsRequest,
+        authorizer: Option<uuid::Uuid>,
+    ) -> Result<crate::execution_api::SubmitToolApprovalsResponse> {
         serde_json::from_value(
             self.command(
                 session,
                 spi::session_commands::SessionCommand::SubmitApprovals {
                     id: command.to_string(),
                     turn,
-                    decisions,
+                    decisions: request.decisions,
                     authorizer,
+                    partial: request.partial,
                 },
             )
             .await?,

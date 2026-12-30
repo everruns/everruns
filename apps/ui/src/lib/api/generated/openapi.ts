@@ -7438,6 +7438,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/platform/permission-grants": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List permission grants
+     * @description List what people allowed agents to do from chats, for a chat or from now on, newest first (at most 500). Grants for someone's own account are listed to that person and to organization admins.
+     */
+    get: operations["list_permission_grants"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/permission-grants/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Revoke a permission grant
+     * @description Take back something a person allowed an agent to do. It counts from the agent's next call; the record stays. The person who allowed it, anyone who can edit the agent and organization admins may do it.
+     */
+    delete: operations["revoke_permission_grant"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/platform/plugin_marketplaces": {
     parameters: {
       query?: never;
@@ -12499,6 +12539,96 @@ export interface components {
      * @enum {string}
      */
     AgentModelRole: "research";
+    /** @description Something a person allowed an agent to do. */
+    AgentPermissionGrant: {
+      /** @description Whose account the agent uses with it. */
+      acts_as: components["schemas"]["PermissionAccount"];
+      /**
+       * @description The agent (`agent_...`); absent for a chat without one.
+       * @example agent_01933b5a000070008000000000000001
+       */
+      agent_id?: string | null;
+      /**
+       * @description The agent's name.
+       * @example Housekeeping
+       */
+      agent_name?: string | null;
+      /**
+       * Format: uuid
+       * @description The user who allowed it.
+       * @example 01933b5a-0000-7000-8000-000000000001
+       */
+      approved_by?: string | null;
+      /**
+       * @description That user's name.
+       * @example Bob
+       */
+      approved_by_name?: string | null;
+      /**
+       * Format: date-time
+       * @description When it was allowed.
+       * @example 2026-12-29T18:00:00Z
+       */
+      created_at: string;
+      /**
+       * @description The person it covers (`identity_...`); absent when it covers the agent
+       *     for everyone.
+       * @example identity_01933b5a000070008000000000000001
+       */
+      granted_for?: string | null;
+      /**
+       * @description That person's name.
+       * @example Ann
+       */
+      granted_for_name?: string | null;
+      /**
+       * @description Prefixed public identifier (`grant_...`).
+       * @example grant_01933b5a000070008000000000000001
+       */
+      id: string;
+      /**
+       * @description The permissions it covers, fixed when it was given.
+       * @example [
+       *       "github.pull_request.merge"
+       *     ]
+       */
+      includes: string[];
+      /**
+       * Format: date-time
+       * @description When the agent last used it, to the minute.
+       * @example 2026-12-29T18:05:00Z
+       */
+      last_used_at?: string | null;
+      /**
+       * @description The permission or group that was allowed.
+       * @example github.pull_request.merge
+       */
+      permission: string;
+      /**
+       * @description Why, in the agent's own words.
+       * @example The checks passed and you asked me to land it.
+       */
+      reason?: string | null;
+      /**
+       * Format: date-time
+       * @description When it was taken back.
+       * @example 2026-12-30T09:00:00Z
+       */
+      revoked_at?: string | null;
+      /** @description How long it lasts. */
+      scope: components["schemas"]["PermissionScope"];
+      /**
+       * @description The chat it was given in (`session_...`).
+       * @example session_01933b5a000070008000000000000001
+       */
+      session_id: string;
+      target?: components["schemas"]["PermissionTarget"] | null;
+      /**
+       * @description What was allowed, as the card said it.
+       * @example Merge pull requests
+       */
+      title: string;
+    };
     /** @description Response showing the final agent shape after applying capabilities */
     AgentPreviewResponse: {
       /** @description Session features from effective capabilities and their dependencies. */
@@ -17682,6 +17812,19 @@ export interface components {
        */
       revision: number;
     };
+    /** @description A labelled value of a [`PermissionDetail::Fields`] block. */
+    DetailField: {
+      /**
+       * @description What the value is.
+       * @example Pull request
+       */
+      label: string;
+      /**
+       * @description The value, as plain text.
+       * @example #412 Fix flaky timer test
+       */
+      value: string;
+    };
     /** @description Query for diff endpoint */
     DiffQuery: {
       /**
@@ -20487,6 +20630,13 @@ export interface components {
       };
       /** @description Repositories as `owner/repo`, all under one owner. */
       repositories?: string[];
+      /**
+       * @description The agent permission (`github.pull_request.merge`) this use was allowed
+       *     under. Set by the tool that was checked for it, never by a model. The
+       *     controller looks up that it holds before it hands out more than the
+       *     agent may do without asking.
+       */
+      under_permission?: string | null;
     };
     /**
      * @description What kind of GitHub account a login is.
@@ -27932,6 +28082,11 @@ export interface components {
        *     the next more careful allowed one.
        */
       allowed_modes?: string[];
+      /**
+       * @description Permission settings for every agent in the organization. They only add
+       *     caution to an agent's own.
+       */
+      permissions?: Record<string, unknown>;
       /** @description Rules for every agent in the organization. */
       rules?: components["schemas"]["ToolApprovalRule"][];
       /**
@@ -29227,6 +29382,7 @@ export interface components {
       arguments_truncated?: boolean;
       /** @description When the request counts as rejected (RFC 3339). */
       expires_at: string;
+      permission?: components["schemas"]["PermissionRequest"] | null;
       /** @description Why the gate asked: `destructive`, `open_world`, `mutating` or `policy`. */
       risk: string;
       /**
@@ -29258,6 +29414,240 @@ export interface components {
       session_id?: string | null;
       /** @description The `ask_user` call to name in `POST …/question-answers`. */
       tool_call_id: string;
+    };
+    /**
+     * @description Whose account an action uses.
+     * @enum {string}
+     */
+    PermissionAccount: "agent" | "person";
+    /** @description Who may answer a request. */
+    PermissionApprovers: {
+      /**
+       * @description Exactly these people, by user id: the person whose account is used.
+       * @example [
+       *       "01933b5a-0000-7000-8000-000000000001"
+       *     ]
+       */
+      people?: string[];
+      /**
+       * @description People holding one of these roles.
+       * @example [
+       *       "Maintainer"
+       *     ]
+       */
+      roles?: string[];
+    };
+    /** @description A permission that applies when a call carries `argument`. */
+    PermissionCase: {
+      /**
+       * @description The argument that makes this case apply.
+       * @example url
+       */
+      argument: string;
+      /** @description The argument's value; any value that is not null or empty when absent. */
+      equals?: Record<string, unknown> | null;
+      /** @description What such a call needs. */
+      permission: components["schemas"]["ToolPermission"];
+    };
+    /**
+     * @description One block of facts on a request, drawn by each surface in its own way.
+     *
+     *     Decision: data, never markup or generated UI. A card that an agent could
+     *     draw is a card that could lie about what is being allowed.
+     */
+    PermissionDetail:
+      | {
+          fields: components["schemas"]["DetailField"][];
+          /** @enum {string} */
+          type: "fields";
+        }
+      | {
+          text: string;
+          /** @enum {string} */
+          type: "text";
+        }
+      | {
+          items: string[];
+          title?: string | null;
+          /** @enum {string} */
+          type: "list";
+        }
+      | {
+          columns: string[];
+          rows: string[][];
+          /** @enum {string} */
+          type: "table";
+        }
+      | {
+          diff: string;
+          path?: string | null;
+          /** @enum {string} */
+          type: "diff";
+        }
+      | {
+          alt: string;
+          /** @enum {string} */
+          type: "image";
+          url: string;
+        }
+      | {
+          name?: string | null;
+          path: string;
+          /** @enum {string} */
+          type: "file";
+        }
+      | {
+          label: string;
+          /** @enum {string} */
+          type: "link";
+          url: string;
+        };
+    /** @description An argument shown on the card by name. */
+    PermissionField: {
+      /**
+       * @description Argument the value comes from.
+       * @example number
+       */
+      argument: string;
+      /**
+       * @description How the card names it.
+       * @example Pull request
+       */
+      label: string;
+    };
+    /** @description Several permissions a person may allow together. */
+    PermissionGroup: {
+      /**
+       * @description Every permission it covers. A grant keeps this list, so an action added
+       *     to the group later asks again.
+       * @example [
+       *       "mcp.server.add",
+       *       "mcp.server.enable"
+       *     ]
+       */
+      includes: string[];
+      /** @description Longest a person may allow the whole group for. */
+      longest?: components["schemas"]["PermissionScope"];
+      /**
+       * @description Name used in settings and grants (`mcp.manage`).
+       * @example mcp.manage
+       */
+      name: string;
+      /**
+       * @description What allowing it means, as the card says it.
+       * @example Manage my MCP servers
+       */
+      title: string;
+    };
+    /**
+     * @description What happens when the agent wants to use a permission, least careful first.
+     * @enum {string}
+     */
+    PermissionMode: "allow" | "auto" | "ask" | "never";
+    /** @description One thing a person may choose to allow on a request. */
+    PermissionOption: {
+      /**
+       * @description Every permission a yes covers; the permission itself for one action.
+       * @example [
+       *       "github.pull_request.merge"
+       *     ]
+       */
+      includes: string[];
+      /**
+       * @description The permission or group a yes allows.
+       * @example github.pull_request.merge
+       */
+      permission: string;
+      /**
+       * @description How long it may be allowed for, shortest first.
+       * @example [
+       *       "once",
+       *       "chat"
+       *     ]
+       */
+      scopes: components["schemas"]["PermissionScope"][];
+      target?: components["schemas"]["PermissionTarget"] | null;
+      /**
+       * @description What a yes allows, as the button's label says it.
+       * @example Merge pull requests
+       */
+      title: string;
+    };
+    /** @description What a person is asked. Written by the platform, except `reason`. */
+    PermissionRequest: {
+      /** @description Whose account the agent uses for it. */
+      acts_as?: components["schemas"]["PermissionAccount"];
+      /**
+       * @description True when the agent asked ahead of time and no call is held.
+       * @example false
+       */
+      ahead?: boolean;
+      /** @description Who may allow it; empty means anyone who may use the agent. */
+      approvers?: components["schemas"]["PermissionApprovers"];
+      /** @description Facts from the capability. */
+      details?: components["schemas"]["PermissionDetail"][];
+      /** @description What may be allowed. The first is the single action and the default. */
+      options: components["schemas"]["PermissionOption"][];
+      /**
+       * @description The permission the agent needs.
+       * @example github.pull_request.merge
+       */
+      permission: string;
+      /**
+       * @description Why, in the agent's own words. Plain text, never trusted.
+       * @example The checks passed and you asked me to land it.
+       */
+      reason?: string | null;
+      /**
+       * @description The person the agent is working for, as a label.
+       * @example Ann
+       */
+      requested_for?: string | null;
+      target?: components["schemas"]["PermissionTarget"] | null;
+      /**
+       * @description What happens after a yes that the person should expect, such as
+       *     `sign_in`.
+       * @example sign_in
+       */
+      then?: string | null;
+      /**
+       * @description What it wants to do.
+       * @example Merge pull requests
+       */
+      title: string;
+    };
+    /**
+     * @description How long a yes lasts.
+     * @enum {string}
+     */
+    PermissionScope: "once" | "chat" | "always";
+    /** @description What an action is done to. */
+    PermissionTarget: {
+      /**
+       * @description Its name, as people know it.
+       * @example acme/billing
+       */
+      id: string;
+      /** @description Kind of thing (`github_repository`, `mcp_server`). */
+      type: string;
+    };
+    /**
+     * @description How a call's arguments name its target. Data rather than a function, so it
+     *     travels with the tool's definition to wherever the call is checked.
+     */
+    PermissionTargetSpec: {
+      /**
+       * @description Compare without case, for names that ignore it.
+       * @example true
+       */
+      ignore_case?: boolean;
+      /**
+       * @description Text with `{argument}` placeholders, such as `{owner}/{repo}`.
+       * @example {repo}
+       */
+      template: string;
+      /** @description Kind of thing the target is. */
+      type: string;
     };
     /** @description The caller's own GitHub sign-in. */
     PersonalSourceAccount: {
@@ -30646,8 +31036,23 @@ export interface components {
      * @enum {string}
      */
     RiskLevel: "low" | "medium" | "high";
+    /** @description Something holders of a role may allow when an agent asks. */
+    RoleApproval: {
+      /**
+       * @description A permission, a group of permissions, or a pattern ending in `.*`.
+       * @example github.*
+       */
+      permission: string;
+      /** @description The longest they may allow it for. */
+      up_to?: components["schemas"]["PermissionScope"];
+    };
     /** @description One role of a set. */
     RoleDefinition: {
+      /**
+       * @description What holders may allow when the agent asks, and for how long. A yes
+       *     covers the person who asked, not their role.
+       */
+      can_approve?: components["schemas"]["RoleApproval"][];
       /** @description Roles of the same set that holders may assign and remove. */
       can_assign?: string[];
       /** @description Whether holders may give the agent work (start turns). */
@@ -35249,10 +35654,17 @@ export interface components {
     SubmitToolApprovalsRequest: {
       /**
        * @description Decisions for the pending requests. A pending request in the same batch
-       *     that is left out is resolved as not approved: the turn resumes once, so
+       *     that is left out is resolved as not approved unless `partial` is set:
+       *     the turn resumes once, so
        *     every request in it is settled now, and silence never approves.
        */
       decisions: components["schemas"]["ToolApprovalAnswer"][];
+      /**
+       * @description Leave requests that are not named open instead of refusing them. The
+       *     turn continues once none is left.
+       * @example false
+       */
+      partial?: boolean;
     };
     /** @description Result of answering tool-approval requests. */
     SubmitToolApprovalsResponse: {
@@ -36206,6 +36618,18 @@ export interface components {
       /** @description The person's decision. */
       decision: components["schemas"]["ToolApprovalDecision"];
       /**
+       * @description Something to tell the agent with a no.
+       * @example Wait for the release.
+       */
+      note?: string | null;
+      /**
+       * @description For a permission request, which of its options is allowed: the single
+       *     action, or a group. The single action when left out.
+       * @example github.pull_request.merge
+       */
+      permission?: string | null;
+      scope?: components["schemas"]["PermissionScope"] | null;
+      /**
        * @description The pending approval being answered.
        * @example tool_approval_toolu_01933b5a00007000800000000000001
        */
@@ -36496,6 +36920,7 @@ export interface components {
        *     (network calls, third-party APIs, cloud services).
        */
       open_world?: boolean | null;
+      permission?: components["schemas"]["ToolPermission"] | null;
       /**
        * @description Tool output should be persisted to session VFS before truncation.
        *     When set, the `tool_output_persistence` capability (EVE-222, EVE-245) writes
@@ -36582,6 +37007,49 @@ export interface components {
       tool_call_id: string;
       /** @description Tool name */
       tool_name: string;
+    };
+    /** @description The permission a tool's calls need, declared by the capability in code. */
+    ToolPermission: {
+      /** @description Whose account the tool uses. */
+      acts_as?: components["schemas"]["PermissionAccount"];
+      /**
+       * @description Permissions that apply instead when a call carries an argument, in
+       *     order: adding a server by address needs more than adding a listed one.
+       */
+      cases?: components["schemas"]["PermissionCase"][];
+      /**
+       * @description What applies when no setting names this permission. A capability sets
+       *     it from its own config, so its old switches keep their meaning.
+       */
+      default?: components["schemas"]["PermissionMode"];
+      /**
+       * @description A person confirms every call, whatever is allowed: no reviewer and no
+       *     longer yes stands in. `never` still refuses.
+       * @example false
+       */
+      every_call?: boolean;
+      /** @description Arguments the card names. */
+      fields?: components["schemas"]["PermissionField"][];
+      /** @description Groups a person may allow it with. */
+      groups?: components["schemas"]["PermissionGroup"][];
+      /** @description Longest a person may allow it for. */
+      longest?: components["schemas"]["PermissionScope"];
+      /**
+       * @description Dotted name (`github.pull_request.merge`).
+       * @example github.pull_request.merge
+       */
+      name: string;
+      target?: components["schemas"]["PermissionTargetSpec"] | null;
+      /**
+       * @description What the person should expect after a yes, such as `sign_in`.
+       * @example sign_in
+       */
+      then?: string | null;
+      /**
+       * @description What the agent wants to do, as the card says it ("Merge pull requests").
+       * @example Merge pull requests
+       */
+      title: string;
     };
     /**
      * @description Tool policy determines how tool calls are handled
@@ -59945,6 +60413,58 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["TraceScore"] | null;
+        };
+      };
+    };
+  };
+  list_permission_grants: {
+    parameters: {
+      query?: {
+        /** @description Only this agent's (`agent_...`). */
+        agent_id?: string;
+        /** @description Only those given in this chat (`session_...`). */
+        session_id?: string;
+        /** @description Only those you allowed. */
+        mine?: boolean;
+        /** @description Include ones that were taken back. */
+        include_revoked?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentPermissionGrant"][];
+        };
+      };
+    };
+  };
+  revoke_permission_grant: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Prefixed public identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
         };
       };
     };

@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { RunComparison } from "@/components/evals/run-comparison";
+import { MAX_COMPARE_RUNS, parseCompareRunIds } from "@/lib/eval-run-comparison";
 import type { EvalCaseResult, EvalRun } from "@/lib/api/types";
 
 jest.mock("next/link", () => ({
@@ -69,5 +70,35 @@ describe("RunComparison", () => {
     render(<RunComparison evalId="eval_1" runs={[older, newer]} />);
 
     expect(screen.getByTitle("Improved")).toBeInTheDocument();
+  });
+});
+
+const compareIds = Array.from(
+  { length: MAX_COMPARE_RUNS + 2 },
+  (_, i) => `evalrun_${String(i + 1).padStart(32, "0")}`,
+);
+
+describe("parseCompareRunIds", () => {
+  it("keeps only unique eval run IDs up to the comparison limit", () => {
+    const parsed = parseCompareRunIds(
+      [
+        compareIds[0],
+        "../../../auth/me",
+        compareIds[0],
+        "evalrun_nothex",
+        ...compareIds.slice(1),
+      ].join(","),
+    );
+
+    expect(parsed.runIds).toEqual(compareIds.slice(0, MAX_COMPARE_RUNS));
+    expect(parsed.ignoredCount).toBe(5);
+    expect(parsed.exceededLimit).toBe(true);
+  });
+
+  it("ignores encoded path traversal values", () => {
+    const parsed = parseCompareRunIds(`..%2F..%2F..%2Fauth%2Fme,${compareIds[0]}`);
+
+    expect(parsed.runIds).toEqual([compareIds[0]]);
+    expect(parsed.ignoredCount).toBe(1);
   });
 });

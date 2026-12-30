@@ -477,6 +477,7 @@ async fn common_resource_revocation_blocks_the_next_native_github_mint() {
         acts_as: everruns_core::McpServerActsAs::Service,
         repositories: vec!["acme/app".into()],
         permissions: std::collections::BTreeMap::from([("pull_requests".into(), "read".into())]),
+        under_permission: None,
     };
     let row = fixture
         .db

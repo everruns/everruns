@@ -52,12 +52,7 @@ where
 
     // THREAT[TM-CLIENT-005]: decide every client call before any execution
     // request. A block or defer never becomes `tool.call_requested`.
-    let visible_tool_names = Arc::new(
-        tool_definitions
-            .iter()
-            .map(|def| def.name().to_string())
-            .collect::<HashSet<_>>(),
-    );
+    let visible_tools = VisibleTools::new(tool_definitions);
     let event_context = EventContext::from_execution_context(context);
     let mut approved = Vec::new();
     let mut settled = Vec::new();
@@ -74,7 +69,7 @@ where
             &event_context,
             &call.id,
             network_access,
-            &visible_tool_names,
+            &visible_tools,
         );
         let _cancel_on_call_end = cancellation.drop_guard();
         let (updated, outcome) = atom
@@ -96,6 +91,29 @@ where
 
     let definitions = client_definitions(&approved, tool_definitions);
     (approved, definitions, settled)
+}
+
+/// What the model could call this turn, shared by every call's context.
+#[derive(Clone)]
+pub(super) struct VisibleTools {
+    names: Arc<HashSet<String>>,
+    permissions: Arc<everruns_contracts::permissions::PermissionCatalog>,
+}
+
+impl VisibleTools {
+    pub(super) fn new(definitions: &[ToolDefinition]) -> Self {
+        Self {
+            names: Arc::new(
+                definitions
+                    .iter()
+                    .map(|def| def.name().to_string())
+                    .collect(),
+            ),
+            permissions: Arc::new(
+                everruns_contracts::permissions::PermissionCatalog::from_definitions(definitions),
+            ),
+        }
+    }
 }
 
 fn client_definitions(
@@ -131,7 +149,7 @@ pub(super) fn tool_context_for_call<T, E>(
     event_context: &EventContext,
     tool_call_id: &str,
     network_access: Option<&crate::engine::network_access::NetworkAccessList>,
-    visible_tool_names: &Arc<HashSet<String>>,
+    visible_tools: &VisibleTools,
 ) -> (ToolContext, tokio_util::sync::CancellationToken)
 where
     T: ToolExecutor,
@@ -206,7 +224,10 @@ where
     if let Some(store) = tool_context.file_store.take() {
         tool_context.file_store = Some(crate::engine::mount_fs::MountFs::wrap_if_needed(store));
     }
-    tool_context.visible_tool_names = Some(visible_tool_names.clone());
+    tool_context.visible_tool_names = Some(visible_tools.names.clone());
+    tool_context
+        .extensions
+        .insert(visible_tools.permissions.clone());
     tool_context.network_access = network_access
         .cloned()
         .or_else(|| atom.context_services.network_access.clone());

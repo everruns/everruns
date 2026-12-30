@@ -89,6 +89,7 @@ pub fn routes() -> Router<Arc<Gateway>> {
         // The session's SQL databases (`sqldb.rs`).
         .merge(crate::sqldb::gateway_routes())
         .merge(crate::gateway::storage::routes())
+        .merge(crate::gateway::permissions::routes())
         .merge(crate::session::fork::routes())
         .route("/v1/sessions/{session}/{*feature}", any(not_yet))
 }
@@ -906,7 +907,15 @@ async fn cancel_turn(
 struct ApprovalsBody {
     decisions: Vec<Value>,
     #[serde(default)]
+    partial: bool,
+    #[serde(default)]
     command_id: Option<uuid::Uuid>,
+}
+
+/// Who answers comes from the verified org token, so a gate that depends on
+/// who answers (roles) can check them; the public body cannot say.
+pub(super) fn answering(claims: Option<&crate::org_token::OrgTokenClaims>) -> Option<uuid::Uuid> {
+    claims.and_then(|claims| uuid::Uuid::parse_str(&claims.sub).ok())
 }
 
 /// `POST /v1/sessions/{id}/tool-approvals`.
@@ -924,11 +933,10 @@ async fn approvals(
         ));
     }
     let command = body.command_id.unwrap_or_else(uuid::Uuid::new_v4);
-    // Who answers comes from the verified org token, so a gate that depends
-    // on who answers (roles) can check them; the public body cannot say.
-    let authorizer =
-        claims.and_then(|axum::Extension(claims)| uuid::Uuid::parse_str(&claims.sub).ok());
-    let body = json!({ "command": command, "decisions": body.decisions, "authorizer": authorizer });
+    let body = json!({
+        "command": command, "decisions": body.decisions, "partial": body.partial,
+        "authorizer": answering(claims.as_deref()),
+    });
     Ok(Json(
         gateway.session_command(session, "approvals", &body).await?,
     ))

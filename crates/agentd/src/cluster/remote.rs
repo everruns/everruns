@@ -576,6 +576,34 @@ impl Remote {
         }
     }
 
+    /// POST `body` to `path` on `shard`, asking each member at most once:
+    /// for a poll that paces itself, where retrying in a tight loop would
+    /// only load a shard that cannot answer yet.
+    pub(crate) async fn post_each<B: Serialize, T: serde::de::DeserializeOwned>(
+        &self,
+        shard: ShardId,
+        path: &str,
+        body: &B,
+        timeout: Duration,
+    ) -> anyhow::Result<T> {
+        let mut last = anyhow::anyhow!("shard {shard} has no members");
+        for addr in self.targets(shard) {
+            let sent = self
+                .http
+                .post(format!("http://{addr}{path}"))
+                .json(body)
+                .timeout(timeout)
+                .send()
+                .await;
+            match sent {
+                Ok(reply) if reply.status().is_success() => return Ok(reply.json().await?),
+                Ok(reply) => last = anyhow::anyhow!("{addr}{path}: {}", reply.status()),
+                Err(error) => last = error.into(),
+            }
+        }
+        Err(last)
+    }
+
     /// POST `body` to `path` on `shard` once: a write whose outcome must not
     /// be guessed (a host call that changes something). Only a member that
     /// could not be connected to is passed over for the next, since the

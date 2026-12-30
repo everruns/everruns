@@ -854,6 +854,139 @@
           ],
           "type": "string"
         },
+        "PermissionAccount": {
+          "description": "Whose account an action uses.",
+          "enum": [
+            "agent",
+            "person"
+          ],
+          "type": "string"
+        },
+        "PermissionCase": {
+          "description": "A permission that applies when a call carries `argument`.",
+          "properties": {
+            "argument": {
+              "description": "The argument that makes this case apply.",
+              "example": "url",
+              "type": "string"
+            },
+            "equals": {
+              "description": "The argument's value; any value that is not null or empty when absent.",
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "permission": {
+              "$ref": "#/$defs/ToolPermission",
+              "description": "What such a call needs."
+            }
+          },
+          "required": [
+            "argument",
+            "permission"
+          ],
+          "type": "object"
+        },
+        "PermissionField": {
+          "description": "An argument shown on the card by name.",
+          "properties": {
+            "argument": {
+              "description": "Argument the value comes from.",
+              "example": "number",
+              "type": "string"
+            },
+            "label": {
+              "description": "How the card names it.",
+              "example": "Pull request",
+              "type": "string"
+            }
+          },
+          "required": [
+            "label",
+            "argument"
+          ],
+          "type": "object"
+        },
+        "PermissionGroup": {
+          "description": "Several permissions a person may allow together.",
+          "properties": {
+            "includes": {
+              "description": "Every permission it covers. A grant keeps this list, so an action added\nto the group later asks again.",
+              "example": [
+                "mcp.server.add",
+                "mcp.server.enable"
+              ],
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "longest": {
+              "$ref": "#/$defs/PermissionScope",
+              "description": "Longest a person may allow the whole group for."
+            },
+            "name": {
+              "description": "Name used in settings and grants (`mcp.manage`).",
+              "example": "mcp.manage",
+              "type": "string"
+            },
+            "title": {
+              "description": "What allowing it means, as the card says it.",
+              "example": "Manage my MCP servers",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "title",
+            "includes"
+          ],
+          "type": "object"
+        },
+        "PermissionMode": {
+          "description": "What happens when the agent wants to use a permission, least careful first.",
+          "enum": [
+            "allow",
+            "auto",
+            "ask",
+            "never"
+          ],
+          "type": "string"
+        },
+        "PermissionScope": {
+          "description": "How long a yes lasts.",
+          "enum": [
+            "once",
+            "chat",
+            "always"
+          ],
+          "type": "string"
+        },
+        "PermissionTargetSpec": {
+          "description": "How a call's arguments name its target. Data rather than a function, so it\ntravels with the tool's definition to wherever the call is checked.",
+          "properties": {
+            "ignore_case": {
+              "description": "Compare without case, for names that ignore it.",
+              "example": true,
+              "type": "boolean"
+            },
+            "template": {
+              "description": "Text with `{argument}` placeholders, such as `{owner}/{repo}`.",
+              "example": "{repo}",
+              "type": "string"
+            },
+            "type": {
+              "description": "Kind of thing the target is.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "template"
+          ],
+          "type": "object"
+        },
         "SideEffectClass": {
           "description": "How many times a tool call may safely be executed given the same inputs.\n\nUsed during turn recovery when the journal records a tool start without a\ncompleted result:\n\n* `Pure` / `Idempotent` — safe to re-execute with the same inputs.\n* `AtMostOnce` — do not repeat an execution with an unknown outcome; settle\n  it as `interrupted` and surface the uncertainty to the model instead.\n\nWhen unset (`None`), the conservative default is `AtMostOnce`.",
           "enum": [
@@ -990,6 +1123,17 @@
                 "null"
               ]
             },
+            "permission": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ToolPermission",
+                  "description": "The permission a call needs: what a person is asked, what a yes covers\nand for how long. The `permissions` capability enforces it. Boxed: few\ntools declare one."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "persist_output": {
               "description": "Tool output should be persisted to session VFS before truncation.\nWhen set, the `tool_output_persistence` capability (EVE-222, EVE-245) writes\nstdout to `/outputs/{tool_call_id}.stdout` and stderr to\n`/outputs/{tool_call_id}.stderr`, injecting `full_output`, `total_lines`,\nand `output_files` into the result.",
               "type": [
@@ -1037,6 +1181,83 @@
               ]
             }
           },
+          "type": "object"
+        },
+        "ToolPermission": {
+          "description": "The permission a tool's calls need, declared by the capability in code.",
+          "properties": {
+            "acts_as": {
+              "$ref": "#/$defs/PermissionAccount",
+              "description": "Whose account the tool uses."
+            },
+            "cases": {
+              "description": "Permissions that apply instead when a call carries an argument, in\norder: adding a server by address needs more than adding a listed one.",
+              "items": {
+                "$ref": "#/$defs/PermissionCase"
+              },
+              "type": "array"
+            },
+            "default": {
+              "$ref": "#/$defs/PermissionMode",
+              "description": "What applies when no setting names this permission. A capability sets\nit from its own config, so its old switches keep their meaning."
+            },
+            "every_call": {
+              "description": "A person confirms every call, whatever is allowed: no reviewer and no\nlonger yes stands in. `never` still refuses.",
+              "example": false,
+              "type": "boolean"
+            },
+            "fields": {
+              "description": "Arguments the card names.",
+              "items": {
+                "$ref": "#/$defs/PermissionField"
+              },
+              "type": "array"
+            },
+            "groups": {
+              "description": "Groups a person may allow it with.",
+              "items": {
+                "$ref": "#/$defs/PermissionGroup"
+              },
+              "type": "array"
+            },
+            "longest": {
+              "$ref": "#/$defs/PermissionScope",
+              "description": "Longest a person may allow it for."
+            },
+            "name": {
+              "description": "Dotted name (`github.pull_request.merge`).",
+              "example": "github.pull_request.merge",
+              "type": "string"
+            },
+            "target": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PermissionTargetSpec",
+                  "description": "What a call acts on, read from its arguments."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "then": {
+              "description": "What the person should expect after a yes, such as `sign_in`.",
+              "example": "sign_in",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "title": {
+              "description": "What the agent wants to do, as the card says it (\"Merge pull requests\").",
+              "example": "Merge pull requests",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "title"
+          ],
           "type": "object"
         },
         "ToolPolicy": {
@@ -2816,6 +3037,139 @@
           },
           "type": "object"
         },
+        "PermissionAccount": {
+          "description": "Whose account an action uses.",
+          "enum": [
+            "agent",
+            "person"
+          ],
+          "type": "string"
+        },
+        "PermissionCase": {
+          "description": "A permission that applies when a call carries `argument`.",
+          "properties": {
+            "argument": {
+              "description": "The argument that makes this case apply.",
+              "example": "url",
+              "type": "string"
+            },
+            "equals": {
+              "description": "The argument's value; any value that is not null or empty when absent.",
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "permission": {
+              "$ref": "#/$defs/ToolPermission",
+              "description": "What such a call needs."
+            }
+          },
+          "required": [
+            "argument",
+            "permission"
+          ],
+          "type": "object"
+        },
+        "PermissionField": {
+          "description": "An argument shown on the card by name.",
+          "properties": {
+            "argument": {
+              "description": "Argument the value comes from.",
+              "example": "number",
+              "type": "string"
+            },
+            "label": {
+              "description": "How the card names it.",
+              "example": "Pull request",
+              "type": "string"
+            }
+          },
+          "required": [
+            "label",
+            "argument"
+          ],
+          "type": "object"
+        },
+        "PermissionGroup": {
+          "description": "Several permissions a person may allow together.",
+          "properties": {
+            "includes": {
+              "description": "Every permission it covers. A grant keeps this list, so an action added\nto the group later asks again.",
+              "example": [
+                "mcp.server.add",
+                "mcp.server.enable"
+              ],
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "longest": {
+              "$ref": "#/$defs/PermissionScope",
+              "description": "Longest a person may allow the whole group for."
+            },
+            "name": {
+              "description": "Name used in settings and grants (`mcp.manage`).",
+              "example": "mcp.manage",
+              "type": "string"
+            },
+            "title": {
+              "description": "What allowing it means, as the card says it.",
+              "example": "Manage my MCP servers",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "title",
+            "includes"
+          ],
+          "type": "object"
+        },
+        "PermissionMode": {
+          "description": "What happens when the agent wants to use a permission, least careful first.",
+          "enum": [
+            "allow",
+            "auto",
+            "ask",
+            "never"
+          ],
+          "type": "string"
+        },
+        "PermissionScope": {
+          "description": "How long a yes lasts.",
+          "enum": [
+            "once",
+            "chat",
+            "always"
+          ],
+          "type": "string"
+        },
+        "PermissionTargetSpec": {
+          "description": "How a call's arguments name its target. Data rather than a function, so it\ntravels with the tool's definition to wherever the call is checked.",
+          "properties": {
+            "ignore_case": {
+              "description": "Compare without case, for names that ignore it.",
+              "example": true,
+              "type": "boolean"
+            },
+            "template": {
+              "description": "Text with `{argument}` placeholders, such as `{owner}/{repo}`.",
+              "example": "{repo}",
+              "type": "string"
+            },
+            "type": {
+              "description": "Kind of thing the target is.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "template"
+          ],
+          "type": "object"
+        },
         "SandboxBootstrap": {
           "description": "Reproducible initialization pinned with the specification snapshot.",
           "properties": {
@@ -3302,6 +3656,17 @@
                 "null"
               ]
             },
+            "permission": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ToolPermission",
+                  "description": "The permission a call needs: what a person is asked, what a yes covers\nand for how long. The `permissions` capability enforces it. Boxed: few\ntools declare one."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "persist_output": {
               "description": "Tool output should be persisted to session VFS before truncation.\nWhen set, the `tool_output_persistence` capability (EVE-222, EVE-245) writes\nstdout to `/outputs/{tool_call_id}.stdout` and stderr to\n`/outputs/{tool_call_id}.stderr`, injecting `full_output`, `total_lines`,\nand `output_files` into the result.",
               "type": [
@@ -3349,6 +3714,83 @@
               ]
             }
           },
+          "type": "object"
+        },
+        "ToolPermission": {
+          "description": "The permission a tool's calls need, declared by the capability in code.",
+          "properties": {
+            "acts_as": {
+              "$ref": "#/$defs/PermissionAccount",
+              "description": "Whose account the tool uses."
+            },
+            "cases": {
+              "description": "Permissions that apply instead when a call carries an argument, in\norder: adding a server by address needs more than adding a listed one.",
+              "items": {
+                "$ref": "#/$defs/PermissionCase"
+              },
+              "type": "array"
+            },
+            "default": {
+              "$ref": "#/$defs/PermissionMode",
+              "description": "What applies when no setting names this permission. A capability sets\nit from its own config, so its old switches keep their meaning."
+            },
+            "every_call": {
+              "description": "A person confirms every call, whatever is allowed: no reviewer and no\nlonger yes stands in. `never` still refuses.",
+              "example": false,
+              "type": "boolean"
+            },
+            "fields": {
+              "description": "Arguments the card names.",
+              "items": {
+                "$ref": "#/$defs/PermissionField"
+              },
+              "type": "array"
+            },
+            "groups": {
+              "description": "Groups a person may allow it with.",
+              "items": {
+                "$ref": "#/$defs/PermissionGroup"
+              },
+              "type": "array"
+            },
+            "longest": {
+              "$ref": "#/$defs/PermissionScope",
+              "description": "Longest a person may allow it for."
+            },
+            "name": {
+              "description": "Dotted name (`github.pull_request.merge`).",
+              "example": "github.pull_request.merge",
+              "type": "string"
+            },
+            "target": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PermissionTargetSpec",
+                  "description": "What a call acts on, read from its arguments."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "then": {
+              "description": "What the person should expect after a yes, such as `sign_in`.",
+              "example": "sign_in",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "title": {
+              "description": "What the agent wants to do, as the card says it (\"Merge pull requests\").",
+              "example": "Merge pull requests",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "title"
+          ],
           "type": "object"
         },
         "ToolPolicy": {
@@ -9726,9 +10168,44 @@
   "create_role_set": {
     "param_schema": {
       "$defs": {
+        "PermissionScope": {
+          "description": "How long a yes lasts.",
+          "enum": [
+            "once",
+            "chat",
+            "always"
+          ],
+          "type": "string"
+        },
+        "RoleApproval": {
+          "additionalProperties": false,
+          "description": "Something holders of a role may allow when an agent asks.",
+          "properties": {
+            "permission": {
+              "description": "A permission, a group of permissions, or a pattern ending in `.*`.",
+              "example": "github.*",
+              "type": "string"
+            },
+            "up_to": {
+              "$ref": "#/$defs/PermissionScope",
+              "description": "The longest they may allow it for."
+            }
+          },
+          "required": [
+            "permission"
+          ],
+          "type": "object"
+        },
         "RoleDefinition": {
           "description": "One role of a set.",
           "properties": {
+            "can_approve": {
+              "description": "What holders may allow when the agent asks, and for how long. A yes\ncovers the person who asked, not their role.",
+              "items": {
+                "$ref": "#/$defs/RoleApproval"
+              },
+              "type": "array"
+            },
             "can_assign": {
               "description": "Roles of the same set that holders may assign and remove.",
               "items": {
@@ -10223,6 +10700,13 @@
                 "type": "string"
               },
               "type": "array"
+            },
+            "under_permission": {
+              "description": "The agent permission (`github.pull_request.merge`) this use was allowed\nunder. Set by the tool that was checked for it, never by a model. The\ncontroller looks up that it holds before it hands out more than the\nagent may do without asking.",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
@@ -10814,6 +11298,139 @@
           },
           "type": "object"
         },
+        "PermissionAccount": {
+          "description": "Whose account an action uses.",
+          "enum": [
+            "agent",
+            "person"
+          ],
+          "type": "string"
+        },
+        "PermissionCase": {
+          "description": "A permission that applies when a call carries `argument`.",
+          "properties": {
+            "argument": {
+              "description": "The argument that makes this case apply.",
+              "example": "url",
+              "type": "string"
+            },
+            "equals": {
+              "description": "The argument's value; any value that is not null or empty when absent.",
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "permission": {
+              "$ref": "#/$defs/ToolPermission",
+              "description": "What such a call needs."
+            }
+          },
+          "required": [
+            "argument",
+            "permission"
+          ],
+          "type": "object"
+        },
+        "PermissionField": {
+          "description": "An argument shown on the card by name.",
+          "properties": {
+            "argument": {
+              "description": "Argument the value comes from.",
+              "example": "number",
+              "type": "string"
+            },
+            "label": {
+              "description": "How the card names it.",
+              "example": "Pull request",
+              "type": "string"
+            }
+          },
+          "required": [
+            "label",
+            "argument"
+          ],
+          "type": "object"
+        },
+        "PermissionGroup": {
+          "description": "Several permissions a person may allow together.",
+          "properties": {
+            "includes": {
+              "description": "Every permission it covers. A grant keeps this list, so an action added\nto the group later asks again.",
+              "example": [
+                "mcp.server.add",
+                "mcp.server.enable"
+              ],
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "longest": {
+              "$ref": "#/$defs/PermissionScope",
+              "description": "Longest a person may allow the whole group for."
+            },
+            "name": {
+              "description": "Name used in settings and grants (`mcp.manage`).",
+              "example": "mcp.manage",
+              "type": "string"
+            },
+            "title": {
+              "description": "What allowing it means, as the card says it.",
+              "example": "Manage my MCP servers",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "title",
+            "includes"
+          ],
+          "type": "object"
+        },
+        "PermissionMode": {
+          "description": "What happens when the agent wants to use a permission, least careful first.",
+          "enum": [
+            "allow",
+            "auto",
+            "ask",
+            "never"
+          ],
+          "type": "string"
+        },
+        "PermissionScope": {
+          "description": "How long a yes lasts.",
+          "enum": [
+            "once",
+            "chat",
+            "always"
+          ],
+          "type": "string"
+        },
+        "PermissionTargetSpec": {
+          "description": "How a call's arguments name its target. Data rather than a function, so it\ntravels with the tool's definition to wherever the call is checked.",
+          "properties": {
+            "ignore_case": {
+              "description": "Compare without case, for names that ignore it.",
+              "example": true,
+              "type": "boolean"
+            },
+            "template": {
+              "description": "Text with `{argument}` placeholders, such as `{owner}/{repo}`.",
+              "example": "{repo}",
+              "type": "string"
+            },
+            "type": {
+              "description": "Kind of thing the target is.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "template"
+          ],
+          "type": "object"
+        },
         "SandboxBootstrap": {
           "description": "Reproducible initialization pinned with the specification snapshot.",
           "properties": {
@@ -11275,6 +11892,17 @@
                 "null"
               ]
             },
+            "permission": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ToolPermission",
+                  "description": "The permission a call needs: what a person is asked, what a yes covers\nand for how long. The `permissions` capability enforces it. Boxed: few\ntools declare one."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "persist_output": {
               "description": "Tool output should be persisted to session VFS before truncation.\nWhen set, the `tool_output_persistence` capability (EVE-222, EVE-245) writes\nstdout to `/outputs/{tool_call_id}.stdout` and stderr to\n`/outputs/{tool_call_id}.stderr`, injecting `full_output`, `total_lines`,\nand `output_files` into the result.",
               "type": [
@@ -11322,6 +11950,83 @@
               ]
             }
           },
+          "type": "object"
+        },
+        "ToolPermission": {
+          "description": "The permission a tool's calls need, declared by the capability in code.",
+          "properties": {
+            "acts_as": {
+              "$ref": "#/$defs/PermissionAccount",
+              "description": "Whose account the tool uses."
+            },
+            "cases": {
+              "description": "Permissions that apply instead when a call carries an argument, in\norder: adding a server by address needs more than adding a listed one.",
+              "items": {
+                "$ref": "#/$defs/PermissionCase"
+              },
+              "type": "array"
+            },
+            "default": {
+              "$ref": "#/$defs/PermissionMode",
+              "description": "What applies when no setting names this permission. A capability sets\nit from its own config, so its old switches keep their meaning."
+            },
+            "every_call": {
+              "description": "A person confirms every call, whatever is allowed: no reviewer and no\nlonger yes stands in. `never` still refuses.",
+              "example": false,
+              "type": "boolean"
+            },
+            "fields": {
+              "description": "Arguments the card names.",
+              "items": {
+                "$ref": "#/$defs/PermissionField"
+              },
+              "type": "array"
+            },
+            "groups": {
+              "description": "Groups a person may allow it with.",
+              "items": {
+                "$ref": "#/$defs/PermissionGroup"
+              },
+              "type": "array"
+            },
+            "longest": {
+              "$ref": "#/$defs/PermissionScope",
+              "description": "Longest a person may allow it for."
+            },
+            "name": {
+              "description": "Dotted name (`github.pull_request.merge`).",
+              "example": "github.pull_request.merge",
+              "type": "string"
+            },
+            "target": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PermissionTargetSpec",
+                  "description": "What a call acts on, read from its arguments."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "then": {
+              "description": "What the person should expect after a yes, such as `sign_in`.",
+              "example": "sign_in",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "title": {
+              "description": "What the agent wants to do, as the card says it (\"Merge pull requests\").",
+              "example": "Merge pull requests",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "title"
+          ],
           "type": "object"
         },
         "ToolPolicy": {
@@ -19362,6 +20067,139 @@
                 },
                 "type": "object"
               },
+              "PermissionAccount": {
+                "description": "Whose account an action uses.",
+                "enum": [
+                  "agent",
+                  "person"
+                ],
+                "type": "string"
+              },
+              "PermissionCase": {
+                "description": "A permission that applies when a call carries `argument`.",
+                "properties": {
+                  "argument": {
+                    "description": "The argument that makes this case apply.",
+                    "example": "url",
+                    "type": "string"
+                  },
+                  "equals": {
+                    "description": "The argument's value; any value that is not null or empty when absent.",
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "permission": {
+                    "$ref": "#/$defs/ToolPermission",
+                    "description": "What such a call needs."
+                  }
+                },
+                "required": [
+                  "argument",
+                  "permission"
+                ],
+                "type": "object"
+              },
+              "PermissionField": {
+                "description": "An argument shown on the card by name.",
+                "properties": {
+                  "argument": {
+                    "description": "Argument the value comes from.",
+                    "example": "number",
+                    "type": "string"
+                  },
+                  "label": {
+                    "description": "How the card names it.",
+                    "example": "Pull request",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "label",
+                  "argument"
+                ],
+                "type": "object"
+              },
+              "PermissionGroup": {
+                "description": "Several permissions a person may allow together.",
+                "properties": {
+                  "includes": {
+                    "description": "Every permission it covers. A grant keeps this list, so an action added\nto the group later asks again.",
+                    "example": [
+                      "mcp.server.add",
+                      "mcp.server.enable"
+                    ],
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "longest": {
+                    "$ref": "#/$defs/PermissionScope",
+                    "description": "Longest a person may allow the whole group for."
+                  },
+                  "name": {
+                    "description": "Name used in settings and grants (`mcp.manage`).",
+                    "example": "mcp.manage",
+                    "type": "string"
+                  },
+                  "title": {
+                    "description": "What allowing it means, as the card says it.",
+                    "example": "Manage my MCP servers",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "title",
+                  "includes"
+                ],
+                "type": "object"
+              },
+              "PermissionMode": {
+                "description": "What happens when the agent wants to use a permission, least careful first.",
+                "enum": [
+                  "allow",
+                  "auto",
+                  "ask",
+                  "never"
+                ],
+                "type": "string"
+              },
+              "PermissionScope": {
+                "description": "How long a yes lasts.",
+                "enum": [
+                  "once",
+                  "chat",
+                  "always"
+                ],
+                "type": "string"
+              },
+              "PermissionTargetSpec": {
+                "description": "How a call's arguments name its target. Data rather than a function, so it\ntravels with the tool's definition to wherever the call is checked.",
+                "properties": {
+                  "ignore_case": {
+                    "description": "Compare without case, for names that ignore it.",
+                    "example": true,
+                    "type": "boolean"
+                  },
+                  "template": {
+                    "description": "Text with `{argument}` placeholders, such as `{owner}/{repo}`.",
+                    "example": "{repo}",
+                    "type": "string"
+                  },
+                  "type": {
+                    "description": "Kind of thing the target is.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "template"
+                ],
+                "type": "object"
+              },
               "SandboxBootstrap": {
                 "description": "Reproducible initialization pinned with the specification snapshot.",
                 "properties": {
@@ -19912,6 +20750,17 @@
                       "null"
                     ]
                   },
+                  "permission": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/ToolPermission",
+                        "description": "The permission a call needs: what a person is asked, what a yes covers\nand for how long. The `permissions` capability enforces it. Boxed: few\ntools declare one."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "persist_output": {
                     "description": "Tool output should be persisted to session VFS before truncation.\nWhen set, the `tool_output_persistence` capability (EVE-222, EVE-245) writes\nstdout to `/outputs/{tool_call_id}.stdout` and stderr to\n`/outputs/{tool_call_id}.stderr`, injecting `full_output`, `total_lines`,\nand `output_files` into the result.",
                     "type": [
@@ -19959,6 +20808,83 @@
                     ]
                   }
                 },
+                "type": "object"
+              },
+              "ToolPermission": {
+                "description": "The permission a tool's calls need, declared by the capability in code.",
+                "properties": {
+                  "acts_as": {
+                    "$ref": "#/$defs/PermissionAccount",
+                    "description": "Whose account the tool uses."
+                  },
+                  "cases": {
+                    "description": "Permissions that apply instead when a call carries an argument, in\norder: adding a server by address needs more than adding a listed one.",
+                    "items": {
+                      "$ref": "#/$defs/PermissionCase"
+                    },
+                    "type": "array"
+                  },
+                  "default": {
+                    "$ref": "#/$defs/PermissionMode",
+                    "description": "What applies when no setting names this permission. A capability sets\nit from its own config, so its old switches keep their meaning."
+                  },
+                  "every_call": {
+                    "description": "A person confirms every call, whatever is allowed: no reviewer and no\nlonger yes stands in. `never` still refuses.",
+                    "example": false,
+                    "type": "boolean"
+                  },
+                  "fields": {
+                    "description": "Arguments the card names.",
+                    "items": {
+                      "$ref": "#/$defs/PermissionField"
+                    },
+                    "type": "array"
+                  },
+                  "groups": {
+                    "description": "Groups a person may allow it with.",
+                    "items": {
+                      "$ref": "#/$defs/PermissionGroup"
+                    },
+                    "type": "array"
+                  },
+                  "longest": {
+                    "$ref": "#/$defs/PermissionScope",
+                    "description": "Longest a person may allow it for."
+                  },
+                  "name": {
+                    "description": "Dotted name (`github.pull_request.merge`).",
+                    "example": "github.pull_request.merge",
+                    "type": "string"
+                  },
+                  "target": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/PermissionTargetSpec",
+                        "description": "What a call acts on, read from its arguments."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "then": {
+                    "description": "What the person should expect after a yes, such as `sign_in`.",
+                    "example": "sign_in",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "title": {
+                    "description": "What the agent wants to do, as the card says it (\"Merge pull requests\").",
+                    "example": "Merge pull requests",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "title"
+                ],
                 "type": "object"
               },
               "ToolPolicy": {
@@ -22293,7 +23219,7 @@
       "description": "The roles an actor or an agent holds in every role set.",
       "properties": {
         "holder": {
-          "description": "An actor (`identity_...`) or an agent (`agent_...`).",
+          "description": "An actor (`identity_...`), an agent (`agent_...`), or `me`.",
           "type": "string"
         }
       },
@@ -25273,6 +26199,41 @@
   },
   "list_orgs": {
     "param_schema": {
+      "type": "object"
+    },
+    "output_schema": {
+      "additionalProperties": true,
+      "description": "Output schema is not declared for this command yet.",
+      "type": "object"
+    }
+  },
+  "list_permission_grants": {
+    "param_schema": {
+      "description": "List what people allowed agents to do from chats.",
+      "properties": {
+        "agent_id": {
+          "description": "Only this agent's (`agent_...`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "include_revoked": {
+          "description": "Include ones that were taken back.",
+          "type": "boolean"
+        },
+        "mine": {
+          "description": "Only those you allowed.",
+          "type": "boolean"
+        },
+        "session_id": {
+          "description": "Only those given in this chat (`session_...`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     },
     "output_schema": {
@@ -28646,6 +29607,139 @@
           ],
           "type": "string"
         },
+        "PermissionAccount": {
+          "description": "Whose account an action uses.",
+          "enum": [
+            "agent",
+            "person"
+          ],
+          "type": "string"
+        },
+        "PermissionCase": {
+          "description": "A permission that applies when a call carries `argument`.",
+          "properties": {
+            "argument": {
+              "description": "The argument that makes this case apply.",
+              "example": "url",
+              "type": "string"
+            },
+            "equals": {
+              "description": "The argument's value; any value that is not null or empty when absent.",
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "permission": {
+              "$ref": "#/$defs/ToolPermission",
+              "description": "What such a call needs."
+            }
+          },
+          "required": [
+            "argument",
+            "permission"
+          ],
+          "type": "object"
+        },
+        "PermissionField": {
+          "description": "An argument shown on the card by name.",
+          "properties": {
+            "argument": {
+              "description": "Argument the value comes from.",
+              "example": "number",
+              "type": "string"
+            },
+            "label": {
+              "description": "How the card names it.",
+              "example": "Pull request",
+              "type": "string"
+            }
+          },
+          "required": [
+            "label",
+            "argument"
+          ],
+          "type": "object"
+        },
+        "PermissionGroup": {
+          "description": "Several permissions a person may allow together.",
+          "properties": {
+            "includes": {
+              "description": "Every permission it covers. A grant keeps this list, so an action added\nto the group later asks again.",
+              "example": [
+                "mcp.server.add",
+                "mcp.server.enable"
+              ],
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "longest": {
+              "$ref": "#/$defs/PermissionScope",
+              "description": "Longest a person may allow the whole group for."
+            },
+            "name": {
+              "description": "Name used in settings and grants (`mcp.manage`).",
+              "example": "mcp.manage",
+              "type": "string"
+            },
+            "title": {
+              "description": "What allowing it means, as the card says it.",
+              "example": "Manage my MCP servers",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "title",
+            "includes"
+          ],
+          "type": "object"
+        },
+        "PermissionMode": {
+          "description": "What happens when the agent wants to use a permission, least careful first.",
+          "enum": [
+            "allow",
+            "auto",
+            "ask",
+            "never"
+          ],
+          "type": "string"
+        },
+        "PermissionScope": {
+          "description": "How long a yes lasts.",
+          "enum": [
+            "once",
+            "chat",
+            "always"
+          ],
+          "type": "string"
+        },
+        "PermissionTargetSpec": {
+          "description": "How a call's arguments name its target. Data rather than a function, so it\ntravels with the tool's definition to wherever the call is checked.",
+          "properties": {
+            "ignore_case": {
+              "description": "Compare without case, for names that ignore it.",
+              "example": true,
+              "type": "boolean"
+            },
+            "template": {
+              "description": "Text with `{argument}` placeholders, such as `{owner}/{repo}`.",
+              "example": "{repo}",
+              "type": "string"
+            },
+            "type": {
+              "description": "Kind of thing the target is.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "template"
+          ],
+          "type": "object"
+        },
         "SideEffectClass": {
           "description": "How many times a tool call may safely be executed given the same inputs.\n\nUsed during turn recovery when the journal records a tool start without a\ncompleted result:\n\n* `Pure` / `Idempotent` — safe to re-execute with the same inputs.\n* `AtMostOnce` — do not repeat an execution with an unknown outcome; settle\n  it as `interrupted` and surface the uncertainty to the model instead.\n\nWhen unset (`None`), the conservative default is `AtMostOnce`.",
           "enum": [
@@ -28782,6 +29876,17 @@
                 "null"
               ]
             },
+            "permission": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ToolPermission",
+                  "description": "The permission a call needs: what a person is asked, what a yes covers\nand for how long. The `permissions` capability enforces it. Boxed: few\ntools declare one."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "persist_output": {
               "description": "Tool output should be persisted to session VFS before truncation.\nWhen set, the `tool_output_persistence` capability (EVE-222, EVE-245) writes\nstdout to `/outputs/{tool_call_id}.stdout` and stderr to\n`/outputs/{tool_call_id}.stderr`, injecting `full_output`, `total_lines`,\nand `output_files` into the result.",
               "type": [
@@ -28829,6 +29934,83 @@
               ]
             }
           },
+          "type": "object"
+        },
+        "ToolPermission": {
+          "description": "The permission a tool's calls need, declared by the capability in code.",
+          "properties": {
+            "acts_as": {
+              "$ref": "#/$defs/PermissionAccount",
+              "description": "Whose account the tool uses."
+            },
+            "cases": {
+              "description": "Permissions that apply instead when a call carries an argument, in\norder: adding a server by address needs more than adding a listed one.",
+              "items": {
+                "$ref": "#/$defs/PermissionCase"
+              },
+              "type": "array"
+            },
+            "default": {
+              "$ref": "#/$defs/PermissionMode",
+              "description": "What applies when no setting names this permission. A capability sets\nit from its own config, so its old switches keep their meaning."
+            },
+            "every_call": {
+              "description": "A person confirms every call, whatever is allowed: no reviewer and no\nlonger yes stands in. `never` still refuses.",
+              "example": false,
+              "type": "boolean"
+            },
+            "fields": {
+              "description": "Arguments the card names.",
+              "items": {
+                "$ref": "#/$defs/PermissionField"
+              },
+              "type": "array"
+            },
+            "groups": {
+              "description": "Groups a person may allow it with.",
+              "items": {
+                "$ref": "#/$defs/PermissionGroup"
+              },
+              "type": "array"
+            },
+            "longest": {
+              "$ref": "#/$defs/PermissionScope",
+              "description": "Longest a person may allow it for."
+            },
+            "name": {
+              "description": "Dotted name (`github.pull_request.merge`).",
+              "example": "github.pull_request.merge",
+              "type": "string"
+            },
+            "target": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PermissionTargetSpec",
+                  "description": "What a call acts on, read from its arguments."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "then": {
+              "description": "What the person should expect after a yes, such as `sign_in`.",
+              "example": "sign_in",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "title": {
+              "description": "What the agent wants to do, as the card says it (\"Merge pull requests\").",
+              "example": "Merge pull requests",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "title"
+          ],
           "type": "object"
         },
         "ToolPolicy": {
@@ -29998,6 +31180,26 @@
       "required": [
         "eval_id",
         "run_id"
+      ],
+      "type": "object"
+    },
+    "output_schema": {
+      "additionalProperties": true,
+      "description": "Output schema is not declared for this command yet.",
+      "type": "object"
+    }
+  },
+  "revoke_permission_grant": {
+    "param_schema": {
+      "description": "Take back something a person allowed.",
+      "properties": {
+        "id": {
+          "description": "Prefixed public identifier (`grant_...`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
       ],
       "type": "object"
     },
@@ -33246,6 +34448,139 @@
           },
           "type": "object"
         },
+        "PermissionAccount": {
+          "description": "Whose account an action uses.",
+          "enum": [
+            "agent",
+            "person"
+          ],
+          "type": "string"
+        },
+        "PermissionCase": {
+          "description": "A permission that applies when a call carries `argument`.",
+          "properties": {
+            "argument": {
+              "description": "The argument that makes this case apply.",
+              "example": "url",
+              "type": "string"
+            },
+            "equals": {
+              "description": "The argument's value; any value that is not null or empty when absent.",
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "permission": {
+              "$ref": "#/$defs/ToolPermission",
+              "description": "What such a call needs."
+            }
+          },
+          "required": [
+            "argument",
+            "permission"
+          ],
+          "type": "object"
+        },
+        "PermissionField": {
+          "description": "An argument shown on the card by name.",
+          "properties": {
+            "argument": {
+              "description": "Argument the value comes from.",
+              "example": "number",
+              "type": "string"
+            },
+            "label": {
+              "description": "How the card names it.",
+              "example": "Pull request",
+              "type": "string"
+            }
+          },
+          "required": [
+            "label",
+            "argument"
+          ],
+          "type": "object"
+        },
+        "PermissionGroup": {
+          "description": "Several permissions a person may allow together.",
+          "properties": {
+            "includes": {
+              "description": "Every permission it covers. A grant keeps this list, so an action added\nto the group later asks again.",
+              "example": [
+                "mcp.server.add",
+                "mcp.server.enable"
+              ],
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "longest": {
+              "$ref": "#/$defs/PermissionScope",
+              "description": "Longest a person may allow the whole group for."
+            },
+            "name": {
+              "description": "Name used in settings and grants (`mcp.manage`).",
+              "example": "mcp.manage",
+              "type": "string"
+            },
+            "title": {
+              "description": "What allowing it means, as the card says it.",
+              "example": "Manage my MCP servers",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "title",
+            "includes"
+          ],
+          "type": "object"
+        },
+        "PermissionMode": {
+          "description": "What happens when the agent wants to use a permission, least careful first.",
+          "enum": [
+            "allow",
+            "auto",
+            "ask",
+            "never"
+          ],
+          "type": "string"
+        },
+        "PermissionScope": {
+          "description": "How long a yes lasts.",
+          "enum": [
+            "once",
+            "chat",
+            "always"
+          ],
+          "type": "string"
+        },
+        "PermissionTargetSpec": {
+          "description": "How a call's arguments name its target. Data rather than a function, so it\ntravels with the tool's definition to wherever the call is checked.",
+          "properties": {
+            "ignore_case": {
+              "description": "Compare without case, for names that ignore it.",
+              "example": true,
+              "type": "boolean"
+            },
+            "template": {
+              "description": "Text with `{argument}` placeholders, such as `{owner}/{repo}`.",
+              "example": "{repo}",
+              "type": "string"
+            },
+            "type": {
+              "description": "Kind of thing the target is.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "template"
+          ],
+          "type": "object"
+        },
         "SandboxBootstrap": {
           "description": "Reproducible initialization pinned with the specification snapshot.",
           "properties": {
@@ -33732,6 +35067,17 @@
                 "null"
               ]
             },
+            "permission": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ToolPermission",
+                  "description": "The permission a call needs: what a person is asked, what a yes covers\nand for how long. The `permissions` capability enforces it. Boxed: few\ntools declare one."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "persist_output": {
               "description": "Tool output should be persisted to session VFS before truncation.\nWhen set, the `tool_output_persistence` capability (EVE-222, EVE-245) writes\nstdout to `/outputs/{tool_call_id}.stdout` and stderr to\n`/outputs/{tool_call_id}.stderr`, injecting `full_output`, `total_lines`,\nand `output_files` into the result.",
               "type": [
@@ -33779,6 +35125,83 @@
               ]
             }
           },
+          "type": "object"
+        },
+        "ToolPermission": {
+          "description": "The permission a tool's calls need, declared by the capability in code.",
+          "properties": {
+            "acts_as": {
+              "$ref": "#/$defs/PermissionAccount",
+              "description": "Whose account the tool uses."
+            },
+            "cases": {
+              "description": "Permissions that apply instead when a call carries an argument, in\norder: adding a server by address needs more than adding a listed one.",
+              "items": {
+                "$ref": "#/$defs/PermissionCase"
+              },
+              "type": "array"
+            },
+            "default": {
+              "$ref": "#/$defs/PermissionMode",
+              "description": "What applies when no setting names this permission. A capability sets\nit from its own config, so its old switches keep their meaning."
+            },
+            "every_call": {
+              "description": "A person confirms every call, whatever is allowed: no reviewer and no\nlonger yes stands in. `never` still refuses.",
+              "example": false,
+              "type": "boolean"
+            },
+            "fields": {
+              "description": "Arguments the card names.",
+              "items": {
+                "$ref": "#/$defs/PermissionField"
+              },
+              "type": "array"
+            },
+            "groups": {
+              "description": "Groups a person may allow it with.",
+              "items": {
+                "$ref": "#/$defs/PermissionGroup"
+              },
+              "type": "array"
+            },
+            "longest": {
+              "$ref": "#/$defs/PermissionScope",
+              "description": "Longest a person may allow it for."
+            },
+            "name": {
+              "description": "Dotted name (`github.pull_request.merge`).",
+              "example": "github.pull_request.merge",
+              "type": "string"
+            },
+            "target": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PermissionTargetSpec",
+                  "description": "What a call acts on, read from its arguments."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "then": {
+              "description": "What the person should expect after a yes, such as `sign_in`.",
+              "example": "sign_in",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "title": {
+              "description": "What the agent wants to do, as the card says it (\"Merge pull requests\").",
+              "example": "Merge pull requests",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "title"
+          ],
           "type": "object"
         },
         "ToolPolicy": {
@@ -38916,6 +40339,10 @@
               },
               "type": "array"
             },
+            "permissions": {
+              "description": "Permission settings for every agent in the organization. They only add\ncaution to an agent's own.",
+              "type": "object"
+            },
             "rules": {
               "description": "Rules for every agent in the organization.",
               "items": {
@@ -39721,9 +41148,44 @@
   "update_role_set": {
     "param_schema": {
       "$defs": {
+        "PermissionScope": {
+          "description": "How long a yes lasts.",
+          "enum": [
+            "once",
+            "chat",
+            "always"
+          ],
+          "type": "string"
+        },
+        "RoleApproval": {
+          "additionalProperties": false,
+          "description": "Something holders of a role may allow when an agent asks.",
+          "properties": {
+            "permission": {
+              "description": "A permission, a group of permissions, or a pattern ending in `.*`.",
+              "example": "github.*",
+              "type": "string"
+            },
+            "up_to": {
+              "$ref": "#/$defs/PermissionScope",
+              "description": "The longest they may allow it for."
+            }
+          },
+          "required": [
+            "permission"
+          ],
+          "type": "object"
+        },
         "RoleDefinition": {
           "description": "One role of a set.",
           "properties": {
+            "can_approve": {
+              "description": "What holders may allow when the agent asks, and for how long. A yes\ncovers the person who asked, not their role.",
+              "items": {
+                "$ref": "#/$defs/RoleApproval"
+              },
+              "type": "array"
+            },
             "can_assign": {
               "description": "Roles of the same set that holders may assign and remove.",
               "items": {
@@ -41348,6 +42810,139 @@
           },
           "type": "object"
         },
+        "PermissionAccount": {
+          "description": "Whose account an action uses.",
+          "enum": [
+            "agent",
+            "person"
+          ],
+          "type": "string"
+        },
+        "PermissionCase": {
+          "description": "A permission that applies when a call carries `argument`.",
+          "properties": {
+            "argument": {
+              "description": "The argument that makes this case apply.",
+              "example": "url",
+              "type": "string"
+            },
+            "equals": {
+              "description": "The argument's value; any value that is not null or empty when absent.",
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "permission": {
+              "$ref": "#/$defs/ToolPermission",
+              "description": "What such a call needs."
+            }
+          },
+          "required": [
+            "argument",
+            "permission"
+          ],
+          "type": "object"
+        },
+        "PermissionField": {
+          "description": "An argument shown on the card by name.",
+          "properties": {
+            "argument": {
+              "description": "Argument the value comes from.",
+              "example": "number",
+              "type": "string"
+            },
+            "label": {
+              "description": "How the card names it.",
+              "example": "Pull request",
+              "type": "string"
+            }
+          },
+          "required": [
+            "label",
+            "argument"
+          ],
+          "type": "object"
+        },
+        "PermissionGroup": {
+          "description": "Several permissions a person may allow together.",
+          "properties": {
+            "includes": {
+              "description": "Every permission it covers. A grant keeps this list, so an action added\nto the group later asks again.",
+              "example": [
+                "mcp.server.add",
+                "mcp.server.enable"
+              ],
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "longest": {
+              "$ref": "#/$defs/PermissionScope",
+              "description": "Longest a person may allow the whole group for."
+            },
+            "name": {
+              "description": "Name used in settings and grants (`mcp.manage`).",
+              "example": "mcp.manage",
+              "type": "string"
+            },
+            "title": {
+              "description": "What allowing it means, as the card says it.",
+              "example": "Manage my MCP servers",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "title",
+            "includes"
+          ],
+          "type": "object"
+        },
+        "PermissionMode": {
+          "description": "What happens when the agent wants to use a permission, least careful first.",
+          "enum": [
+            "allow",
+            "auto",
+            "ask",
+            "never"
+          ],
+          "type": "string"
+        },
+        "PermissionScope": {
+          "description": "How long a yes lasts.",
+          "enum": [
+            "once",
+            "chat",
+            "always"
+          ],
+          "type": "string"
+        },
+        "PermissionTargetSpec": {
+          "description": "How a call's arguments name its target. Data rather than a function, so it\ntravels with the tool's definition to wherever the call is checked.",
+          "properties": {
+            "ignore_case": {
+              "description": "Compare without case, for names that ignore it.",
+              "example": true,
+              "type": "boolean"
+            },
+            "template": {
+              "description": "Text with `{argument}` placeholders, such as `{owner}/{repo}`.",
+              "example": "{repo}",
+              "type": "string"
+            },
+            "type": {
+              "description": "Kind of thing the target is.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "template"
+          ],
+          "type": "object"
+        },
         "SandboxBootstrap": {
           "description": "Reproducible initialization pinned with the specification snapshot.",
           "properties": {
@@ -41834,6 +43429,17 @@
                 "null"
               ]
             },
+            "permission": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ToolPermission",
+                  "description": "The permission a call needs: what a person is asked, what a yes covers\nand for how long. The `permissions` capability enforces it. Boxed: few\ntools declare one."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "persist_output": {
               "description": "Tool output should be persisted to session VFS before truncation.\nWhen set, the `tool_output_persistence` capability (EVE-222, EVE-245) writes\nstdout to `/outputs/{tool_call_id}.stdout` and stderr to\n`/outputs/{tool_call_id}.stderr`, injecting `full_output`, `total_lines`,\nand `output_files` into the result.",
               "type": [
@@ -41881,6 +43487,83 @@
               ]
             }
           },
+          "type": "object"
+        },
+        "ToolPermission": {
+          "description": "The permission a tool's calls need, declared by the capability in code.",
+          "properties": {
+            "acts_as": {
+              "$ref": "#/$defs/PermissionAccount",
+              "description": "Whose account the tool uses."
+            },
+            "cases": {
+              "description": "Permissions that apply instead when a call carries an argument, in\norder: adding a server by address needs more than adding a listed one.",
+              "items": {
+                "$ref": "#/$defs/PermissionCase"
+              },
+              "type": "array"
+            },
+            "default": {
+              "$ref": "#/$defs/PermissionMode",
+              "description": "What applies when no setting names this permission. A capability sets\nit from its own config, so its old switches keep their meaning."
+            },
+            "every_call": {
+              "description": "A person confirms every call, whatever is allowed: no reviewer and no\nlonger yes stands in. `never` still refuses.",
+              "example": false,
+              "type": "boolean"
+            },
+            "fields": {
+              "description": "Arguments the card names.",
+              "items": {
+                "$ref": "#/$defs/PermissionField"
+              },
+              "type": "array"
+            },
+            "groups": {
+              "description": "Groups a person may allow it with.",
+              "items": {
+                "$ref": "#/$defs/PermissionGroup"
+              },
+              "type": "array"
+            },
+            "longest": {
+              "$ref": "#/$defs/PermissionScope",
+              "description": "Longest a person may allow it for."
+            },
+            "name": {
+              "description": "Dotted name (`github.pull_request.merge`).",
+              "example": "github.pull_request.merge",
+              "type": "string"
+            },
+            "target": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PermissionTargetSpec",
+                  "description": "What a call acts on, read from its arguments."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "then": {
+              "description": "What the person should expect after a yes, such as `sign_in`.",
+              "example": "sign_in",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "title": {
+              "description": "What the agent wants to do, as the card says it (\"Merge pull requests\").",
+              "example": "Merge pull requests",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "title"
+          ],
           "type": "object"
         },
         "ToolPolicy": {
@@ -43531,6 +45214,38 @@
       },
       "required": [
         "session_id"
+      ],
+      "type": "object"
+    },
+    "output_schema": {
+      "additionalProperties": true,
+      "description": "Output schema is not declared for this command yet.",
+      "type": "object"
+    }
+  },
+  "worker_permissions": {
+    "param_schema": {
+      "properties": {
+        "input_message_id": {
+          "description": "The turn's input message.",
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "query": {
+          "description": "The permission and what is asked about it.",
+          "type": "object"
+        },
+        "session_id": {
+          "description": "Session's prefixed public identifier.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "query"
       ],
       "type": "object"
     },

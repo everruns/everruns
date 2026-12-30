@@ -64,7 +64,14 @@ describe("role set helpers", () => {
       description: null,
       everyone_steers: false,
       roles: [
-        { name: "Maintainer", description: null, can_steer: true, can_assign: [], rules: [] },
+        {
+          name: "Maintainer",
+          description: null,
+          can_steer: true,
+          can_approve: [],
+          can_assign: [],
+          rules: [],
+        },
       ],
     });
   });

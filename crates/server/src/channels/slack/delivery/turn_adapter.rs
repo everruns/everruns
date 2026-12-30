@@ -28,7 +28,7 @@ use everruns_core::channel::{
     ApprovalPrompt, ChannelAgentSurface, ChannelAppView, ChannelAppViewSurface,
     ChannelApprovalPrompt, ChannelConnectionPrompt, ChannelDeliveryAdapter, ChannelProgressSurface,
     ChannelReactionSurface, ChannelStreamDelivery, ConnectionPrompt, ConnectionPromptSubject,
-    DeliveryContext, DeliveryResult, OutboundChannelMessage,
+    DeliveryContext, DeliveryResult, OutboundChannelMessage, PermissionPrompt,
 };
 
 use crate::channels::slack::approvals::{ApprovalBinding, build_approval_card};
@@ -310,6 +310,41 @@ impl ChannelAppViewSurface for SlackTurnAdapter {
 
 #[async_trait]
 impl ChannelApprovalPrompt for SlackTurnAdapter {
+    async fn permission(
+        &self,
+        session_id: SessionId,
+        prompt: &PermissionPrompt,
+        context: &DeliveryContext,
+    ) -> DeliveryResult {
+        let requester = self.requester.as_deref().filter(|user| !user.is_empty());
+        let surface = match surfaces() {
+            Ok(surface) => surface,
+            Err(error) => return error,
+        };
+        if self.private_approvals && requester.is_none() {
+            return DeliveryResult::PermanentError(
+                "Private permission card unavailable; answer the request in Everruns.".into(),
+            );
+        }
+        let Some(card) = crate::channels::slack::permission_cards::permission_card(
+            session_id,
+            prompt,
+            requester,
+            self.private_approvals,
+        ) else {
+            return DeliveryResult::PermanentError(
+                "The permission request does not fit a Slack card.".into(),
+            );
+        };
+        surface
+            .post_card(
+                &card,
+                self.private_approvals.then_some(requester).flatten(),
+                context,
+            )
+            .await
+    }
+
     async fn prompt(
         &self,
         session_id: SessionId,
