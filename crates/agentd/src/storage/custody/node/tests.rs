@@ -274,6 +274,7 @@ async fn three_actual_native_nodes_join_once_and_replicate_checked_proposals() {
     let next = leader.shared.state.read().active_protocol_version() + 1;
     leader.finalize_protocol(next).await.unwrap();
     assert_eq!(leader.shared.state.read().active_protocol_version(), next);
+    let through = leader.shared.state.read().last_applied.unwrap().index;
     let data = private_dir();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
@@ -299,6 +300,14 @@ async fn three_actual_native_nodes_join_once_and_replicate_checked_proposals() {
     tokio::time::timeout(Duration::from_secs(8), leader.add_member(4, address))
         .await
         .unwrap()
+        .unwrap();
+    // Membership waits for replication, not for the learner's asynchronous
+    // state-machine application. Require the exact finalized prefix first.
+    newcomer
+        .raft
+        .wait(Some(Duration::from_secs(8)))
+        .applied_index_at_least(Some(through), "new learner applied finalized native prefix")
+        .await
         .unwrap();
     assert_eq!(newcomer.shared.state.read().feed.acked, (81, 0));
     assert_eq!(newcomer.shared.state.read().active_protocol_version(), next);
