@@ -284,7 +284,7 @@ No CI workflow runs them: part of the suite needs a paid Browserless plan (guard
 ## Capability Registration
 
 - **ID**: `browserless`
-- **Name**: `Browserless`
+- **Name**: `[Experimental] Browserless`
 - **Status**: Available
 - **Icon**: `browserless`
 - **Category**: `Browser`
