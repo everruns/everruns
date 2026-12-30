@@ -16,6 +16,8 @@ pub(super) fn schema(db: &sqlite::QueryConnection) -> anyhow::Result<()> {
         bytes INTEGER NOT NULL CHECK(bytes>=0),scope BLOB NOT NULL CHECK(length(scope)=12),
         idx INTEGER NOT NULL CHECK(idx>=0),log BLOB NOT NULL CHECK(length(log)=24),
         clock INTEGER NOT NULL,stored INTEGER,live INTEGER NOT NULL CHECK(live IN(0,1,2)));
+      CREATE INDEX base_scope_phase_index ON bases(scope,live,idx,name);
+      CREATE INDEX base_scope_phase_name ON bases(scope,live,name);
       CREATE TABLE base_refs(
         source TEXT NOT NULL REFERENCES bases(name) ON DELETE CASCADE,object TEXT NOT NULL,
         PRIMARY KEY(source,object));

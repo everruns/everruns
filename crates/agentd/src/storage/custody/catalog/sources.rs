@@ -21,6 +21,7 @@ pub(super) fn schema(tx: &sqlite::QueryConnection) -> anyhow::Result<()> {
              first_index INTEGER NOT NULL CHECK(first_index>=0),
              last_index INTEGER NOT NULL CHECK(last_index>=first_index),
              live INTEGER NOT NULL CHECK(live IN(0,1)),stored INTEGER);
+         CREATE INDEX source_scope_end ON sources(scope,last_index,name);
          CREATE TABLE source_parents(
              source TEXT NOT NULL REFERENCES sources(name) ON DELETE CASCADE,
              intent BLOB NOT NULL REFERENCES intents(id),through_index INTEGER NOT NULL,
