@@ -83,6 +83,13 @@ impl NodeStorage {
         })
     }
 
+    pub(super) async fn with_archive_cadence(
+        mut self,
+        cadence: super::checkpoints::ArchiveCadence,
+    ) -> anyhow::Result<Self> {
+        self.checkpoints = self.checkpoints.with_cadence(cadence).await?;
+        Ok(self)
+    }
     pub(crate) fn validate(&self, cfg: &NodeConfig) -> anyhow::Result<()> {
         self.catalog.require_store(&cfg.store)?;
         let meta = std::fs::symlink_metadata(&cfg.data_dir)?;

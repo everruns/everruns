@@ -180,11 +180,22 @@ impl Gate {
             super::super::relative(store, &copy.key)? == ticket.name,
             "published base identity differs"
         );
+        let log: Vec<u8> = self.db.query_row(
+            "SELECT log FROM bases WHERE name=?1 AND sha256=?2 AND scope IS ?3 AND live IN(0,1)",
+            params![
+                &ticket.name,
+                &ticket.sha256,
+                self.scope.as_ref().map(|s| s.as_slice())
+            ],
+            |row| row.get(0),
+        )?;
+        let log = super::fences::decode(&log)?;
         if self.frozen.is_some() {
-            let log:Vec<u8>=self.db.query_row("SELECT log FROM bases WHERE name=?1 AND sha256=?2 AND scope IS ?3 AND live IN(0,1)",
-                params![&ticket.name,&ticket.sha256,self.scope.as_ref().map(|s|s.as_slice())],|row|row.get(0))?;
-            self.require_recovery_base_write(super::fences::decode(&log)?, false, None)?;
+            self.require_recovery_base_write(log, false, None)?;
         }
+        // Recheck under the final publication Gate, not only before a potentially
+        // long encode. A linked/read-back file is still pending on failure.
+        self.require_native_archive_prefix(log)?;
         let changed = self.db.execute(
             "UPDATE bases SET live=1,stored=?3 WHERE name=?1 AND sha256=?2 AND scope IS ?4 AND live IN(0,1)",
             params![

@@ -535,6 +535,10 @@ async fn guarded_rebuild_writer_renews_real_primary_state_and_reuses_durable_arc
         .unwrap();
     assert_eq!(seeded.seeded_nodes(), 1);
     let active = seeded.activate().await.unwrap();
+    let ordinary_uncertain = active
+        .catalog
+        .unrelated_pending_for_test(&cfg.store, &copy)
+        .unwrap();
     assert_eq!(active.seeded, 1);
     assert_eq!(active.plan.incarnation, 2);
     assert_eq!(active.copy, copy);
@@ -631,6 +635,13 @@ async fn guarded_rebuild_writer_renews_real_primary_state_and_reuses_durable_arc
             .unwrap(),
         "completed handoff must release its unlinked same-index attempt"
     );
+    assert!(
+        active
+            .catalog
+            .has_base_for_test(&ordinary_uncertain)
+            .unwrap(),
+        "handoff receipt must not discharge a live publisher's different-owner uncertainty"
+    );
     let historical = crate::restore::state_at(&view, 0, Some(old_clock))
         .await
         .unwrap();
@@ -646,6 +657,13 @@ async fn guarded_rebuild_writer_renews_real_primary_state_and_reuses_durable_arc
     assert_eq!(
         swept.deleted, 1,
         "closed multipart pack must eventually be physically reclaimed"
+    );
+    assert!(
+        active
+            .catalog
+            .has_base_for_test(&ordinary_uncertain)
+            .unwrap(),
+        "age is not a failed live publication receipt"
     );
     let replayed = crate::restore::state_at_known_tip(
         &view,
@@ -974,8 +992,17 @@ async fn native_restart_accepts_current_cache_but_refuses_an_older_copy() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn three_actual_native_nodes_join_once_and_replicate_checked_proposals() {
+    native_group_join(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rebuilt_generation_joins_a_truly_new_learner_without_bootstrapping_again() {
+    native_group_join(true).await;
+}
+
+async fn native_group_join(rebuild: bool) {
     let primary = tempfile::tempdir().unwrap();
-    let catalog = Catalog::create(&primary.path().join(".custody"))
+    let mut catalog = Catalog::create(&primary.path().join(".custody"))
         .unwrap()
         .scoped(0, 0);
     let mut listeners = Vec::new();
@@ -985,12 +1012,66 @@ async fn three_actual_native_nodes_join_once_and_replicate_checked_proposals() {
         members.insert(id, listener.local_addr().unwrap().to_string());
         listeners.push(listener);
     }
+    let mut seeded = BTreeMap::new();
+    if rebuild {
+        let old_cache = private_dir();
+        let old = start(
+            catalog.clone(),
+            config(
+                old_cache.path(),
+                store(primary.path()),
+                9,
+                BTreeMap::from([(9, "127.0.0.1:1".into())]),
+            ),
+        )
+        .await;
+        old.bootstrap().await.unwrap();
+        old.raft
+            .wait(Some(Duration::from_secs(5)))
+            .current_leader(9, "pre-rebuild fixture")
+            .await
+            .unwrap();
+        let (_, last) = old
+            .propose(Command::FeedAcked { through: (80, 0) })
+            .await
+            .unwrap();
+        old.shipper
+            .flush(last, 0, || *old.shared.applied.borrow())
+            .await
+            .unwrap();
+        old.raft.shutdown().await.unwrap();
+        drop(old);
+        old_cache.close().unwrap();
+        for id in 1..=3 {
+            seeded.insert(id, private_dir());
+        }
+        let paths = seeded
+            .iter()
+            .map(|(id, dir)| (*id, dir.path().to_path_buf()))
+            .collect();
+        let prepared = catalog
+            .freeze()
+            .await
+            .unwrap()
+            .prepare_rebuild(&store(primary.path()), &members, 1 << 20)
+            .await
+            .unwrap();
+        let active = prepared
+            .seed(&paths)
+            .await
+            .unwrap()
+            .activate()
+            .await
+            .unwrap();
+        catalog = active.catalog;
+    }
+    let incarnation = if rebuild { 2 } else { 0 };
     let mut locals = Vec::new();
     let mut nodes = Vec::new();
     let mut servers = Vec::new();
     let mut owners = Vec::new();
     for (id, listener) in (1..=3).zip(listeners) {
-        let data = private_dir();
+        let data = seeded.remove(&id).unwrap_or_else(private_dir);
         let node = start(
             catalog.clone(),
             config(data.path(), store(primary.path()), id, members.clone()),
@@ -1035,7 +1116,7 @@ async fn three_actual_native_nodes_join_once_and_replicate_checked_proposals() {
     .unwrap();
     leader
         .shipper
-        .flush(last, 0, || *leader.shared.applied.borrow())
+        .flush(last, incarnation, || *leader.shared.applied.borrow())
         .await
         .unwrap();
     let next = leader.shared.state.read().active_protocol_version() + 1;
@@ -1299,3 +1380,5 @@ async fn normal_feed_custody_coalesces_packs_and_archived_ready_recovers_from_pr
         );
     }
 }
+
+mod sparse;

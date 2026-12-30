@@ -47,6 +47,92 @@ pub(super) fn published(
 }
 
 impl Gate {
+    /// A newer full image cannot replace the WAL between retained images:
+    /// latest-state recovery alone is insufficient for intermediate PITR.
+    pub(in crate::storage::custody) fn sparse_archive_prefix(
+        &self,
+        through: LogId,
+    ) -> anyhow::Result<bool> {
+        let (_, _, scope) = self.frame_identity()?;
+        let base: Option<i64> = self.db.query_row(
+            "SELECT min(idx) FROM bases WHERE scope=?1 AND live=1",
+            params![&scope],
+            |r| r.get(0),
+        )?;
+        let index = i64::try_from(through.index)?;
+        if base.is_some_and(|base| index <= base) {
+            return self.db.query_row("SELECT EXISTS(SELECT 1 FROM bases WHERE scope=?1 AND live=1 AND idx=?2 AND log=?3)",params![&scope,index,&super::sources::log_bytes(through)],|r|r.get(0)).map_err(Into::into);
+        }
+        let first = base.map_or(0, |base| base.saturating_add(1));
+        let continuous:bool=self.db.query_row("SELECT EXISTS(SELECT 1 FROM coverage WHERE scope=?1 AND first_index<=?2 AND last_index>=?3)",params![&scope,first,index],|r|r.get(0))?;
+        if !continuous {
+            return Ok(false);
+        }
+        self.db.query_row("SELECT EXISTS(SELECT 1 FROM source_entries e JOIN sources s ON s.name=e.source WHERE e.scope=?1 AND e.idx=?2 AND e.log=?3 AND s.live=1)",params![&scope,index,&super::sources::log_bytes(through)],|r|r.get(0)).map_err(Into::into)
+    }
+    /// Every registered native Node, including coupled members during a
+    /// policy transition, preserves intermediate PITR before selecting a base.
+    pub(in crate::storage::custody) fn require_native_archive_prefix(
+        &self,
+        through: LogId,
+    ) -> anyhow::Result<()> {
+        let (_, _, scope) = self.frame_identity()?;
+        let shard = u32::from_le_bytes(scope[..4].try_into()?);
+        let registered:bool=self.db.query_row("SELECT EXISTS(SELECT 1 FROM streams WHERE shard=?1) AND EXISTS(SELECT 1 FROM actor_slots WHERE shard=?1 AND phase=1)",params![shard],|r|r.get(0))?;
+        // Unregistered encoding primitives cannot activate a Node. The public
+        // constructor must register its durable actor slot before any Raft I/O.
+        if !registered {
+            return Ok(());
+        }
+        let armed=match &self.frozen {
+            Some(owner)=>self.db.query_row("SELECT EXISTS(SELECT 1 FROM rebuild_plans WHERE shard=?1 AND owner=?2 AND incarnation=?3 AND log=?4 AND phase=1)",params![shard,owner.id().as_bytes(),i64::try_from(u64::from_le_bytes(scope[4..].try_into()?))?,&super::sources::log_bytes(through)],|r|r.get::<_,bool>(0))?,
+            None=>false,
+        };
+        // A new incarnation's first base has a different, durable all-owner
+        // lineage proof; it is never an inferred live WAL publication.
+        if !armed {
+            anyhow::ensure!(
+                self.sparse_archive_prefix(through)?,
+                "native archive awaits continuous shipped WAL through its exact boundary"
+            );
+        }
+        Ok(())
+    }
+    pub(in crate::storage::custody) fn qualify_sparse_history(&self) -> anyhow::Result<()> {
+        self.require_live_writes()?;
+        let (_, _, scope) = self.frame_identity()?;
+        let bounds: (Option<i64>, Option<i64>) = self.db.query_row(
+            "SELECT min(idx),max(idx) FROM bases WHERE scope=?1 AND live=1",
+            params![&scope],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        if let (Some(first), Some(last)) = bounds
+            && first < last
+        {
+            let continuous:bool=self.db.query_row("SELECT EXISTS(SELECT 1 FROM coverage WHERE scope=?1 AND first_index<=?2 AND last_index>=?3)",params![&scope,first.saturating_add(1),last],|r|r.get(0))?;
+            anyhow::ensure!(
+                continuous,
+                "existing archives lack continuous retained WAL; sparse cadence refused"
+            );
+        }
+        Ok(())
+    }
+    pub(in crate::storage::custody) fn archive_due(
+        &self,
+        period: std::time::Duration,
+        now: i64,
+    ) -> anyhow::Result<bool> {
+        self.require_live_writes()?;
+        let (_, _, scope) = self.frame_identity()?;
+        let stored: Option<i64> = self.db.query_row(
+            "SELECT max(stored) FROM bases WHERE scope=?1 AND live=1",
+            params![&scope],
+            |r| r.get(0),
+        )?;
+        Ok(stored.is_none_or(|stored| {
+            now.saturating_sub(stored) >= i64::try_from(period.as_millis()).unwrap_or(i64::MAX)
+        }))
+    }
     pub(in crate::storage::custody) fn primary_witness(
         &self,
     ) -> anyhow::Result<Option<crate::storage::custody::append::PrimaryWitness>> {
