@@ -34,9 +34,7 @@ use everruns_contracts::typed_id::{AgentId, MessageId, SessionId};
 use std::sync::Arc;
 use uuid::Uuid;
 
-use crate::worker_runtime::phase_reads::PhaseReads;
 use crate::worker_runtime::worker_adapters::{OrgAdapter, SessionAdapter, WorkerAdapters};
-use crate::worker_runtime::write_behind::WriteBehind;
 
 /// GitHub's MCP server feature switches; see the form-deferral decision in
 /// `WorkerMcpResolver::resolve`.
@@ -339,8 +337,6 @@ pub struct WorkerRuntimeHost<A: WorkerAdapters> {
     /// Explicit turn cancel only; `cancellation` also fires on ownership loss.
     cancel_requested: Option<tokio::sync::watch::Receiver<bool>>,
     event_metadata: Option<serde_json::Map<String, serde_json::Value>>,
-    reads: PhaseReads,
-    write_behind: WriteBehind,
     /// The session actor lease this host's turn runs on: every event it
     /// emits is appended under it (see `crate::worker_runtime::actor_lease_store::ActorFence`).
     actor_fence: Option<crate::worker_runtime::actor_lease_store::ActorFence>,
@@ -361,34 +357,6 @@ impl<A: WorkerAdapters> WorkerRuntimeHost<A> {
             .load_turn_context_for_execution(org_id, session_id.uuid(), input.uuid())
             .await?
             .mcp_tool_definitions)
-    }
-
-    /// Wait for the events a phase queued to be stored (see `write_behind`).
-    /// Call after the phase, so nothing emitted later lands before them.
-    pub async fn flush_events(&self) {
-        self.write_behind.flush().await;
-    }
-
-    /// [`Self::flush_events`], failing when a queued store gave up: the log
-    /// has a gap, and the turn must not go on as if those events were stored.
-    pub async fn stored_events(&self) -> everruns_contracts::error::Result<()> {
-        self.write_behind.stored().await
-    }
-
-    /// A new phase of the turn this host runs begins: memoize its setup
-    /// afresh and start its reads (a worker running a whole turn on a session
-    /// lease keeps one host for the turn; see `actor_runtime`).
-    pub fn begin_phase(&self, ids: Option<crate::worker_runtime::phase_reads::PhaseIds>) {
-        self.reads.begin_phase();
-        if let Some(ids) = ids {
-            self.reads.prefetch(&self.adapters, ids);
-        }
-    }
-
-    /// Drop the events queued and not yet stored: the turn lost its lease,
-    /// and another worker now owns the session's log.
-    pub fn abandon_events(&self) {
-        drop(self.write_behind.take_pending());
     }
 
     /// Append every event this host emits under the actor lease `fence`.
@@ -423,8 +391,6 @@ impl<A: WorkerAdapters> WorkerRuntimeHost<A> {
             cancel_requested: None,
             causal_trace: Default::default(),
             event_metadata: metadata,
-            reads: PhaseReads::new(),
-            write_behind: WriteBehind::new(),
             actor_fence: None,
         }
     }
@@ -444,21 +410,9 @@ impl<A: WorkerAdapters> RuntimeHostAdapter for WorkerRuntimeHost<A> {
         session_id: SessionId,
         status: SessionExecutionState,
     ) -> Result<()> {
-        // Status mutation is an acknowledged effect end to end (EVE-882):
-        // neither the adapter nor the host contract exposes a session record.
-        // A failed write may still have landed, so it drops what was read;
-        // a successful one changed only the status.
-        if let Err(error) = self
-            .adapters
+        self.adapters
             .set_session_status(org_id, session_id.uuid(), &status.to_string())
             .await
-        {
-            self.reads.invalidate_session(org_id, session_id.uuid());
-            return Err(error);
-        }
-        self.reads
-            .session_status_written(org_id, session_id.uuid(), status);
-        Ok(())
     }
 
     async fn load_resolved_turn(
@@ -479,26 +433,18 @@ impl<A: WorkerAdapters> RuntimeHostAdapter for WorkerRuntimeHost<A> {
         session_id: SessionId,
         input_message_id: everruns_contracts::typed_id::MessageId,
     ) -> Result<ResolvedTurnInputs> {
-        // The control plane projects batched records into portable execution
-        // inputs before this worker boundary (EVE-872). The harness arrives
-        // pre-merged, so the effective definition folds identically.
         let context = if input_message_id.uuid().is_nil() {
             self.adapters
                 .load_turn_context(org_id, session_id.uuid())
                 .await?
         } else {
-            let message_id = input_message_id.uuid();
-            self.reads
-                .turn_context(&self.adapters, org_id, session_id.uuid(), message_id)
+            self.adapters
+                .load_turn_context_for_execution(org_id, session_id.uuid(), input_message_id.uuid())
                 .await?
         };
-        // Loading seam (EVE-877/EVE-881): seed the already validated, pinned
-        // batch agent and session. Later setup reads reuse these definitions.
-        let (reads, agent) = (&self.reads, context.agent.as_ref());
-        reads.seed(org_id, &context.session, agent);
         let harness_definition = self
-            .reads
-            .harness(&self.adapters, org_id, context.session.harness_id.uuid())
+            .adapters
+            .get_harness(org_id, context.session.harness_id.uuid())
             .await?
             .ok_or_else(|| {
                 everruns_contracts::error::AgentLoopError::harness_not_found(
@@ -513,10 +459,6 @@ impl<A: WorkerAdapters> RuntimeHostAdapter for WorkerRuntimeHost<A> {
         )?;
         if let Some((id, binding)) = context.model_binding {
             snapshot = snapshot.with_model_binding(Some(id), binding);
-        }
-        if let Some(model_id) = snapshot.default_model_id {
-            self.reads
-                .prefetch_model(&self.adapters, org_id, model_id.uuid(), session_id);
         }
         let mut messages = context.messages;
         let configs = crate::worker_runtime::core::runtime_context::resolve_snapshot_capabilities(
@@ -552,23 +494,23 @@ impl<A: WorkerAdapters> RuntimeHostAdapter for WorkerRuntimeHost<A> {
     }
 
     fn harness_store(&self, org_id: i64) -> Arc<dyn HarnessStore> {
-        Arc::new(OrgAdapter::new(self.adapters.clone(), org_id).with_reads(self.reads.clone()))
+        Arc::new(OrgAdapter::new(self.adapters.clone(), org_id))
     }
 
     fn agent_store(&self, org_id: i64) -> Arc<dyn AgentStore> {
-        Arc::new(OrgAdapter::new(self.adapters.clone(), org_id).with_reads(self.reads.clone()))
+        Arc::new(OrgAdapter::new(self.adapters.clone(), org_id))
     }
 
     fn session_store(&self, org_id: i64) -> Arc<dyn SessionStore> {
-        Arc::new(OrgAdapter::new(self.adapters.clone(), org_id).with_reads(self.reads.clone()))
+        Arc::new(OrgAdapter::new(self.adapters.clone(), org_id))
     }
 
     fn session_mutator(&self, org_id: i64) -> Arc<dyn SessionMutator> {
-        Arc::new(OrgAdapter::new(self.adapters.clone(), org_id).with_reads(self.reads.clone()))
+        Arc::new(OrgAdapter::new(self.adapters.clone(), org_id))
     }
 
     fn provider_store(&self, org_id: i64) -> Arc<dyn ProviderStore> {
-        Arc::new(OrgAdapter::new(self.adapters.clone(), org_id).with_reads(self.reads.clone()))
+        Arc::new(OrgAdapter::new(self.adapters.clone(), org_id))
     }
 
     fn recovery(&self) -> RecoveryStores {
@@ -623,8 +565,6 @@ impl<A: WorkerAdapters> RuntimeHostAdapter for WorkerRuntimeHost<A> {
             SessionAdapter::new(self.adapters.clone())
                 .with_causal_trace(self.causal_trace.clone())
                 .with_event_metadata(self.event_metadata.clone())
-                .with_reads(self.reads.clone())
-                .with_write_behind(self.write_behind.clone())
                 .with_actor_fence(self.actor_fence.clone()),
         )
     }
@@ -652,14 +592,7 @@ impl<A: WorkerAdapters> RuntimeHostAdapter for WorkerRuntimeHost<A> {
 
     fn session_services(&self, org_id: i64) -> SessionServices {
         SessionServices {
-            // Deferred MCP servers revealed by tools load on the next step.
-            storage: Some(Arc::new(
-                crate::worker_runtime::reveal_storage::RevealAwareStorage {
-                    inner: self.adapters.storage_store(org_id),
-                    reads: self.reads.clone(),
-                    org_id,
-                },
-            )),
+            storage: Some(self.adapters.storage_store(org_id)),
             connections: Some(self.adapters.connection_resolver(org_id)),
             tasks: self.adapters.session_task_registry(org_id),
             augmentor: Some(Arc::new(PlatformToolAugmentor)),

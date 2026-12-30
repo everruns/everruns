@@ -31,8 +31,6 @@ use everruns_contracts::typed_id::{
 };
 // The server projects management records into portable definitions and neutral
 // lifecycle blockers before they cross this worker boundary.
-use crate::worker_runtime::phase_reads::PhaseReads;
-use crate::worker_runtime::write_behind::{WriteBehind, provisional_event};
 use everruns_contracts::driver_registry::DriverRegistry;
 use everruns_contracts::model_spec::ModelSpec;
 use everruns_contracts::tool_types::ToolDefinition;
@@ -166,8 +164,7 @@ pub trait WorkerAdapters: Send + Sync + Clone + 'static {
     /// Emit an event
     async fn emit_event(&self, request: EventRequest) -> Result<Event>;
 
-    /// Store several events in order when nothing reads what the store
-    /// returns (see `crate::worker_runtime::write_behind`).
+    /// Store several events in order when nothing reads what the store returns.
     async fn emit_events(&self, requests: Vec<EventRequest>) -> Result<()> {
         for request in requests {
             self.emit_event(request).await?;
@@ -176,8 +173,6 @@ pub trait WorkerAdapters: Send + Sync + Clone + 'static {
     }
 
     /// Store `requests` and then `last`, in order, returning `last` as stored.
-    /// A blocking emit stores the write-behind queue's waiting events this way
-    /// (see `crate::worker_runtime::write_behind`).
     async fn emit_events_then(
         &self,
         requests: Vec<EventRequest>,
@@ -908,10 +903,6 @@ pub struct SessionAdapter<A: WorkerAdapters> {
     /// org-scoped command transport. `None` outside a turn (the message and
     /// event surfaces do not need one).
     org_id: Option<i64>,
-    /// Told about each emitted event, to time phase setup.
-    reads: Option<PhaseReads>,
-    /// Stores a phase's lifecycle start events in the background.
-    write_behind: Option<WriteBehind>,
     /// The actor lease every event is appended under, on a leased turn.
     fence: Option<crate::worker_runtime::actor_lease_store::ActorFence>,
 }
@@ -944,8 +935,6 @@ impl<A: WorkerAdapters> SessionAdapter<A> {
             causal_trace: Default::default(),
             event_metadata: None,
             org_id: None,
-            reads: None,
-            write_behind: None,
             fence: None,
         }
     }
@@ -957,34 +946,6 @@ impl<A: WorkerAdapters> SessionAdapter<A> {
         fence: Option<crate::worker_runtime::actor_lease_store::ActorFence>,
     ) -> Self {
         self.fence = fence;
-        self
-    }
-
-    /// Store `requests` in order: under the lease when this adapter has one.
-    async fn store_batch(
-        adapters: &A,
-        fence: Option<&crate::worker_runtime::actor_lease_store::ActorFence>,
-        requests: Vec<EventRequest>,
-    ) -> Result<()> {
-        match fence {
-            Some(fence) => {
-                let stored = adapters.emit_events_fenced(requests, fence).await;
-                fence.observe(&stored);
-                stored.map(drop)
-            }
-            None => adapters.emit_events(requests).await,
-        }
-    }
-
-    /// Report emitted events to a phase's read memo (see `crate::worker_runtime::phase_reads`).
-    pub fn with_reads(mut self, reads: PhaseReads) -> Self {
-        self.reads = Some(reads);
-        self
-    }
-
-    /// Queue lifecycle start events behind `queue` (see `crate::worker_runtime::write_behind`).
-    pub fn with_write_behind(mut self, queue: WriteBehind) -> Self {
-        self.write_behind = Some(queue);
         self
     }
 
@@ -1004,48 +965,21 @@ impl<A: WorkerAdapters> SessionAdapter<A> {
 pub struct OrgAdapter<A: WorkerAdapters> {
     adapters: A,
     org_id: i64,
-    reads: Option<PhaseReads>,
 }
 
 impl<A: WorkerAdapters> OrgAdapter<A> {
     pub fn new(adapters: A, org_id: i64) -> Self {
-        Self {
-            adapters,
-            org_id,
-            reads: None,
-        }
-    }
-
-    /// Share a phase's read memo (see `crate::worker_runtime::phase_reads`).
-    pub fn with_reads(mut self, reads: PhaseReads) -> Self {
-        self.reads = Some(reads);
-        self
+        Self { adapters, org_id }
     }
 
     async fn agent_definition(&self, agent_id: AgentId) -> Result<Option<AgentDefinition>> {
-        match &self.reads {
-            Some(reads) => {
-                reads
-                    .agent(&self.adapters, self.org_id, agent_id.uuid())
-                    .await
-            }
-            None => self.adapters.get_agent(self.org_id, agent_id.uuid()).await,
-        }
+        self.adapters.get_agent(self.org_id, agent_id.uuid()).await
     }
 
     async fn harness_definition(&self, harness_id: HarnessId) -> Result<Option<HarnessDefinition>> {
-        match &self.reads {
-            Some(reads) => {
-                reads
-                    .harness(&self.adapters, self.org_id, harness_id.uuid())
-                    .await
-            }
-            None => {
-                self.adapters
-                    .get_harness(self.org_id, harness_id.uuid())
-                    .await
-            }
-        }
+        self.adapters
+            .get_harness(self.org_id, harness_id.uuid())
+            .await
     }
 }
 
@@ -1062,18 +996,9 @@ impl<A: WorkerAdapters> crate::worker_runtime::core::execution_loading::AgentSto
         &self,
         id: AgentId,
     ) -> Result<Option<crate::worker_runtime::core::DependencyBlocker>> {
-        match &self.reads {
-            Some(reads) => {
-                reads
-                    .agent_blocker(&self.adapters, self.org_id, id.uuid())
-                    .await
-            }
-            None => {
-                self.adapters
-                    .get_agent_blocker(self.org_id, id.uuid())
-                    .await
-            }
-        }
+        self.adapters
+            .get_agent_blocker(self.org_id, id.uuid())
+            .await
     }
 }
 #[async_trait]
@@ -1087,18 +1012,9 @@ impl<A: WorkerAdapters> crate::worker_runtime::core::execution_loading::HarnessS
         &self,
         id: HarnessId,
     ) -> Result<Option<crate::worker_runtime::core::DependencyBlocker>> {
-        match &self.reads {
-            Some(reads) => {
-                reads
-                    .harness_blocker(&self.adapters, self.org_id, id.uuid())
-                    .await
-            }
-            None => {
-                self.adapters
-                    .get_harness_blocker(self.org_id, id.uuid())
-                    .await
-            }
-        }
+        self.adapters
+            .get_harness_blocker(self.org_id, id.uuid())
+            .await
     }
 }
 
@@ -1107,18 +1023,9 @@ impl<A: WorkerAdapters> crate::worker_runtime::core::execution_loading::SessionS
     for OrgAdapter<A>
 {
     async fn get_session(&self, session_id: SessionId) -> Result<Option<ExecutionSession>> {
-        match &self.reads {
-            Some(reads) => {
-                reads
-                    .session(&self.adapters, self.org_id, session_id.uuid())
-                    .await
-            }
-            None => {
-                self.adapters
-                    .get_session(self.org_id, session_id.uuid())
-                    .await
-            }
-        }
+        self.adapters
+            .get_session(self.org_id, session_id.uuid())
+            .await
     }
 }
 
@@ -1129,9 +1036,6 @@ impl<A: WorkerAdapters> everruns_capabilities::SessionMutator for OrgAdapter<A> 
         session_id: SessionId,
         title: String,
     ) -> Result<ExecutionSession> {
-        if let Some(reads) = &self.reads {
-            reads.invalidate_session(self.org_id, session_id.uuid());
-        }
         self.adapters
             .set_session_title(self.org_id, session_id.uuid(), title)
             .await
@@ -1143,11 +1047,9 @@ impl<A: WorkerAdapters> crate::worker_runtime::core::provider_resolution::Provid
     for OrgAdapter<A>
 {
     async fn get_model_spec(&self, model_id: ModelId) -> Result<Option<ModelSpec>> {
-        let (org_id, id) = (self.org_id, model_id.uuid());
-        match &self.reads {
-            Some(reads) => reads.model_spec(&self.adapters, org_id, id).await,
-            None => self.adapters.get_model_spec(org_id, id).await,
-        }
+        self.adapters
+            .get_model_spec(self.org_id, model_id.uuid())
+            .await
     }
 
     async fn get_default_model_spec(&self) -> Result<Option<ModelSpec>> {
@@ -1159,38 +1061,18 @@ impl<A: WorkerAdapters> crate::worker_runtime::core::provider_resolution::Provid
         provider: &everruns_contracts::ProviderKey,
         session: SessionId,
     ) -> Result<Option<everruns_contracts::driver_registry::ProviderConfig>> {
-        let org_id = self.org_id;
-        match &self.reads {
-            Some(reads) => {
-                let session = Some(session);
-                reads
-                    .provider_config(&self.adapters, org_id, provider, session)
-                    .await
-            }
-            None => {
-                self.adapters
-                    .get_provider_config_for_session(org_id, provider, session)
-                    .await
-            }
-        }
+        self.adapters
+            .get_provider_config_for_session(self.org_id, provider, session)
+            .await
     }
 
     async fn get_provider_config(
         &self,
         provider: &everruns_contracts::runtime_provider::ProviderKey,
     ) -> Result<Option<everruns_contracts::driver_registry::ProviderConfig>> {
-        match &self.reads {
-            Some(reads) => {
-                reads
-                    .provider_config(&self.adapters, self.org_id, provider, None)
-                    .await
-            }
-            None => {
-                self.adapters
-                    .get_provider_config(self.org_id, provider)
-                    .await
-            }
-        }
+        self.adapters
+            .get_provider_config(self.org_id, provider)
+            .await
     }
 }
 
