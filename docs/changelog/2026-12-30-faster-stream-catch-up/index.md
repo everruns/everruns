@@ -16,7 +16,7 @@ every slice. A 12-hour backlog took Everruns' own server about an hour to
 replay.
 
 A page now holds up to 4,096 records or 4 MiB, the size of one feed batch.
-Ask for it with `limit`:
+Ask for it with `limit` (see the [agentd API](/agentd/api/)):
 
 ```bash
 curl -H "Authorization: Bearer $AGENTD_TOKEN" \
