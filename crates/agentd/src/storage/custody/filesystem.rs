@@ -3,6 +3,23 @@
 use std::fs::File;
 use std::os::fd::AsRawFd;
 
+/// Fresh unprivileged availability on the already opened native volume.
+pub(super) fn free_bytes(file: &File) -> anyhow::Result<u64> {
+    let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    // A live descriptor and correctly sized output; only inspect after success.
+    if unsafe { libc::fstatvfs(file.as_raw_fd(), stat.as_mut_ptr()) } == -1 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let stat = unsafe { stat.assume_init() };
+    let unit = if stat.f_frsize == 0 {
+        stat.f_bsize
+    } else {
+        stat.f_frsize
+    };
+    let bytes = u128::from(stat.f_bavail) * u128::from(unit);
+    u64::try_from(bytes).map_err(Into::into)
+}
+
 pub(super) fn require_native(file: &File) -> anyhow::Result<()> {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {

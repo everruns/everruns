@@ -30,6 +30,20 @@ pub(super) fn validate(db: &sqlite::QueryConnection) -> anyhow::Result<()> {
     Ok(())
 }
 impl freezing::Frozen {
+    pub(super) async fn rebuild_armed(&self, plan: &RebuildPlan) -> anyhow::Result<bool> {
+        let gate = self.catalog.acquire().await?;
+        let plan = plan.clone();
+        tokio::task::spawn_blocking(move || {
+            let current = gate.plan_rebuild(&serde_json::to_vec(&plan.members)?)?;
+            anyhow::ensure!(current == plan, "native rebuild intent differs");
+            Ok(gate.db.query_row(
+                "SELECT phase=1 FROM rebuild_plans WHERE owner=?1",
+                params![plan.owner.as_bytes()],
+                |row| row.get(0),
+            )?)
+        })
+        .await?
+    }
     /// Only the exact owned, armed intent may encode/publish its target scope.
     /// This is not an Actor or ordinary-reader activation capability.
     pub(in crate::storage::custody) async fn target_catalog(
@@ -168,17 +182,19 @@ impl Gate {
                 && plan.6 == members,
             "conflicting native rebuild intent; explicit recovery required"
         );
+        let branch = u64::from_le_bytes(
+            plan.5
+                .try_into()
+                .map_err(|_| anyhow::anyhow!("invalid rebuild branch"))?,
+        );
+        anyhow::ensure!(branch != 0, "native rebuild branch must be nonzero");
         Ok(RebuildPlan {
             owner: owner.id(),
             scope,
             incarnation: u64::try_from(plan.2)?,
             log: witness.log,
             hash: witness.hash,
-            branch: u64::from_le_bytes(
-                plan.5
-                    .try_into()
-                    .map_err(|_| anyhow::anyhow!("invalid rebuild branch"))?,
-            ),
+            branch,
             members: serde_json::from_slice(members)?,
         })
     }

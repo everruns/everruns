@@ -218,6 +218,139 @@ async fn actual_node_api_archives_and_restores_without_any_original_local_files(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn guarded_rebuild_writer_renews_real_primary_state_and_reuses_durable_archive() {
+    let primary = tempfile::tempdir().unwrap();
+    let data = private_dir();
+    let catalog = Catalog::create(&primary.path().join(".custody"))
+        .unwrap()
+        .scoped(0, 0);
+    let cfg = config(
+        data.path(),
+        store(primary.path()),
+        1,
+        BTreeMap::from([(1, "127.0.0.1:1".into())]),
+    );
+    let node = start(catalog.clone(), cfg.clone()).await;
+    node.bootstrap().await.unwrap();
+    node.raft
+        .wait(Some(Duration::from_secs(5)))
+        .current_leader(1, "rebuild writer elected")
+        .await
+        .unwrap();
+    let session = everruns_contracts::typed_id::SessionId::new();
+    let mut event = everruns_core::events::Event::new(
+        session,
+        Default::default(),
+        everruns_core::events::SessionActivatedData {
+            turn_id: everruns_contracts::typed_id::TurnId::new(),
+            input_message_id: everruns_contracts::typed_id::MessageId::new(),
+        },
+    );
+    event.sequence = Some(1);
+    let mut pack = crate::packs::PackBuilder::new(crate::packs::PackId::new(0, 0, 1));
+    let segment = pack.add(&[event], 0).unwrap();
+    node.shared.store.put_pack(pack).await.unwrap();
+    let mut image = crate::state::SessionState {
+        tenant: Some("synthetic".into()),
+        generation: 1,
+        branch: 7,
+        segments: vec![segment],
+        definition: Arc::new(serde_json::json!({"synthetic":"bounded rebuild"})),
+        ..Default::default()
+    };
+    image.authority.fence = 100;
+    let (_, last) = node
+        .propose(Command::Import {
+            session,
+            image: Box::new(image),
+        })
+        .await
+        .unwrap();
+    node.shipper
+        .flush(last, 0, || *node.shared.applied.borrow())
+        .await
+        .unwrap();
+    let fence = node.shared.state.read().sessions[&session].authority.fence;
+    let old_branch = node.shared.state.read().sessions[&session].branch;
+    node.raft.shutdown().await.unwrap();
+    drop(node);
+    data.close().unwrap();
+    let frozen = catalog.freeze().await.unwrap();
+    assert!(
+        frozen
+            .prepare_rebuild(&cfg.store, &cfg.members, 128)
+            .await
+            .is_err(),
+        "encoded source must obey its body byte budget"
+    );
+    assert!(catalog.actor(1).await.is_err());
+    let prepared = catalog
+        .resume_frozen()
+        .await
+        .unwrap()
+        .prepare_rebuild(&cfg.store, &cfg.members, 1 << 20)
+        .await
+        .unwrap();
+    assert_eq!(prepared.excluded_partial_assemblies, Some(0));
+    let copy = prepared.copy.clone();
+    let plan = prepared.plan.clone();
+    {
+        let preview = prepared.preview().await.unwrap();
+        let restored = &preview.state.sessions[&session];
+        assert_eq!(preview.state.incarnation, 2);
+        assert_eq!(restored.authority.fence, fence + crate::restore::FENCE_GAP);
+        assert_eq!(restored.branch, plan.branch);
+        assert_ne!(restored.branch, old_branch);
+        assert!(crate::state::mutable_recovery::blocked(restored));
+        assert_eq!(restored.segments, [segment]);
+        assert_eq!(
+            cfg.store
+                .load(session, &restored.segments, 1, 1)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+    let ordinary = backend::guarded(
+        &cfg.store,
+        &Catalog::open(&primary.path().join(".custody")).unwrap(),
+    )
+    .unwrap();
+    assert!(ordinary.snapshot_copies(0).await.unwrap().is_empty());
+    let old = crate::restore::state_at_known_tip(
+        &ordinary,
+        0,
+        crate::restore::ShippedTip {
+            incarnation: 0,
+            last_index: last,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(old.state.sessions[&session].authority.fence, fence);
+    assert_eq!(old.state.sessions[&session].branch, old_branch);
+    drop(prepared);
+    let resumed = catalog
+        .resume_frozen()
+        .await
+        .unwrap()
+        .prepare_rebuild(&cfg.store, &cfg.members, 1 << 20)
+        .await
+        .unwrap();
+    assert_eq!(
+        resumed.copy, copy,
+        "retry selects verified durable bytes, not another serialization"
+    );
+    assert!(resumed.plan == plan);
+    assert_eq!(
+        resumed.excluded_partial_assemblies, None,
+        "unknown without replay is not reported as zero"
+    );
+    assert_eq!(cfg.store.snapshot_copies(0).await.unwrap().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn native_rebuild_intent_survives_retry_and_cannot_thaw_after_arming() {
     let primary = tempfile::tempdir().unwrap();
     let data = private_dir();

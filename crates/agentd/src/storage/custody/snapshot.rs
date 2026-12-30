@@ -17,6 +17,9 @@ pub(crate) struct Captured {
     pub(super) meta: crate::sm::Meta,
     pub(super) clock_ms: i64,
     pub(super) file: std::fs::File,
+    // Source encoding uses the existing private unselected namespace and
+    // keeps its actual kernel lease through compression/publication workers.
+    _scratch: Option<super::Scratch>,
 }
 
 /// An immutable state view plus bounded metadata witnesses. It borrows no
@@ -113,30 +116,82 @@ impl Context<'_> {
         directory: &Path,
         meta: &crate::sm::Meta,
     ) -> anyhow::Result<Captured> {
+        self.check_meta(meta)?;
+        let packs =
+            crate::sm::write_snapshot_using(directory, meta, |output| self.encode(output, None))?;
+        let file = std::fs::File::open(directory.join("current.snap"))?;
+        Ok(self.captured(meta, packs, file, None))
+    }
+
+    /// Consume the small Gate only to create an exact bound scratch lease;
+    /// never hold it across full-state serialization. Actual caller's owned
+    /// worker retains its catalogue/actor or recovery capability throughout.
+    pub(super) fn write_scratch(
+        self,
+        gate: super::catalog::Gate,
+        meta: &crate::sm::Meta,
+        max_body_bytes: u64,
+    ) -> anyhow::Result<Captured> {
+        self.check_meta(meta)?;
+        anyhow::ensure!(
+            gate.frame_identity()? == self.binding && max_body_bytes > 0,
+            "snapshot scratch context/bound differs"
+        );
+        let scratch = super::Scratch::new(&gate)?;
+        drop(gate);
+        let file = scratch.file().try_clone()?;
+        let (file, packs) = crate::sm::encode_snapshot_file(file, meta, |output| {
+            self.encode(output, Some(max_body_bytes))
+        })?;
+        Ok(self.captured(meta, packs, file, Some(scratch)))
+    }
+
+    fn check_meta(&self, meta: &crate::sm::Meta) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            meta.last_log_id == self.state.last_applied
+                && meta.last_membership == self.state.membership,
+            "snapshot boundary differs"
+        );
+        Ok(())
+    }
+    fn encode(
+        &self,
+        output: &mut dyn std::io::Write,
+        limit: Option<u64>,
+    ) -> std::io::Result<Prepared> {
+        let encode = |output: &mut dyn std::io::Write| {
+            replay_manifest::capture::encode_witnessed(
+                self.state,
+                output,
+                Limits { pages: self.pages },
+                self.occurrences,
+                &self.opaque,
+            )
+            .map_err(std::io::Error::other)
+        };
+        if let Some(remaining) = limit {
+            encode(&mut Bounded { output, remaining })
+        } else {
+            encode(output)
+        }
+    }
+    fn captured(
+        self,
+        meta: &crate::sm::Meta,
+        packs: Prepared,
+        file: std::fs::File,
+        scratch: Option<super::Scratch>,
+    ) -> Captured {
         let Self {
             state,
             legacy,
             metadata,
-            occurrences,
+            occurrences: _,
             opaque,
-            pages,
+            pages: _,
             binding,
         } = self;
-        anyhow::ensure!(
-            meta.last_log_id == state.last_applied && meta.last_membership == state.membership,
-            "snapshot boundary differs"
-        );
-        let packs = crate::sm::write_snapshot_using(directory, meta, |output| {
-            replay_manifest::capture::encode_witnessed(
-                state,
-                output,
-                Limits { pages },
-                occurrences,
-                &opaque,
-            )
-            .map_err(std::io::Error::other)
-        })?;
-        Ok(Captured {
+        Captured {
             packs,
             legacy,
             metadata,
@@ -144,8 +199,29 @@ impl Context<'_> {
             binding,
             meta: meta.clone(),
             clock_ms: state.clock_ms,
-            file: std::fs::File::open(directory.join("current.snap"))?,
-        })
+            file,
+            _scratch: scratch,
+        }
+    }
+}
+
+struct Bounded<'a> {
+    output: &'a mut dyn std::io::Write,
+    remaining: u64,
+}
+impl std::io::Write for Bounded<'_> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if bytes.len() as u64 > self.remaining {
+            return Err(std::io::Error::other(
+                "native snapshot body exceeds recovery byte budget",
+            ));
+        }
+        let written = self.output.write(bytes)?;
+        self.remaining -= written as u64;
+        Ok(written)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.output.flush()
     }
 }
 

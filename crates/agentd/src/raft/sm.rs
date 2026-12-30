@@ -776,12 +776,12 @@ use archive::{Archiver, SnapshotStamp};
 pub use snapshot_format::decode_archived;
 #[cfg(test)]
 pub(crate) use snapshot_format::split_snapshot;
-#[cfg(unix)]
-pub(crate) use snapshot_format::write_snapshot_using;
 pub(crate) use snapshot_format::{
     archived_parts, decode_archived_reader, open_snapshot_file, project_archived_reader,
     read_snapshot_file, stage_archived_reader, write_snapshot_file, write_snapshot_stream,
 };
+#[cfg(unix)]
+pub(crate) use snapshot_format::{encode_snapshot_file, write_snapshot_using};
 
 /// The Raft-facing state machine.
 #[derive(Clone)]

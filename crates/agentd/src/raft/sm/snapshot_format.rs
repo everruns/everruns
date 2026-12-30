@@ -445,7 +445,25 @@ pub(crate) fn write_snapshot_using<T>(
 ) -> io::Result<T> {
     fs::create_dir_all(dir)?;
     let tmp = dir.join("current.snap.tmp");
-    let mut file = fs::File::create(&tmp)?;
+    let (file, captured) = encode_snapshot_file(fs::File::create(&tmp)?, meta, encode)?;
+    fs::rename(&tmp, dir.join("current.snap"))?;
+    fs::File::open(dir)?.sync_all()?;
+    drop(file);
+    Ok(captured)
+}
+
+/// Same byte-exact native header/body encoder, into an owned EMPTY file.
+/// Caller owns publication/rename and its worker lease; no old file truncation.
+pub(crate) fn encode_snapshot_file<T>(
+    mut file: fs::File,
+    meta: &Meta,
+    encode: impl FnOnce(&mut dyn Write) -> io::Result<T>,
+) -> io::Result<(fs::File, T)> {
+    if file.metadata()?.len() != 0 || file.stream_position()? != 0 {
+        return Err(io::Error::other(
+            "snapshot encoder requires an empty owned file",
+        ));
+    }
     // Reserve the longest possible v2 header for this metadata. The
     // digest and actual length are known only after streaming the body.
     let reserved = snapshot_header_with_digest(meta, "0".repeat(64), u64::MAX)?;
@@ -477,9 +495,8 @@ pub(crate) fn write_snapshot_using<T>(
     file.seek(SeekFrom::Start(0))?;
     file.write_all(&padded)?;
     file.sync_all()?;
-    fs::rename(&tmp, dir.join("current.snap"))?;
-    fs::File::open(dir)?.sync_all()?;
-    Ok(captured)
+    file.seek(SeekFrom::Start(0))?;
+    Ok((file, captured))
 }
 
 /// An archived snapshot copy (`Store::put_snapshot`) as the shard state it

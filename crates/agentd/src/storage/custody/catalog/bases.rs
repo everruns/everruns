@@ -57,6 +57,7 @@ impl Gate {
             meta,
             clock_ms,
             file: _,
+            ..
         } = captured;
         anyhow::ensure!(
             self.frame_identity()? == *binding,

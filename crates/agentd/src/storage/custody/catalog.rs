@@ -24,6 +24,7 @@ use freezing::RecoveryOwner;
 mod indirect;
 mod objects;
 mod pins;
+mod rebuild;
 mod recovery_plan;
 mod scratch;
 mod selection;
