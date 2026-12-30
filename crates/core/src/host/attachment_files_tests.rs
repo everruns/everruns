@@ -31,7 +31,10 @@ fn valid_png() -> Vec<u8> {
         (b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 0, 0, 0, 0]),
         (b"tEXt", b"Comment\0ok"),
         // zlib, one stored block: filter byte 0, one black pixel.
-        (b"IDAT", &[0x78, 0x01, 1, 2, 0, 0xFD, 0xFF, 0, 0, 0, 2, 0, 1]),
+        (
+            b"IDAT",
+            &[0x78, 0x01, 1, 2, 0, 0xFD, 0xFF, 0, 0, 0, 2, 0, 1],
+        ),
         (b"IEND", b""),
     ])
 }
