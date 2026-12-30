@@ -63,6 +63,7 @@ use everruns_core::{SessionMcpServer, SessionMcpServerSource};
 const SETUP_URL: &str = "/settings/connections";
 
 const NO_PERSON: &str = "No person is chatting in this turn, so there is no MCP server list to change. The tools work only while a person is talking to the agent.";
+const UNATTENDED: &str = "The person's schedule started this run or fired during it, so nothing can be changed in it. Tell them what you would change; they can ask again in a new message.";
 const SHARED: &str = "This conversation has several people in it, so the agent cannot change one person's MCP servers here.";
 const NOT_MANAGED: &str =
     "This agent is not allowed to manage MCP servers (user_mcp `manage` is off).";
@@ -114,6 +115,22 @@ pub async fn invoke_user_mcp_store(
         return Err(UserMcpStoreError::Unavailable(NOT_MANAGED.into()));
     }
     let person = initiating_person(turn).await?;
+    // THREAT[TM-AGENT-043]: a schedule's text runs as the person with nobody
+    // there to agree, so it uses their servers and changes none.
+    let reads = matches!(
+        &call,
+        UserMcpStoreCall::List | UserMcpStoreCall::ListCatalog { .. }
+    );
+    if !reads
+        && let Some(message) = turn.input_message
+        && turn
+            .db
+            .runtime_invocation_unattended(turn.session.id, message)
+            .await
+            .map_err(internal)?
+    {
+        return Err(UserMcpStoreError::Unavailable(UNATTENDED.into()));
+    }
     let settings = &resolved.resolved_capability_configs;
     if user_mcp_manage_mode(&config) == Some(PermissionMode::Ask) {
         asked_first(turn, settings, &call).await?;
@@ -451,16 +468,15 @@ async fn initiating_person(turn: &UserMcpManageTurn<'_>) -> UserMcpStoreResult<U
         .await
         .map_err(internal)?
         .ok_or_else(|| UserMcpStoreError::Unavailable(NO_PERSON.into()))?;
-    let people = turn
-        .db
-        .list_session_participants(turn.org_id, turn.session.id)
-        .await
-        .map_err(internal)?
-        .into_iter()
-        .filter(|p| p.kind == "user" && p.left_at.is_none())
-        .map(|p| p.principal_id)
-        .collect::<HashSet<_>>();
-    if people.len() > 1 {
+    if !crate::domains::data_plane::personal::is_alone(
+        turn.db,
+        turn.org_id,
+        turn.session.id,
+        person,
+    )
+    .await
+    .map_err(internal)?
+    {
         return Err(UserMcpStoreError::Unavailable(SHARED.into()));
     }
     Ok(person.uuid())

@@ -1400,6 +1400,7 @@ mod follow;
 mod mcp;
 mod memory;
 mod org_settings;
+mod personal;
 mod routing;
 mod sandboxes;
 mod secrets;

@@ -10,7 +10,7 @@ use anyhow::Result;
 use everruns_server_macros::sql;
 use uuid::Uuid;
 
-const COLUMNS: &str = "id, org_id, agent_id, trigger_type, ingress_id, config, config_encrypted, enabled, durable_schedule_id, execution_harness_id, execution_owner_principal_id, execution_resolved_owner_user_id, execution_actor_id, status, created_at, updated_at, archived_at, deleted_at, package_name";
+const COLUMNS: &str = "id, org_id, agent_id, trigger_type, ingress_id, config, config_encrypted, enabled, durable_schedule_id, execution_harness_id, execution_owner_principal_id, execution_resolved_owner_user_id, execution_actor_id, status, created_at, updated_at, archived_at, deleted_at, package_name, owner_actor_id";
 
 impl Database {
     // ============================================
@@ -23,8 +23,8 @@ impl Database {
     ) -> Result<AgentTriggerRow> {
         let row = sqlx::query_as::<_, AgentTriggerRow>(
             sql!(r#"
-            INSERT INTO agent_triggers (org_id, id, agent_id, trigger_type, ingress_id, config, config_encrypted, enabled, durable_schedule_id, execution_harness_id, execution_owner_principal_id, execution_resolved_owner_user_id, execution_actor_id, status)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'active')
+            INSERT INTO agent_triggers (org_id, id, agent_id, trigger_type, ingress_id, config, config_encrypted, enabled, durable_schedule_id, execution_harness_id, execution_owner_principal_id, execution_resolved_owner_user_id, execution_actor_id, status, owner_actor_id, package_name)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'active', $14, $15)
             RETURNING {AgentTriggerRow}
             "#),
         )
@@ -41,6 +41,8 @@ impl Database {
         .bind(input.execution_owner_principal_id)
         .bind(input.execution_resolved_owner_user_id)
         .bind(input.execution_actor_id)
+        .bind(input.owner_actor_id)
+        .bind(&input.package_name)
         .fetch_one(&self.pool)
         .await?;
 
@@ -77,6 +79,9 @@ impl Database {
         Ok(row)
     }
 
+    /// The agent's own triggers. People's schedules are theirs
+    /// ([`Self::list_personal_schedules`]): an agent's settings, its package
+    /// sync and its limits never see them.
     pub async fn list_agent_triggers(
         &self,
         org_id: i64,
@@ -94,7 +99,7 @@ impl Database {
             ""
         };
         let sql = format!(
-            "SELECT {COLUMNS} FROM agent_triggers WHERE org_id = $1{status_sql}{agent_sql} ORDER BY created_at DESC"
+            "SELECT {COLUMNS} FROM agent_triggers WHERE org_id = $1 AND owner_actor_id IS NULL{status_sql}{agent_sql} ORDER BY created_at DESC"
         );
         let mut query =
             sqlx::query_as::<_, AgentTriggerRow>(sqlx::AssertSqlSafe(sql.as_str())).bind(org_id);
@@ -102,6 +107,26 @@ impl Database {
             query = query.bind(agent_id);
         }
         Ok(query.fetch_all(&self.pool).await?)
+    }
+
+    /// One person's own live schedules on an agent, oldest first.
+    pub async fn list_personal_schedules(
+        &self,
+        org_id: i64,
+        agent_id: AgentId,
+        person: crate::kernel_imports::contracts::typed_id::ActorId,
+    ) -> Result<Vec<AgentTriggerRow>> {
+        let sql = format!(
+            "SELECT {COLUMNS} FROM agent_triggers WHERE org_id = $1 AND agent_id = $2 AND owner_actor_id = $3 AND status = 'active' ORDER BY created_at, id"
+        );
+        Ok(
+            sqlx::query_as::<_, AgentTriggerRow>(sqlx::AssertSqlSafe(sql.as_str()))
+                .bind(org_id)
+                .bind(agent_id)
+                .bind(person)
+                .fetch_all(&self.pool)
+                .await?,
+        )
     }
 
     pub async fn update_agent_trigger(

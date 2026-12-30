@@ -32,12 +32,14 @@ pub mod dreaming_metadata;
 pub mod hosted;
 pub mod knowledge_base;
 mod openrouter;
+mod personal_browser;
 pub mod platform_chat;
 mod runtime_authority;
 mod runtime_catalog;
 mod runtime_conversation;
 mod runtime_queries;
 pub mod saved_scripts;
+mod self_setup;
 mod turn_mcp;
 mod user_mcp_chat;
 pub(crate) mod workload;
@@ -274,6 +276,16 @@ pub async fn from_env(
             calls.clone(),
         )))
         .register(Arc::new(user_mcp_chat::service(
+            base_url,
+            configs.clone(),
+            calls.clone(),
+        )))
+        .register(Arc::new(personal_browser::service(
+            base_url,
+            configs.clone(),
+            calls.clone(),
+        )))
+        .register(Arc::new(self_setup::service(
             base_url,
             configs.clone(),
             calls.clone(),

@@ -127,7 +127,14 @@ A person's memory is private to that person. Only their own sessions mount
 their role in the organization. Never put personal context in agent, team or
 organization memory, which other people's sessions read.
 
-A session with no person (a scheduled or webhook run) has no person memory.
+In Slack and other channels, the person is the only one who has written in the
+conversation. Once a second person writes, it has no person memory. An answer in
+a public channel is readable by everyone there, so ask about private matters in
+direct messages. Someone without an Everruns account has a person memory too. When they link their Slack account, what the
+agent remembered becomes part of their own memory.
+
+A session with no person (a scheduled or webhook run) has no person memory,
+except a schedule a person [set up for themselves](/capabilities/self-setup/).
 
 ## See also
 

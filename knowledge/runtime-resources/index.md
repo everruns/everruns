@@ -6,6 +6,7 @@
 * [Virtual Users API](virtual-users-api.md) - API contract for virtual users and links to the route and schema owners.
 * [Roles](roles.md) - Org role sets on actors and agents: steer, restricted tools, approvals, assignment.
 * [Continuous GitHub Agent Sources](agent-sources.md) - Source ownership, reconciliation and failure semantics.
+* [Personal Agents](personal-agents.md) - A shared base agent with one layer per person: their schedules, instructions, capabilities and MCP servers.
 * [Portable Agent Packages](agent-packages.md) - Shared authored definitions, assets, validation and diffs.
 * [Agent Blueprints](agent-blueprints.md) - Pre-built agent definitions.
 * [Agent Handoff](agent-handoff.md) - Agent handoff behavior.

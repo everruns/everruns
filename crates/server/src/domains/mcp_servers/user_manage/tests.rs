@@ -184,8 +184,7 @@ async fn catalog_discovery_keeps_the_verified_person_and_manage_guards() {
             Err(UserMcpStoreError::Unavailable(_))
         ));
     }
-    fixture.join(201).await;
-    fixture.join(202).await;
+    fixture.someone_joins().await;
     assert!(matches!(
         fixture.call(catalog_call(None)).await,
         Err(UserMcpStoreError::Unavailable(_))
@@ -577,8 +576,7 @@ async fn refuses_without_manage_a_person_or_in_shared_sessions() {
             .is_err()
     );
     // Two people in the session.
-    fixture.join(201).await;
-    fixture.join(202).await;
+    fixture.someone_joins().await;
     let refused = fixture.call(UserMcpStoreCall::List).await.unwrap_err();
     assert!(matches!(refused, UserMcpStoreError::Unavailable(_)));
 }

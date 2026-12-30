@@ -7,8 +7,9 @@ use crate::domains::sessions::record::{SessionParticipantKind, SessionParticipan
 use crate::storage::CreateActorRow;
 use crate::storage::{CreateMcpServerRow, CreateSessionParticipantRow};
 use everruns_contracts::CapabilityRef;
-use everruns_contracts::typed_id::{ActorId, PrincipalId};
+use everruns_contracts::typed_id::{ActorId, SessionId};
 use everruns_core::DEFAULT_ORG_ID;
+use std::sync::Arc;
 
 const TEST_KEY: &str = "kek-v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 pub(crate) const MESSAGE: Uuid = Uuid::from_u128(91);
@@ -26,24 +27,23 @@ pub(crate) struct Fixture {
 }
 
 impl Fixture {
-    /// A session whose input message was sent by `person`, on an agent with
+    /// A session as a channel opens it, with the agent's own identity listed
+    /// as a member, whose input message was sent by `person`, on an agent with
     /// the `user_mcp` capability configured as given (None leaves it off).
     pub(crate) async fn new(capability: Option<serde_json::Value>) -> Self {
         let db = StorageBackend::test_database();
         let person = db.create_test_user(Uuid::now_v7()).await;
-        db.create_actor(CreateActorRow {
-            org_id: DEFAULT_ORG_ID,
-            id: ActorId::from_uuid(person),
-            usage: "end_user".to_string(),
-            name: "Alice".to_string(),
-            description: None,
-            avatar_url: None,
-            locale: None,
-            timezone: None,
-        })
-        .await
-        .unwrap();
+        db.create_actor(actor(person, "end_user", "Alice"))
+            .await
+            .unwrap();
+        let agents_own = Uuid::now_v7();
+        db.create_actor(actor(agents_own, "service", "The agent"))
+            .await
+            .unwrap();
         let session_id = db.create_test_session().await;
+        for member in [agents_own, person] {
+            list(&db, session_id, member).await;
+        }
         db.record_runtime_invocation(
             DEFAULT_ORG_ID,
             session_id,
@@ -104,25 +104,53 @@ impl Fixture {
         self.layer_for(Some(MESSAGE)).await
     }
 
-    pub(crate) async fn join(&self, seed: u128) {
-        let principal = self
-            .db
-            .create_test_principal(PrincipalId::from_seed(seed))
-            .await;
+    /// Someone else joins the conversation.
+    pub(crate) async fn someone_joins(&self) {
+        let other = self.db.create_test_user(Uuid::now_v7()).await;
         self.db
-            .create_session_participant(CreateSessionParticipantRow {
-                org_id: DEFAULT_ORG_ID,
-                session_id: self.session.id,
-                kind: SessionParticipantKind::User,
-                agent_id: None,
-                principal_id: principal,
-                display_name: None,
-                role: SessionParticipantRole::Member,
-                joined_at: None,
-            })
+            .create_actor(actor(other, "end_user", "Bob"))
             .await
             .unwrap();
+        list(&self.db, self.session.id, other).await;
     }
+}
+
+fn actor(id: Uuid, usage: &str, name: &str) -> CreateActorRow {
+    CreateActorRow {
+        org_id: DEFAULT_ORG_ID,
+        id: ActorId::from_uuid(id),
+        usage: usage.to_string(),
+        name: name.to_string(),
+        description: None,
+        avatar_url: None,
+        locale: None,
+        timezone: None,
+    }
+}
+
+/// Lists an actor as a member of the session.
+async fn list(db: &StorageBackend, session_id: SessionId, member: Uuid) {
+    let principals = crate::domains::users::PrincipalService::new(Arc::new(db.clone()));
+    let parent = principals
+        .ensure_org_principal(DEFAULT_ORG_ID)
+        .await
+        .unwrap();
+    let principal = principals
+        .ensure_actor_principal(DEFAULT_ORG_ID, ActorId::from_uuid(member), parent.id)
+        .await
+        .unwrap();
+    db.create_session_participant(CreateSessionParticipantRow {
+        org_id: DEFAULT_ORG_ID,
+        session_id,
+        kind: SessionParticipantKind::User,
+        agent_id: None,
+        principal_id: principal.id,
+        display_name: None,
+        role: SessionParticipantRole::Member,
+        joined_at: None,
+    })
+    .await
+    .unwrap();
 }
 
 pub(crate) fn custom(
@@ -274,9 +302,9 @@ async fn unattended_and_shared_turns_get_no_personal_servers() {
             .is_empty()
     );
 
-    // Two people in the session: neither person's servers apply.
-    fixture.join(201).await;
-    fixture.join(202).await;
+    // Someone else joins: neither person's servers apply.
+    assert!(!fixture.layer().await.is_empty());
+    fixture.someone_joins().await;
     assert!(fixture.layer().await.is_empty());
 }
 

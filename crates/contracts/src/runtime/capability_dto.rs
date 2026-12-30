@@ -286,6 +286,8 @@ pub fn builtin_capability_docs_slug(id: &str) -> Option<&'static str> {
         "usage_limit_auto_continue" => Some("usage-limit-auto-continue"),
         "user_hooks" => Some("user-hooks"),
         "user_mcp" => Some("user-mcp-servers"),
+        "self_setup" => Some("self-setup"),
+        "personal_browser" => Some("personal-browser"),
         "plugins" => Some("plugins"),
         "poppy_client" => Some("poppy-personal-agent"),
         "agent_memory" => Some("memory"),

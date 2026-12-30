@@ -1128,6 +1128,60 @@ async fn a_v2_channel_session_runs_on_its_data_plane() {
         );
     }
 
+    // Whose turn it is counts only for an agent with something of the
+    // person's own: naming them for every agent would take away its service
+    // logins (`personal::person_bound`).
+    let ann = fixture
+        .db
+        .resolve_runtime_identity(crate::storage::runtime_identity::VerifiedRuntimeIdentity {
+            org_id: ORG,
+            provider: "slack".into(),
+            realm: "T1".into(),
+            subject: "U1".into(),
+            name: "Ann".into(),
+            avatar_url: None,
+            management_user_id: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    fixture.scope.runtime_subject =
+        crate::domains::agent_channels::api_sessions::end_user_principal(
+            &fixture.db,
+            ORG,
+            ann,
+            "active",
+        )
+        .await
+        .unwrap()
+        .map(|person| person.principal_id);
+    let agent = fixture.scope.context.agent_internal_id;
+    for (capabilities, expected) in [
+        (vec![], None),
+        (vec![("user_mcp".to_string(), 0, json!({}))], Some(ann)),
+    ] {
+        fixture
+            .db
+            .set_agent_capabilities(agent, capabilities)
+            .await
+            .unwrap();
+        let input = everruns_contracts::typed_id::MessageId::new();
+        fixture.scope.stable_input_id = Some(input);
+        fixture
+            .port
+            .send(&fixture.config(), &session, InputMessage::user("hi"))
+            .await
+            .unwrap();
+        let recorded: Option<Option<everruns_contracts::typed_id::ActorId>> = sqlx::query_scalar(
+            "SELECT actor_id FROM runtime_invocations WHERE input_message_id = $1",
+        )
+        .bind(input.uuid())
+        .fetch_optional(fixture.db.pool())
+        .await
+        .unwrap();
+        assert_eq!(recorded.flatten(), expected);
+    }
+
     let mut events = fixture
         .port
         .events(&fixture.config(), &session, None)

@@ -340,6 +340,31 @@ async fn merge_actor(
         .bind(org).bind(old).bind(user).bind(me).execute(&mut **tx).await?;
     sqlx::query("UPDATE role_assignments SET actor_id=$3 WHERE org_id=$1 AND actor_id=$2 AND revoked_at IS NULL")
         .bind(org).bind(old).bind(me).execute(&mut **tx).await?;
+    // What they set up for themselves with an agent, unless the person
+    // already has a setup of their own there.
+    sqlx::query("UPDATE agent_personal_setups s SET actor_id=$3, updated_at=now() WHERE org_id=$1 AND actor_id=$2 AND NOT EXISTS (SELECT 1 FROM agent_personal_setups o WHERE o.agent_id=s.agent_id AND o.actor_id=$3)")
+        .bind(org).bind(old).bind(me).execute(&mut **tx).await?;
+    // Their own MCP servers. The sign-ins those use stay behind like every
+    // connection, so each asks the person to sign in again.
+    sqlx::query("UPDATE mcp_servers s SET owner_actor_id=$3, updated_at=now() WHERE org_id=$1 AND owner_actor_id=$2 AND NOT EXISTS (SELECT 1 FROM mcp_servers o WHERE o.org_id=$1 AND o.owner_actor_id=$3 AND o.name=s.name AND o.status IN ('active','disabled'))")
+        .bind(org).bind(old).bind(me).execute(&mut **tx).await?;
+    // Their schedules; one whose name the person already uses is told apart.
+    sqlx::query("UPDATE agent_triggers t SET owner_actor_id=$3, package_name=CASE WHEN EXISTS (SELECT 1 FROM agent_triggers o WHERE o.agent_id=t.agent_id AND o.owner_actor_id=$3 AND o.package_name=t.package_name AND o.archived_at IS NULL AND o.deleted_at IS NULL) THEN t.package_name || '-' || left(md5(t.id::text), 6) ELSE t.package_name END, updated_at=now() WHERE org_id=$1 AND owner_actor_id=$2")
+        .bind(org).bind(old).bind(me).execute(&mut **tx).await?;
+    // What agents remembered about them. A person who has notes already keeps
+    // theirs; files under other names join them.
+    let notes: Option<Uuid> = sqlx::query_scalar("SELECT id FROM memories WHERE org_id=$1 AND scope='user' AND owner_user_id=$2 AND status<>'deleted'")
+        .bind(org).bind(user).fetch_optional(&mut **tx).await?;
+    if let Some(notes) = notes {
+        sqlx::query("UPDATE memory_files f SET memory_id=$3 FROM memories m WHERE m.id=f.memory_id AND m.org_id=$1 AND m.scope='user' AND m.owner_actor_id=$2 AND m.status<>'deleted' AND NOT EXISTS (SELECT 1 FROM memory_files o WHERE o.memory_id=$3 AND o.path=f.path)")
+            .bind(org).bind(old).bind(notes).execute(&mut **tx).await?;
+    } else {
+        sqlx::query("UPDATE memories SET owner_user_id=$3, owner_actor_id=NULL, updated_at=now() WHERE org_id=$1 AND scope='user' AND owner_actor_id=$2 AND status<>'deleted'")
+            .bind(org).bind(old).bind(user).execute(&mut **tx).await?;
+    }
+    // The browser on their machine.
+    sqlx::query("UPDATE personal_browsers SET actor_id=$3 WHERE org_id=$1 AND actor_id=$2 AND NOT EXISTS (SELECT 1 FROM personal_browsers o WHERE o.org_id=$1 AND o.actor_id=$3 AND o.closed_at IS NULL)")
+        .bind(org).bind(old).bind(me).execute(&mut **tx).await?;
     // Anything already merged into the old actor follows it.
     sqlx::query(
         "UPDATE actors SET merged_into_actor_id=$3 WHERE org_id=$1 AND merged_into_actor_id=$2",

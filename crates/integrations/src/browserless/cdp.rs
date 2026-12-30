@@ -82,6 +82,9 @@ pub struct CdpSession {
     page_target_id: String,
     page_session_id: String,
     browser_context_id: String,
+    /// The browser belongs to the person at the machine ([`Self::connect_own`]):
+    /// its own network and its default context, with no `Fetch` guard.
+    own: bool,
 }
 
 impl Drop for CdpSession {
@@ -117,6 +120,50 @@ impl CdpSession {
     /// can be navigated through this session.
     pub async fn connect_to_close(ws_url: &str) -> Result<Self, String> {
         Self::open_socket(ws_url, None).await
+    }
+
+    /// Connect to a browser that runs on the person's own machine, in its own
+    /// profile (`everruns browser`).
+    ///
+    /// Decision: no guarded context and no relay. The pages are the ones the
+    /// person signed in to, loaded over the person's own network, so there is
+    /// no Everruns network to protect. Callers still check where a page is
+    /// told to go and where it ended up. Never pass a hosted browser here.
+    pub async fn connect_own(ws_url: &str) -> Result<Self, String> {
+        let mut session = Self::open_socket(ws_url, None).await?;
+        session.own = true;
+        let page = match session.first_page().await? {
+            Some(page) => page,
+            None => {
+                session.create_blank_page_target("").await?;
+                session
+                    .first_page()
+                    .await?
+                    .ok_or_else(|| "the browser has no tab to work in".to_string())?
+            }
+        };
+        session.browser_context_id = page.1;
+        session.attach_page(&page.0).await?;
+        Ok(session)
+    }
+
+    /// The first page target and its browser context.
+    async fn first_page(&mut self) -> Result<Option<(String, String)>, String> {
+        let result = self
+            .send_browser_command("Target.getTargets", json!({}))
+            .await?;
+        let field = |target: &Value, key: &str| {
+            target
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
+        Ok(result
+            .get("targetInfos")
+            .and_then(Value::as_array)
+            .and_then(|targets| targets.iter().find(|target| target_is_page(target)))
+            .map(|target| (field(target, "targetId"), field(target, "browserContextId"))))
     }
 
     async fn open_socket(ws_url: &str, egress: Option<Arc<BrowserEgress>>) -> Result<Self, String> {
@@ -168,6 +215,7 @@ impl CdpSession {
             page_target_id: String::new(),
             page_session_id: String::new(),
             browser_context_id: String::new(),
+            own: false,
         })
     }
 
@@ -364,11 +412,13 @@ impl CdpSession {
     }
 
     async fn create_blank_page_target(&mut self, context_id: &str) -> Result<String, String> {
+        let mut params = json!({ "url": "about:blank" });
+        // Chrome refuses to be told its default context by id.
+        if !self.own {
+            params["browserContextId"] = json!(context_id);
+        }
         let result = self
-            .send_browser_command(
-                "Target.createTarget",
-                json!({ "url": "about:blank", "browserContextId": context_id }),
-            )
+            .send_browser_command("Target.createTarget", params)
             .await?;
 
         result
@@ -458,6 +508,9 @@ impl CdpSession {
             std::mem::replace(&mut self.page_target_id, target_id.to_string()),
             std::mem::replace(&mut self.page_session_id, session_id),
         );
+        if self.own {
+            return Ok(());
+        }
         if let Err(error) = self
             .send_page_command(
                 "Fetch.enable",

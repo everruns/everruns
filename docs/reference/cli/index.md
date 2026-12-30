@@ -26,6 +26,7 @@ Every command below is also in `everruns --help`, and an agent running on Everru
 
 | Command | What it does |
 |---|---|
+| `everruns browser` | Let an agent you talk to work in a browser window on this computer |
 | `everruns chat` | Send a message and stream the response |
 | `everruns login` | Interactive login (localhost OAuth callback) |
 | `everruns logout` | Remove stored credentials |

@@ -423,6 +423,7 @@ async fn audit_failure_rolls_back_handoff_then_stale_retry_cannot_reopen_complet
         stale.channel_id,
         &stale.binding_key,
         stale.message_id,
+        None,
     )
     .await
     .unwrap();

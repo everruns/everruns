@@ -40,9 +40,11 @@ fn a_node_leaves_out_exactly_the_capabilities_the_server_serves() {
             "knowledge",
             "model_scout",
             "openrouter_workspace",
+            "personal_browser",
             "platform",
             "plugins",
             "poppy_client",
+            "self_setup",
             "slack",
             "user_mcp"
         ]

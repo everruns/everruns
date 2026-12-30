@@ -82,7 +82,7 @@ fn agent_trigger_max_per_org() -> i64 {
 // Config validation / normalization
 // ============================================================================
 
-fn validate_schedule_config(
+pub(super) fn validate_schedule_config(
     cron_expression: &str,
     timezone: &str,
     message: &str,
@@ -112,7 +112,9 @@ fn validate_schedule_config(
 }
 
 /// Serialize a [`ScheduleTriggerConfig`] with a normalized cron into JSONB.
-fn build_schedule_config_value(config: &ScheduleTriggerConfig) -> Result<Value, CommandError> {
+pub(super) fn build_schedule_config_value(
+    config: &ScheduleTriggerConfig,
+) -> Result<Value, CommandError> {
     serde_json::to_value(config).map_err(|e| CommandError::internal(e.into()))
 }
 
@@ -565,6 +567,8 @@ impl Command for CreateAgentTrigger {
                 execution_owner_principal_id: None,
                 execution_resolved_owner_user_id: None,
                 execution_actor_id: None,
+                owner_actor_id: None,
+                package_name: None,
             })
             .await?;
 
@@ -1196,39 +1200,6 @@ pub(super) async fn active_invocation(
     Ok((trigger_row, agent))
 }
 
-#[derive(Debug, Clone)]
-pub(super) struct TriggerExecutionContext {
-    pub(super) harness_id: everruns_contracts::typed_id::HarnessId,
-    pub(super) owner_principal_id: everruns_contracts::typed_id::PrincipalId,
-    resolved_owner_user_id: Option<Uuid>,
-    actor_id: Option<everruns_contracts::typed_id::ActorId>,
-}
-
-/// Resolve the execution context (harness, owner principal, identity) that
-/// a trigger fire runs under.
-///
-/// Every fire is owned by the agent's own identity principal: identities are
-/// created with the agent and never change, so nothing about who acts is
-/// snapshotted on the trigger. Migrated schedules keep only their persisted
-/// harness (`execution_harness_id`), so the migration that retargeted them to
-/// agent triggers does not silently change their capabilities.
-pub(super) async fn resolve_trigger_execution_context(
-    db: &Arc<StorageBackend>,
-    org_id: i64,
-    agent: &AgentRow,
-    trigger: &AgentTriggerRow,
-) -> Result<TriggerExecutionContext, CommandError> {
-    let (actor_id, owner) = ensure_identity_for_agent(db, org_id, agent).await?;
-    let harness_id = trigger.execution_harness_id.unwrap_or(agent.harness_id);
-
-    Ok(TriggerExecutionContext {
-        harness_id,
-        owner_principal_id: owner.id,
-        resolved_owner_user_id: owner.resolved_user_id,
-        actor_id: Some(actor_id),
-    })
-}
-
 fn trigger_session_tags(trigger_id: TriggerId) -> Vec<String> {
     vec![
         format!("agent_trigger:{trigger_id}"),
@@ -1355,6 +1326,7 @@ pub(super) async fn dispatch_trigger_message(
     rendered_message: String,
     before_model: Option<(String, Value)>,
     request_id: Option<String>,
+    person: Option<everruns_contracts::typed_id::ActorId>,
 ) -> Result<Option<everruns_contracts::typed_id::MessageId>, CommandError> {
     // Data plane v2 (step 11.4): a session the org's data plane runs takes
     // the run there (`data_plane::sessions::TriggerRun`).
@@ -1368,9 +1340,15 @@ pub(super) async fn dispatch_trigger_message(
         text: &rendered_message,
         origin: &origin,
         before_model: before_model.clone(),
+        person: person.map(|person| (person, agent.id)),
     };
     if let Some(message) = run.admit_message(&message_service.data_plane()).await? {
         return Ok(Some(message));
+    }
+    if person.is_some() {
+        return Err(CommandError::bad_request(
+            "A person's schedule needs a session on a data plane",
+        ));
     }
     let metadata = Some(
         [
@@ -1476,7 +1454,9 @@ mod tests;
 
 mod resolve_trigger;
 mod runs;
-pub(super) use resolve_trigger::resolve_trigger_for_agent;
+pub(super) use resolve_trigger::{
+    TriggerExecutionContext, resolve_trigger_execution_context, resolve_trigger_for_agent,
+};
 pub use runs::ListAgentTriggerRuns;
 #[cfg(test)]
 use runs::apply_task_outcome;

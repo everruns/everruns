@@ -83,15 +83,14 @@ async fn try_user_mcp_layer(turn: &UserMcpTurn<'_>) -> anyhow::Result<ScopedMcpS
     else {
         return Ok(ScopedMcpServers::new());
     };
-    let people = turn
-        .db
-        .list_session_participants(turn.org_id, turn.session.id)
-        .await?
-        .into_iter()
-        .filter(|p| p.kind == "user" && p.left_at.is_none())
-        .map(|p| p.principal_id)
-        .collect::<std::collections::HashSet<_>>();
-    if people.len() > 1 {
+    if !crate::domains::data_plane::personal::is_alone(
+        turn.db,
+        turn.org_id,
+        turn.session.id,
+        person,
+    )
+    .await?
+    {
         return Ok(ScopedMcpServers::new());
     }
 

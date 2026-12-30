@@ -225,6 +225,7 @@ async fn reads_acts_by_ref_and_manages_tabs_on_a_real_browser() {
     let tool = BrowserTool::new(BrowserUseConfig::from_value(&json!({})).unwrap());
     let mut session = Connected {
         display: CdpDisplay::detached(cdp, [0, 0]),
+        own: false,
     };
     session
         .display
@@ -466,6 +467,7 @@ async fn a_key_press_reports_where_focus_landed_on_a_real_browser() {
     let tool = BrowserTool::new(BrowserUseConfig::from_value(&json!({})).unwrap());
     let mut session = Connected {
         display: CdpDisplay::detached(cdp, [0, 0]),
+        own: false,
     };
     session
         .display
@@ -504,4 +506,55 @@ async fn a_key_press_reports_where_focus_landed_on_a_real_browser() {
         "{page}"
     );
     let _ = browser.child.kill().await;
+}
+
+/// The person's own browser: whole tool calls on its default context, tabs
+/// and sign-ins that outlive every connection, and the same address checks.
+#[tokio::test]
+async fn an_own_browser_keeps_its_tabs_and_refuses_private_addresses() {
+    let Some(mut browser) = launch_chromium().await else {
+        eprintln!("skipping: no local Chromium found (set CHROMIUM_PATH to run)");
+        return;
+    };
+    // A loaded machine can take longer than the 1 s test connect timeout.
+    for _ in 0..20 {
+        match CdpSession::connect_own(&browser.ws_url).await {
+            Ok(session) => {
+                session.disconnect().await;
+                break;
+            }
+            Err(_) => tokio::time::sleep(std::time::Duration::from_millis(250)).await,
+        }
+    }
+    let tool = BrowserTool::on_own_browser(
+        BrowserUseConfig::from_value(&json!({})).unwrap(),
+        browser.ws_url.clone(),
+    );
+    let (context, _) = context();
+    let call = |arguments: Value| tool.execute_with_context(arguments, &context);
+    let state = |result: ToolExecutionResult| match result {
+        ToolExecutionResult::Success(value) => value,
+        other => panic!("{other:?}"),
+    };
+
+    let opened = state(call(json!({"action": "new_tab"})).await);
+    let tab = opened["tab_id"].as_str().unwrap().to_string();
+    // Another connection finds both tabs, the new one active.
+    let listed = state(call(json!({"action": "list_tabs"})).await);
+    let tabs = listed["browser_state"]["tabs"].as_array().unwrap();
+    assert_eq!(tabs.len(), 2, "{listed}");
+    assert!(
+        tabs.iter()
+            .any(|t| t["tab_id"] == json!(tab) && t["active"] == json!(true)),
+        "{listed}"
+    );
+    match call(json!({"action": "navigate", "url": "http://192.168.1.1/"})).await {
+        ToolExecutionResult::ToolError(text) => assert!(text.contains("blocked"), "{text}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(browser.child.try_wait().unwrap().is_none(), "still running");
+    match call(json!({"action": "screenshot"})).await {
+        ToolExecutionResult::SuccessWithImages { images, .. } => assert_eq!(images.len(), 1),
+        other => panic!("{other:?}"),
+    }
 }

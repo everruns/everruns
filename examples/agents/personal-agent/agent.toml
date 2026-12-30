@@ -1,0 +1,29 @@
+#:schema https://everruns.com/docs/schemas/agent/v1.json
+schema_version = 1
+name = "personal-agent"
+display_name = "Personal Agent"
+description = "A personal agent in Slack that each person shapes for themselves in chat."
+# Bashkit is the shell; no sandbox is attached.
+harness = "worker"
+communication = "explicit"
+instructions_file = "instructions.md"
+capabilities = [
+  # What each person changes for themselves; the agent stays the shared base.
+  { ref = "self_setup", config = { capabilities = ["spawn_agents", "parallel_search"] } },
+  { ref = "user_mcp" },
+  { ref = "personal_browser" },
+  # Notes about a person are theirs; the agent's own store is for the craft.
+  { ref = "agent_memory", config = { user = "read_write", agent = "read", team = "off", org = "read" } },
+  { ref = "current_time" },
+  { ref = "reactions" },
+]
+
+# One ongoing conversation per person, in their direct messages.
+[channels.slack]
+type = "slack"
+enabled = true
+[channels.slack.config]
+session_strategy = "per_user"
+
+[requires]
+channels = ["slack"]

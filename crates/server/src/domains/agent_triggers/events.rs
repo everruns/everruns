@@ -339,6 +339,7 @@ async fn run(
             rendered_message,
             request_id,
             None,
+            trigger.owner_actor_id,
         )
         .await?;
         return Ok(AgentTriggerInvocationResult {
@@ -389,6 +390,7 @@ async fn run(
         rendered_message,
         before_model,
         request_id,
+        trigger.owner_actor_id,
     )
     .await?;
     emit_agent_trigger_audit_event(

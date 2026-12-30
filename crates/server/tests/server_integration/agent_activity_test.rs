@@ -131,6 +131,8 @@ async fn activity_buckets_turns_by_hour_and_reports_load_and_triggers() {
 
     backend
         .create_agent_trigger(CreateAgentTriggerRow {
+            owner_actor_id: None,
+            package_name: None,
             org_id: DEFAULT_ORG_ID,
             id: TriggerId::new(),
             agent_id: agent.id,

@@ -32,7 +32,8 @@ change the person's list in chat, asking them first.
   without editing the agent.
 
 Leave it off for agents that run unattended or in shared channels: they get
-nothing from it.
+nothing from it. The exception is a schedule a person made for themselves with
+[Self-Setup](/capabilities/self-setup/): it runs with their servers.
 
 ## Configuration
 

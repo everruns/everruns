@@ -117,6 +117,13 @@ impl HostedService {
         }
     }
 
+    /// Tools that wait for something outside: how long a data plane holds one
+    /// call open.
+    pub(super) fn with_tool_timeout(mut self, timeout: std::time::Duration) -> Self {
+        self.definition.server.tool_timeout_ms = Some(timeout.as_millis() as u64);
+        self
+    }
+
     pub(super) fn org(session: &VerifiedSession) -> Result<OrgId> {
         session
             .claims
@@ -170,7 +177,7 @@ impl InjectedCapabilityService for HostedService {
 /// every turn, and the lookups that act as the agent (an MCP server acting
 /// as the service, the agent's GitHub token) find the responder through
 /// it; without it Housekeeping's GitHub server on v2 got no token at all.
-fn bind_turn(
+pub(super) fn bind_turn(
     params: &mut Value,
     actor: Option<&everruns_contracts::runtime::capabilities::injected::SessionActor>,
     turn: Option<&str>,
@@ -998,17 +1005,15 @@ pub mod person_mcp {
         org: OrgId,
         session: SessionId,
         actor: Option<SessionActor>,
+        /// The turn's input message, also named when nobody with a console
+        /// account opened it (a Slack member, a schedule).
+        turn: Option<String>,
     }
 
     impl PersonTool {
         fn params(&self, arguments: &Value) -> std::result::Result<Value, Value> {
             let mut params = serde_json::json!({ "session_id": self.session.to_string() });
-            if let Some(actor) = &self.actor {
-                params["acting_user"] = Value::String(actor.sub.clone());
-                if let Some(turn) = &actor.turn {
-                    params["input_message_id"] = Value::String(turn.clone());
-                }
-            }
+            bind_turn(&mut params, self.actor.as_ref(), self.turn.as_deref());
             match self.kind {
                 Kind::Store => {
                     if params.get("input_message_id").is_none() {
@@ -1138,6 +1143,7 @@ pub mod person_mcp {
                     org,
                     session: SessionId::from_uuid(session.session_id),
                     actor: session.claims.act.clone(),
+                    turn: session.claims.turn().map(str::to_owned),
                 })
             };
             Ok(vec![tool(Kind::Store), tool(Kind::Servers)])

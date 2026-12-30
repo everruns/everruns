@@ -30,15 +30,14 @@ impl UserMcpCallInvoker for Store {
         _input: Option<uuid::Uuid>,
         call: UserMcpStoreCall,
     ) -> UserMcpStoreResult<UserMcpStoreReply> {
-        let actor = self.actor.as_ref().ok_or_else(|| {
-            UserMcpStoreError::Unavailable(
-                "MCP management requires a turn started by a person".into(),
-            )
-        })?;
         let turn = self.turn.as_deref().ok_or_else(|| {
             UserMcpStoreError::Unavailable("MCP management requires an admitted input turn".into())
         })?;
-        let params = json!({"session_id":self.session.to_string(),"acting_user":actor.sub,"input_message_id":turn,"call":call});
+        // A Slack member has no console account, so the token names nobody.
+        // The person is the one recorded for the turn; the store refuses a
+        // turn without one.
+        let mut params = json!({"session_id":self.session.to_string(),"call":call});
+        super::hosted::bind_turn(&mut params, self.actor.as_ref(), Some(turn));
         let answer = match self.calls.answer(self.org, USER_MCP_STORE, params).await {
             Ok(Answer::Value(answer)) => answer,
             Ok(Answer::Error { message, .. }) => {

@@ -124,9 +124,10 @@ blueprint format.
 Which user: the turn's verified **initiating virtual user**, never the session
 owner or the agent's service account. Consequences:
 
-- **Unattended runs get nothing.** A trigger or schedule has no initiating
-  person, so `use` contributes no servers. This matches the existing rule that
-  `user` attachments do not run unattended.
+- **Unattended runs get nothing**, except a schedule the person made for
+  themselves. An agent's trigger or schedule has no initiating person, so `use`
+  contributes no servers. A [personal schedule](../runtime-resources/personal-agents.md)
+  runs as its owner and gets their servers, and cannot manage the list.
 - **Shared conversations** (Slack channels, multi-participant sessions) are off
   by default: tools would change with every speaker, and one person's servers
   would be visible to the others' turns. A capability setting
@@ -359,9 +360,9 @@ makes use case 2 not need a separate MCP login.
 
 ## Open questions
 
-1. **User servers in scheduled work.** "Every morning, check my Linear" needs a
-   standing permission for one agent to use one person's login unattended. Out of
-   scope here; it should be an explicit, revocable delegation, never a default.
+1. **User servers in scheduled work.** Settled 2026-12-30: the schedule itself is
+   the delegation. The person approves it on a card, it belongs to them, and
+   deleting it ends it. See [personal agents](../runtime-resources/personal-agents.md).
 2. **GitHub's remote MCP server and GitHub App installation tokens.** Settled
    from source, not yet tried against the hosted endpoint: github/github-mcp-server
    lists installation tokens (`ghs_`) as a supported Authorization type

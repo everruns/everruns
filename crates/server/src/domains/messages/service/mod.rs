@@ -312,6 +312,13 @@ impl MessageService {
         )
         .await?
         {
+            crate::domains::data_plane::personal::ensure_applied(
+                &data_plane,
+                ctx.org_id,
+                SessionId::from_uuid(ctx.session_id),
+                ctx.agent_id,
+            )
+            .await?;
             return on_data_plane::create(&self.db, &data_plane, &ctx, req, platform_metadata)
                 .await;
         }

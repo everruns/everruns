@@ -1,5 +1,15 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-30
+
+- [Personal agents](runtime-resources/personal-agents.md): the agent is a shared base; what a person
+  changes in chat is a layer of their own. [User MCP servers](integrations/user-mcp-servers.md) now
+  also join the schedules a person made. Threats TM-AGENT-042 and TM-AGENT-043.
+- [Memory](runtime-resources/memory.md): in a channel, `/memory/user` is the store of the only person
+  in the conversation, not of the channel's owner. TM-TENANT-013.
+- [Personal browser](integrations/personal-browser.md): an agent works in a Chrome window on the
+  person's own machine through relayed actions. Threat TM-AGENT-044.
+
 ## 2026-12-29
 
 - [Permissions](execution/permissions.md): agents ask in chat for what they may not do yet; one schema for

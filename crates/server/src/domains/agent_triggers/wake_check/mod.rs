@@ -236,6 +236,7 @@ async fn pass_on(
         None,
         // One input per delivery, however often the post is retried.
         Some(MessageId::from_uuid(row.id)),
+        trigger.owner_actor_id,
     )
     .await?;
     Ok(())

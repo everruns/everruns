@@ -1,0 +1,73 @@
+---
+type: Decision
+title: "Personal agents: a shared base with one layer per person"
+description: "An agent people shape in chat keeps its definition; each person's schedules, instructions, capabilities and MCP servers belong to that person and apply only to conversations they are alone in."
+tags:
+  - everruns
+  - agents
+  - identity
+  - personal
+---
+
+# Personal agents: a shared base with one layer per person
+
+Status: accepted 2026-12-30 (owner). Public docs: `docs/capabilities/self-setup.md`.
+
+## Problem
+
+A personal agent (Muse or Dot-like) extends itself when asked: it adds MCP
+servers, schedules, instructions and capabilities. Letting it edit its own
+agent gives every person who talks to it the power to change it for everyone,
+and needs the right to manage agents, which a Slack member does not have.
+
+## Decision
+
+The agent is a **starter base** its owner writes. What a person changes by
+talking to it is bound to that **person** (an actor, so no Everruns account is
+needed) and to that agent. The `self_setup` tools never write the agent.
+
+| What | Where it lives | Runs as |
+|---|---|---|
+| Instructions, capabilities | `agent_personal_setups` | n/a, a config layer over the agent |
+| Schedules | `agent_triggers` with `owner_actor_id` | the person, unattended |
+| MCP servers | the person's own list ([user MCP servers](../integrations/user-mcp-servers.md)) | the person |
+| Memory | the `user` store ([memory](memory.md)) | the person |
+| Browser | the person's machine ([personal browser](../integrations/personal-browser.md)) | the person |
+
+Owners keep the model, sandbox, budgets, permissions and guardrails: they
+decide cost and what the agent may do.
+
+## Rules
+
+- **The layer applies only while one person is in the session.** When a second
+  one joins, the session is rebuilt from the base before their message is read,
+  and self-setup is refused there. Source: `domains/data_plane/personal.rs`.
+- **The owner's limits are read when the layer is built**, not when it was
+  saved. Taking a capability off the list reaches setups saved earlier.
+- **A failed rebuild fails the message.** Running with someone else's layer, or
+  without knowing, is worse than an error.
+- **Protected capabilities can never be on the owner's list**: those that decide
+  what the agent may do (`PROTECTED_CAPABILITIES`).
+- **An unattended turn changes nothing.** A person's schedule runs as them, so
+  their MCP servers work, but its text and what it reads cannot change the
+  setup or the MCP server list. The run is recorded as unattended. When it fires
+  into a turn the person started, that whole turn counts as unattended from
+  then on; their next message starts a clean one.
+- **Personal schedules are not the agent's triggers.** Agent-level listings and
+  commands leave them out. They answer in the person's Slack direct messages,
+  or in a session of their own outside channels.
+
+## Who is speaking in Slack
+
+A channel records the speaker as the turn's person only for agents that use
+[roles](roles.md) or carry a person-bound capability (`user_mcp`, `self_setup`,
+`personal_browser`). It is not recorded for every agent: a connection lookup
+with a person uses that person's connections and never falls back to the
+agent's service login, so recording it everywhere would take away the shared
+GitHub login of agents such as a repository maintainer.
+
+## Rejected
+
+- **The agent edits itself.** One person's wish would change everyone's agent.
+- **One agent copy per person.** Improvements to the base would not reach the
+  copies, and each copy would need its own Slack app.

@@ -1069,6 +1069,24 @@
       ]
     },
     {
+      "category": "Browser",
+      "dependencies": [],
+      "docs_slug": "personal-browser",
+      "feature_flag": null,
+      "features": [],
+      "grades": [
+        "prod",
+        "dev"
+      ],
+      "id": "personal_browser",
+      "name": "Personal Browser",
+      "status": "available",
+      "tier": "agent",
+      "tools": [
+        "personal_browser"
+      ]
+    },
+    {
       "category": "Platform",
       "dependencies": [
         "skills",
@@ -1378,6 +1396,28 @@
       "status": "available",
       "tier": "system",
       "tools": []
+    },
+    {
+      "category": "Platform",
+      "dependencies": [],
+      "docs_slug": "self-setup",
+      "feature_flag": null,
+      "features": [],
+      "grades": [
+        "prod",
+        "dev"
+      ],
+      "id": "self_setup",
+      "name": "Self-Setup",
+      "status": "available",
+      "tier": "agent",
+      "tools": [
+        "delete_my_schedule",
+        "edit_my_instructions",
+        "get_my_setup",
+        "save_my_schedule",
+        "set_my_capability"
+      ]
     },
     {
       "category": "Session",
