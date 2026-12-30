@@ -98,6 +98,13 @@ ordinary compressed-writer backend, which would otherwise bypass the trait
 wrapper. Generated exports remain outside collector-root authority. Adapter
 refusals are permanent operation errors, not repeated transport failures.
 
+Its read boundary filters linked-but-uncommitted WAL, bases and snapshot
+sidecars from ordinary get/head/list APIs. Only live catalogue entries are
+recovery inputs. Listing work is bounded by metadata batches, hides the private
+catalogue and always stays inside the Store prefix, including `list(None)`.
+The exact interrupted-publication fixtures exercise these ordinary APIs before
+and after verified selection; this is not yet ordinary Node activation.
+
 The [namespace fixture](../../../crates/agentd/src/storage/custody/backend/transition_tests.rs)
 shows an isolated new generation outside the original ordinary pack-listing
 prefix. Old data is not an implicit fallback: admission first refuses a missing

@@ -12,6 +12,8 @@ use object_store::{
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
+mod read;
+
 #[derive(Clone)]
 struct Managed {
     source: Store,
@@ -206,6 +208,12 @@ impl ObjectStore for Managed {
         self.source.inner.put_multipart_opts(key, opts).await
     }
     async fn get_opts(&self, key: &Path, opts: GetOptions) -> object_store::Result<GetResult> {
+        if !self.readable(key).await? {
+            return Err(object_store::Error::NotFound {
+                path: "unselected primary source".into(),
+                source: Box::new(std::io::Error::other("source publication is not live")),
+            });
+        }
         self.source.inner.get_opts(key, opts).await
     }
     fn delete_stream(
@@ -227,10 +235,51 @@ impl ObjectStore for Managed {
         }))
     }
     fn list(&self, prefix: Option<&Path>) -> BoxStream<'static, object_store::Result<ObjectMeta>> {
-        self.source.inner.list(prefix)
+        let prefix = match self.listing_prefix(prefix) {
+            Ok(prefix) => prefix,
+            Err(error) => return Box::pin(futures::stream::once(async move { Err(error) })),
+        };
+        let managed = self.clone();
+        Box::pin(
+            self.source
+                .inner
+                .list(Some(&prefix))
+                .chunks(128)
+                .then(move |batch| {
+                    let managed = managed.clone();
+                    async move {
+                        match managed.visible(batch).await {
+                            Ok(items) => items.into_iter().map(Ok).collect::<Vec<_>>(),
+                            Err(error) => vec![Err(error)],
+                        }
+                    }
+                })
+                .flat_map(futures::stream::iter),
+        )
     }
     async fn list_with_delimiter(&self, prefix: Option<&Path>) -> object_store::Result<ListResult> {
-        self.source.inner.list_with_delimiter(prefix).await
+        let prefix = self.listing_prefix(prefix)?;
+        let result = self.source.inner.list_with_delimiter(Some(&prefix)).await?;
+        let mut objects = Vec::new();
+        for batch in result.objects.chunks(128) {
+            objects.extend(
+                self.visible(batch.iter().cloned().map(Ok).collect())
+                    .await?,
+            );
+        }
+        let mut common_prefixes = Vec::new();
+        for prefix in result.common_prefixes {
+            // Folders are not shipment receipts. Keep ordinary traversal of
+            // source namespaces; the objects themselves are filtered above.
+            if self.public_prefix(&prefix).await? {
+                common_prefixes.push(prefix);
+            }
+        }
+        Ok(ListResult {
+            objects,
+            common_prefixes,
+            extensions: result.extensions,
+        })
     }
     async fn copy_opts(
         &self,
@@ -249,3 +298,5 @@ impl ObjectStore for Managed {
 mod tests;
 #[cfg(test)]
 mod transition_tests;
+#[cfg(test)]
+mod visibility_tests;

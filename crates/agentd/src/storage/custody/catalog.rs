@@ -17,6 +17,7 @@ mod objects;
 mod pins;
 mod selection;
 mod sources;
+mod visibility;
 pub(super) use sources::WalPublication;
 
 #[derive(Clone)]
