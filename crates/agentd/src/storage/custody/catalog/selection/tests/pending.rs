@@ -95,6 +95,117 @@ async fn pending(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn linked_pending_base_recovers_after_original_encoder_loss_or_stays_unselected() {
+    use std::io::Write;
+    for fault in ["none", "archive", "sidecar", "referent"] {
+        let root = tempfile::tempdir().unwrap();
+        let local = tempfile::tempdir().unwrap();
+        let store =
+            Store::open(url::Url::from_directory_path(root.path()).unwrap().as_str()).unwrap();
+        let path = root.path().join(".custody");
+        let catalog = Catalog::create(&path).unwrap().scoped(0, 0);
+        catalog.gate().unwrap().register_stream(&[1]).unwrap();
+        catalog.gate().unwrap().initialized().unwrap();
+        let baseline =
+            publication::snapshot(&catalog, &store, capture(&catalog, local.path(), 1, None))
+                .await
+                .unwrap();
+        let segment = pack(&store).await;
+        let orphan = pack(&store).await;
+        let name = pending(
+            &catalog,
+            &store,
+            capture(&catalog, local.path(), 2, Some(segment)),
+            true,
+            true,
+        )
+        .await;
+        local.close().unwrap(); // No Captured/file/encoder survives this crash cut.
+        drop(catalog);
+        let catalog = Catalog::open(&path).unwrap().scoped(0, 0);
+        let frozen = catalog.freeze().await.unwrap();
+        let raw_copy = store
+            .snapshot_copies(0)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|copy| copy.index == 2)
+            .unwrap();
+        match fault {
+            "archive" => {
+                std::fs::OpenOptions::new()
+                    .append(true)
+                    .open(root.path().join(&name))
+                    .unwrap()
+                    .write_all(b"not-an-archive")
+                    .unwrap();
+            }
+            "sidecar" => {
+                let sidecar = store.pack_refs_key(0, &raw_copy.key);
+                let relative = crate::storage::custody::relative(&store, &sidecar).unwrap();
+                std::fs::write(root.path().join(relative), b"[]").unwrap();
+            }
+            "referent" => {
+                let relative = crate::storage::custody::relative(
+                    &store,
+                    &store.pack_key(segment.pack.unwrap()),
+                )
+                .unwrap();
+                std::fs::rename(
+                    root.path().join(relative),
+                    root.path().join("fixture-preserved-pack"),
+                )
+                .unwrap();
+            }
+            _ => {}
+        }
+        let copy = store
+            .snapshot_copies(0)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|copy| copy.index == 2)
+            .unwrap();
+        let unscoped = Catalog::open(&path).unwrap();
+        let view = crate::storage::custody::backend::guarded(&store, &unscoped).unwrap();
+        assert_eq!(view.snapshot_copies(0).await.unwrap(), [baseline.clone()]);
+        let resumed = frozen.resume_base(&store, copy.clone()).await;
+        if fault == "none" {
+            resumed.unwrap();
+            frozen.resume_base(&store, copy.clone()).await.unwrap();
+            let state = view.read_snapshot_state(&copy).await.unwrap();
+            assert_eq!(state.sessions.len(), 1);
+            assert_eq!(view.snapshot_copies(0).await.unwrap().len(), 2);
+        } else {
+            assert!(
+                resumed.is_err(),
+                "corrupt/incomplete artifact cannot select a pending base"
+            );
+            assert_eq!(view.snapshot_copies(0).await.unwrap(), [baseline]);
+        }
+        // The independent real orphan reclaims in every history. A failed
+        // resume retains the actual pending closure; no global permanent pin.
+        let swept = collector::packs(
+            &unscoped,
+            &store,
+            Duration::from_secs(7 * 86400),
+            crate::node::now_ms() + 10 * 86_400_000,
+        )
+        .await
+        .unwrap();
+        assert_eq!(swept.deleted, 1);
+        assert!(
+            store
+                .inner
+                .head(&store.pack_key(orphan.pack.unwrap()))
+                .await
+                .is_err()
+        );
+        frozen.abort().await.unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn obsolete_pending_bases_reclaim_without_hiding_newer_uncertainty_or_blocking_recovery() {
     for (linked, sidecar, retiring) in [
         (false, false, false),

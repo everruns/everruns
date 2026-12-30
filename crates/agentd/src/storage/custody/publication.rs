@@ -4,6 +4,8 @@ use super::{catalog::Catalog, command::Limited, objects::LocalObjects};
 use crate::{store::Store, types::Entry};
 use sha2::{Digest, Sha256};
 use std::io::Write;
+mod recovery;
+pub(super) use recovery::resume_base;
 
 pub(super) struct Encoded {
     pub(super) payload: object_store::PutPayload,

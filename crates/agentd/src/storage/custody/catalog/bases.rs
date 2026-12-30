@@ -3,6 +3,7 @@
 use super::*;
 use crate::storage::custody::{objects::LocalObjects, snapshot::Captured};
 use crate::{packs::PackId, restore_points::SnapshotCopy, store::Store};
+mod recovery;
 
 pub(in crate::storage::custody) struct BaseTicket {
     pub name: String,

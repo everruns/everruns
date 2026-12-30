@@ -255,6 +255,31 @@ impl LocalObjects {
         Ok(before)
     }
 
+    /// Bounded native metadata read on an owned worker. Never a snapshot/body
+    /// API; caller retains Gate and validates the expected descriptor identity.
+    pub(super) fn read_small(&self, key: &str, limit: u64) -> anyhow::Result<Vec<u8>> {
+        let (parent, name) = self.parent(key)?;
+        let mut file = open_at(&parent, &name, false)?;
+        let before = Stamp::of(&file)?;
+        anyhow::ensure!(
+            before.device == self.device && before.bytes <= limit,
+            "native metadata read exceeds bound"
+        );
+        let mut bytes = Vec::new();
+        (&mut file)
+            .take(
+                limit
+                    .checked_add(1)
+                    .ok_or_else(|| anyhow::anyhow!("metadata read bound overflow"))?,
+            )
+            .read_to_end(&mut bytes)?;
+        anyhow::ensure!(
+            u64::try_from(bytes.len())? == before.bytes && before == Stamp::of(&file)?,
+            "native metadata changed during bounded read"
+        );
+        Ok(bytes)
+    }
+
     /// Final conditional unlink only. The caller must ALSO establish complete
     /// selected source roots and candidate eligibility; this is no GC policy.
     /// An absent/replaced file is never mistaken for the selected candidate.

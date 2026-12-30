@@ -60,6 +60,13 @@ pub(in crate::storage::custody) struct Frozen {
     pub(super) catalog: Catalog,
 }
 impl Frozen {
+    pub(in crate::storage::custody) async fn resume_base(
+        &self,
+        store: &crate::store::Store,
+        copy: crate::restore_points::SnapshotCopy,
+    ) -> anyhow::Result<()> {
+        super::super::publication::resume_base(&self.catalog, store, copy).await
+    }
     /// Read the exact independently witnessed primary prefix while every live
     /// owner is fenced. This does not renew epochs, change membership, seed a
     /// node or resolve an ambiguous command. In particular its result is not a
