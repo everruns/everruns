@@ -12,6 +12,7 @@ pub(super) struct PreparedCommand {
     json: String,
     packs: Prepared,
     legacy: BTreeSet<LegacySegment>,
+    claims: Vec<super::metadata::Claim>,
 }
 
 pub(super) struct Limited {
@@ -53,6 +54,7 @@ impl PreparedCommand {
             .capacity()
             .checked_add(64 << 10)
             .and_then(|bytes| bytes.checked_add(self.legacy.len().checked_mul(128)?))
+            .and_then(|bytes| bytes.checked_add(self.claims.len().checked_mul(256)?))
             .ok_or_else(|| anyhow::anyhow!("native preparation budget overflow"))?;
         Ok(u32::try_from(reserved.div_ceil(1024))?)
     }
@@ -71,6 +73,7 @@ impl PreparedCommand {
             occurrences: 0,
             references,
             commands,
+            claims: Vec::new(),
         };
         context.walk(command, 0)?;
         let mut output = Limited {
@@ -88,6 +91,7 @@ impl PreparedCommand {
             json,
             packs,
             legacy: context.named,
+            claims: context.claims,
         })
     }
 
@@ -127,9 +131,16 @@ impl PreparedCommand {
             length == self.json.len() as u64,
             "custody command length differs"
         );
+        let mut metadata = BTreeSet::new();
+        for claim in &self.claims {
+            metadata.insert(gate.feed_claim(store, claim)?);
+        }
         let intent = gate.prepare_with(source, now_ms, max_objects, |visit| {
             self.packs
                 .visit(|pack| visit(super::relative(store, &store.pack_key(pack))?))?;
+            for name in metadata {
+                visit(name)?;
+            }
             for segment in self.legacy {
                 for key in segment.keys(store) {
                     visit(super::relative(store, &key)?)?;
@@ -181,6 +192,7 @@ struct Context {
     occurrences: u64,
     references: usize,
     commands: usize,
+    claims: Vec<super::metadata::Claim>,
 }
 impl Context {
     fn walk(&mut self, command: &Command, depth: usize) -> anyhow::Result<()> {
@@ -195,6 +207,24 @@ impl Context {
                 for command in commands {
                     self.walk(command, depth + 1)?;
                 }
+            }
+            Command::FeedCustodyReady {
+                incarnation,
+                start,
+                through,
+                manifest_sha256,
+                ..
+            } => {
+                anyhow::ensure!(
+                    self.claims.len() < self.references,
+                    "native feed claim budget exceeded"
+                );
+                self.claims.push(super::metadata::Claim {
+                    digest: manifest_sha256.clone(),
+                    incarnation: *incarnation,
+                    start: *start,
+                    through: *through,
+                });
             }
             Command::BumpProtocol { version, .. } => crate::protocol::ensure_supported(*version)?,
             Command::Stored { session, seg } | Command::DeleteHistoryPart { session, seg, .. } => {

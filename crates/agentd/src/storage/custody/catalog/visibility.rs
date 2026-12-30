@@ -18,6 +18,9 @@ impl Gate {
         }
         let mut fields = name.split('/');
         let family = fields.next().unwrap_or_default();
+        if matches!(family, "event-custody" | "event-custody-index") {
+            return self.indirect_visible(name);
+        }
         if family != "shards" {
             return Ok(true);
         }

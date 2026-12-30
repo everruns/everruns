@@ -18,6 +18,7 @@ mod dispatch_leases;
 pub(in crate::storage::custody) use dispatch_leases::ActiveDispatch;
 mod fences;
 mod frames;
+mod indirect;
 mod objects;
 mod pins;
 mod scratch;
@@ -157,6 +158,7 @@ impl Catalog {
         pins::schema(&tx)?;
         staging::schema(&tx)?;
         streams::schema(&tx)?;
+        indirect::schema(&tx)?;
         let store = *Uuid::new_v4().as_bytes();
         tx.execute("INSERT INTO metadata VALUES(1,?1,1)", params![&store])?;
         tx.commit()?;
@@ -262,6 +264,7 @@ impl Catalog {
             pins::validate(&db)?;
             staging::validate(&db)?;
             streams::validate(&db)?;
+            indirect::validate(&db)?;
         }
         let gate = Gate {
             directory: self.directory.clone(),

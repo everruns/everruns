@@ -37,7 +37,14 @@ impl Gate {
             while let Some(row) = rows.next()? {
                 anyhow::ensure!(remaining > 0, "custody referent validation budget exceeded");
                 remaining -= 1;
-                objects.durable(&row.get::<_, String>(0)?)?;
+                let name = row.get::<_, String>(0)?;
+                if name.starts_with("event-custody/") || name.starts_with("event-custody-index/") {
+                    anyhow::ensure!(
+                        self.indirect_visible(&name)?,
+                        "unqualified indirect admission source"
+                    );
+                }
+                objects.durable(&name)?;
             }
         }
         // A missing/wrong-scope/invalid intent cannot gain admission merely

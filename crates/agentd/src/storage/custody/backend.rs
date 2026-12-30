@@ -44,6 +44,7 @@ pub(super) fn guarded(store: &Store, catalog: &Catalog) -> anyhow::Result<Store>
     // leave that escape hatch on the managed handle: qualified source adapters
     // own their private raw Store and register custody before publication.
     guarded.local_archives = None;
+    guarded.native_custody = true;
     Ok(guarded)
 }
 
@@ -71,6 +72,7 @@ enum Write {
     Pin,
     Data,
     Export,
+    Metadata,
 }
 impl Managed {
     fn name(&self, key: &Path) -> object_store::Result<String> {
@@ -114,6 +116,7 @@ impl Managed {
             // pin. Do not expand collection to blobs/workspaces as a side effect.
             "blobs" | "orgs" | "sessions" | "file-lists" => Ok(Write::Data),
             "exports" => Ok(Write::Export),
+            "event-custody" | "event-custody-index" => Ok(Write::Metadata),
             // Indirect feed/index sources also need their typed adapter; an
             // arbitrary JSON body cannot assert a complete reference manifest.
             _ => Err(refused()),
@@ -143,7 +146,26 @@ impl ObjectStore for Managed {
             return Err(refused());
         }
         let name = self.name(key)?;
-        if matches!(kind, Write::Pin) {
+        if matches!(kind, Write::Metadata) {
+            if !matches!(opts.mode, PutMode::Create)
+                || payload.content_length() > crate::event_custody::MAX_MANIFEST_BYTES
+            {
+                return Err(refused());
+            }
+            let bytes = payload
+                .iter()
+                .flat_map(|chunk| chunk.iter().copied())
+                .collect();
+            if !super::metadata::put(&self.catalog, &self.source, name, bytes)
+                .await
+                .map_err(failed)?
+            {
+                return Err(object_store::Error::AlreadyExists {
+                    path: "native feed metadata".into(),
+                    source: Box::new(std::io::Error::other("metadata already selected")),
+                });
+            }
+        } else if matches!(kind, Write::Pin) {
             if payload.content_length() > super::pins::MAX_BYTES {
                 return Err(refused());
             }

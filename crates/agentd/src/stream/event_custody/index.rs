@@ -6,22 +6,22 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 pub(super) const SEGMENTS_PER_INDEX: usize = 128;
-const INDEX_BYTES: usize = 128 << 10;
+pub(super) const INDEX_BYTES: usize = 128 << 10;
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct Link {
-    digest: String,
-    from: i32,
-    to: i32,
+pub(super) struct Link {
+    pub(super) digest: String,
+    pub(super) from: i32,
+    pub(super) to: i32,
 }
 #[derive(Debug, Serialize, Deserialize)]
-struct Index {
-    version: u8,
-    from: i32,
-    to: i32,
-    previous: Option<String>,
-    segments: Vec<SegRef>,
+pub(super) struct Index {
+    pub(super) version: u8,
+    pub(super) from: i32,
+    pub(super) to: i32,
+    pub(super) previous: Option<String>,
+    pub(super) segments: Vec<SegRef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    jumps: Vec<Link>,
+    pub(super) jumps: Vec<Link>,
 }
 
 impl Store {

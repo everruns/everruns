@@ -11,6 +11,7 @@ use crate::storage::replay_manifest::{self, Limits, Prepared, retained::LegacySe
 pub(crate) struct Captured {
     pub(super) packs: Prepared,
     pub(super) legacy: BTreeSet<LegacySegment>,
+    pub(super) metadata: BTreeSet<String>,
     pub(super) parents: std::collections::BTreeMap<uuid::Uuid, [u8; 32]>,
     pub(super) binding: ([u8; 16], i64, [u8; 12]),
     pub(super) meta: crate::sm::Meta,
@@ -25,6 +26,7 @@ pub(crate) struct Captured {
 pub(super) struct Context<'a> {
     state: &'a ShardState,
     legacy: BTreeSet<LegacySegment>,
+    metadata: BTreeSet<String>,
     occurrences: u64,
     opaque: Vec<[u8; 32]>,
     pages: u32,
@@ -77,6 +79,15 @@ pub(super) fn prepare<'a>(
         state.parts.len() <= max_references,
         "snapshot parent budget exceeded"
     );
+    let mut metadata = BTreeSet::new();
+    if let Some(seal) = &state.feed.custody {
+        let name = super::metadata::key(&seal.manifest_sha256, false)?;
+        anyhow::ensure!(
+            gate.indirect_visible(&name)?,
+            "snapshot feed seal has no completed native proof"
+        );
+        metadata.insert(name);
+    }
     let mut opaque = Vec::with_capacity(state.parts.len());
     let mut remaining = max_assembly_bytes;
     for (id, assembly) in &state.parts {
@@ -88,6 +99,7 @@ pub(super) fn prepare<'a>(
     Ok(Context {
         state,
         legacy,
+        metadata,
         occurrences,
         opaque,
         pages,
@@ -104,6 +116,7 @@ impl Context<'_> {
         let Self {
             state,
             legacy,
+            metadata,
             occurrences,
             opaque,
             pages,
@@ -126,6 +139,7 @@ impl Context<'_> {
         Ok(Captured {
             packs,
             legacy,
+            metadata,
             parents: state.parts.keys().copied().zip(opaque).collect(),
             binding,
             meta: meta.clone(),

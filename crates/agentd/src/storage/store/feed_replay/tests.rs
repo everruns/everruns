@@ -139,6 +139,7 @@ fn store_listing(ordered: bool) -> (Store, Arc<Unordered>) {
             cache: None,
             sorted_listing: ordered,
             archive_encoding: Default::default(),
+            native_custody: false,
             local_archives: None,
         },
         inner,

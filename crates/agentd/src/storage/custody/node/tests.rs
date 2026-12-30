@@ -322,3 +322,213 @@ async fn three_actual_native_nodes_join_once_and_replicate_checked_proposals() {
     }
     drop((owners, nodes, leader));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn normal_feed_custody_coalesces_packs_and_archived_ready_recovers_from_primary_only() {
+    use everruns::hosting::spi::session_commands::SessionCommand;
+    use everruns_contracts::typed_id::{EventId, SessionId};
+    use futures::TryStreamExt;
+    let primary = tempfile::tempdir().unwrap();
+    let data = private_dir();
+    let catalog = Catalog::create(&primary.path().join(".custody"))
+        .unwrap()
+        .scoped(0, 0);
+    let node = start(
+        catalog,
+        config(
+            data.path(),
+            store(primary.path()),
+            1,
+            BTreeMap::from([(1, "127.0.0.1:1".into())]),
+        ),
+    )
+    .await;
+    node.bootstrap().await.unwrap();
+    node.raft
+        .wait(Some(Duration::from_secs(5)))
+        .current_leader(1, "native feed Node elected")
+        .await
+        .unwrap();
+    for version in 2..=4 {
+        node.finalize_protocol(version).await.unwrap();
+    }
+    node.propose(Command::Taps {
+        taps: BTreeMap::from([("synthetic-org".into(), vec!["*".into()])]),
+    })
+    .await
+    .unwrap();
+    for _ in 0..2 {
+        let session = SessionId::new();
+        let binding = everruns::hosting::SessionBinding {
+            framework: 1,
+            behavior: everruns::hosting::AgentBuild::new("synthetic", "build-1"),
+            harness: None,
+            environment: None,
+            metadata: serde_json::Value::Null,
+        };
+        node.propose(Command::Host {
+            session,
+            command: SessionCommand::Create {
+                binding: serde_json::to_value(binding).unwrap(),
+            },
+            definition: None,
+            now_ms: 10,
+            seed: EventId::new(),
+            blobs: false,
+        })
+        .await
+        .unwrap();
+        node.propose(Command::Assign {
+            session,
+            tenant: "synthetic-org".into(),
+            labels: Default::default(),
+        })
+        .await
+        .unwrap();
+        let (response, _) = node
+            .propose(Command::Host {
+                session,
+                command: SessionCommand::Seed {
+                    id: "synthetic-seed".into(),
+                    messages: vec![everruns_core::RuntimeMessage::user("synthetic history")],
+                },
+                definition: None,
+                now_ms: 11,
+                seed: EventId::new(),
+                blobs: false,
+            })
+            .await
+            .unwrap();
+        assert!(
+            !matches!(response, crate::state::Response::Rejected { .. }),
+            "seed should produce synthetic history"
+        );
+    }
+    let records = node
+        .shared
+        .state
+        .read()
+        .feed
+        .records
+        .iter()
+        .cloned()
+        .collect::<Vec<_>>();
+    assert!(
+        records
+            .iter()
+            .any(|record| matches!(record.record, crate::dp::Record::Events { .. }))
+    );
+    let sealed = node.custody_prefix(records, 1).await.unwrap();
+    assert!(
+        sealed
+            .iter()
+            .filter_map(|record| match &record.record {
+                crate::dp::Record::Events { custody, .. } => Some(custody.is_some()),
+                _ => None,
+            })
+            .all(|present| present)
+    );
+    let digest = node
+        .shared
+        .state
+        .read()
+        .feed
+        .custody
+        .as_ref()
+        .unwrap()
+        .manifest_sha256
+        .clone();
+    let manifest = node.shared.store.event_manifest(&digest).await.unwrap();
+    assert_eq!(manifest.entries.len(), 2);
+    let mut packs = std::collections::BTreeSet::new();
+    for entry in &manifest.entries {
+        for segment in node
+            .shared
+            .store
+            .custody_segment_window(entry, entry.from)
+            .await
+            .unwrap()
+        {
+            packs.insert(segment.pack.unwrap());
+        }
+    }
+    assert_eq!(
+        packs.len(),
+        1,
+        "small feed records must still coalesce instead of one pack per session"
+    );
+    assert_eq!(
+        node.custody
+            .as_ref()
+            .unwrap()
+            .raw
+            .inner
+            .list(Some(&node.custody.as_ref().unwrap().raw.key("packs")))
+            .try_collect::<Vec<_>>()
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    let last = node.shared.state.read().last_applied.unwrap().index;
+    node.shipper
+        .flush(last, 0, || *node.shared.applied.borrow())
+        .await
+        .unwrap();
+    node.shared.set_leading(true);
+    node.raft.trigger().snapshot().await.unwrap();
+    tokio::time::timeout(Duration::from_secs(8), async {
+        while !node
+            .shared
+            .custody_checkpoints
+            .get()
+            .unwrap()
+            .covered(last)
+            .await
+            .unwrap()
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    node.shared.set_leading(false);
+    let view = node.shared.store.clone();
+    node.raft.shutdown().await.unwrap();
+    drop(node);
+    data.close().unwrap();
+    let restored = crate::restore::state_at_known_tip(
+        &view,
+        0,
+        crate::restore::ShippedTip {
+            incarnation: 0,
+            last_index: last,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        restored
+            .state
+            .feed
+            .custody
+            .as_ref()
+            .unwrap()
+            .manifest_sha256,
+        digest
+    );
+    let readback = view.event_manifest(&digest).await.unwrap();
+    for entry in &readback.entries {
+        let refs = view
+            .custody_segment_window(entry, entry.from)
+            .await
+            .unwrap();
+        assert!(
+            !view
+                .load(entry.session, &refs, entry.from, entry.to)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+}

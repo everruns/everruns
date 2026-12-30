@@ -211,6 +211,7 @@ pub struct Store {
     /// memory); a local directory does not.
     pub(crate) sorted_listing: bool,
     pub(crate) archive_encoding: ArchiveEncoding,
+    pub(crate) native_custody: bool,
     /// Separate durable backend for the opt-in local archive publication path.
     pub(crate) local_archives: Option<Arc<object_store::local::LocalFileSystem>>,
 }
@@ -384,6 +385,7 @@ impl Store {
             cache: None,
             sorted_listing,
             archive_encoding: ArchiveEncoding::Plain,
+            native_custody: false,
             local_archives: (parsed.scheme() == "file")
                 .then(|| Arc::new(object_store::local::LocalFileSystem::new().with_fsync(true))),
         })
@@ -1221,6 +1223,7 @@ mod tests {
             cache: None,
             sorted_listing: true,
             archive_encoding: Default::default(),
+            native_custody: false,
             local_archives: None,
         };
         let bytes = b"retry-safe blob";

@@ -21,6 +21,7 @@ mod backend;
 mod collector;
 mod dispatch;
 mod filesystem;
+mod metadata;
 mod objects;
 mod pins;
 mod producer;

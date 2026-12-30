@@ -50,6 +50,7 @@ impl Gate {
         let Captured {
             packs,
             legacy,
+            metadata,
             parents,
             binding,
             meta,
@@ -88,6 +89,9 @@ impl Gate {
         );
         let (sha256, bytes) = packs.source_binding();
         let local = LocalObjects::open(store)?;
+        for name in metadata {
+            self.require_indirect(store, name)?;
+        }
         let tx = self
             .db
             .transaction_with_behavior(sqlite::TransactionBehavior::Immediate)?;
@@ -117,6 +121,9 @@ impl Gate {
             named.insert(pack);
             Ok(())
         })?;
+        for name in metadata {
+            refs.object(name.clone())?;
+        }
         for segment in legacy {
             for key in segment.keys(store) {
                 refs.object(super::super::relative(store, &key)?)?;

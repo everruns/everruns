@@ -16,6 +16,7 @@ fn faulted(spec: &str) -> (Store, Arc<Slow>, Arc<object_store::memory::InMemory>
         cache: None,
         sorted_listing: true,
         archive_encoding: Default::default(),
+        native_custody: false,
         local_archives: None,
     };
     (store, faults, backend)
