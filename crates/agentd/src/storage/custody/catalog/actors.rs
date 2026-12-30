@@ -57,7 +57,7 @@ impl ActorToken {
             self.node,
         )
     }
-    fn slot(self) -> String {
+    pub(super) fn slot(self) -> String {
         format!(
             "{}-{}.lease",
             u32::from_le_bytes([self.scope[0], self.scope[1], self.scope[2], self.scope[3]]),
@@ -105,6 +105,10 @@ impl Catalog {
 }
 impl Gate {
     fn actor(&self, node: u64) -> anyhow::Result<Actor> {
+        anyhow::ensure!(
+            self.frozen.is_none(),
+            "recovery capability cannot create a live actor"
+        );
         anyhow::ensure!(node > 0, "native actor node id must be positive");
         let logical = self.identity()?;
         let (_, _, scope) = self.frame_identity()?;
@@ -122,40 +126,13 @@ impl Gate {
             "native actor directory must be private"
         );
         let path = parent.join(token.slot());
-        match std::fs::symlink_metadata(&path) {
-            Ok(meta) => anyhow::ensure!(
-                meta.is_file() && meta.len() <= MAX_TOKEN as u64 && meta.mode() & 0o077 == 0,
-                "unqualified native actor slot"
-            ),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e.into()),
-        }
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
-            .open(&path)?;
-        let meta = file.metadata()?;
-        anyhow::ensure!(
-            meta.is_file() && meta.len() <= MAX_TOKEN as u64 && meta.mode() & 0o077 == 0,
-            "unqualified native actor slot"
-        );
-        match file.try_lock() {
-            Ok(()) => {}
-            Err(std::fs::TryLockError::WouldBlock) => {
-                anyhow::bail!("native actor slot has a live owner")
-            }
-            Err(std::fs::TryLockError::Error(e)) => return Err(e.into()),
-        }
+        let mut file = self.actor_file(node, &path)?;
         file.set_len(0)?;
         file.seek(SeekFrom::Start(0))?;
         file.write_all(token.encode()?.as_bytes())?;
         file.sync_all()?;
         File::open(parent)?.sync_all()?;
-        Ok(Actor {
+        let actor = Actor {
             owner: Arc::new(Owner {
                 file,
                 token,
@@ -163,7 +140,9 @@ impl Gate {
                 anchors: self.anchors,
             }),
             observers: Arc::new(tokio::sync::Semaphore::new(2)),
-        })
+        };
+        actor.check_owned()?;
+        Ok(actor)
     }
 }
 impl Actor {

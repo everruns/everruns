@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use everruns::sqlite::{self, OptionalExtension, params};
 use uuid::Uuid;
 
+mod actor_slots;
 mod actors;
 mod anchors;
 pub(crate) use actors::{Actor, ActorToken};
@@ -18,6 +19,8 @@ mod dispatch_leases;
 pub(in crate::storage::custody) use dispatch_leases::ActiveDispatch;
 mod fences;
 mod frames;
+mod freezing;
+use freezing::RecoveryOwner;
 mod indirect;
 mod objects;
 mod pins;
@@ -38,6 +41,7 @@ pub(super) struct Catalog {
     scope: Option<[u8; 12]>,
     archive_scan: std::sync::Arc<std::sync::Mutex<super::staging::Scan>>,
     owner: Option<Actor>,
+    frozen: Option<RecoveryOwner>,
 }
 
 /// Process-shared gate, retained across durable queued registration and the
@@ -54,6 +58,7 @@ pub(super) struct Gate {
     pub(in crate::storage::custody) archive_scan:
         std::sync::Arc<std::sync::Mutex<super::staging::Scan>>,
     owner: Option<Actor>,
+    frozen: Option<RecoveryOwner>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,6 +111,7 @@ impl Catalog {
             scope: None,
             archive_scan: Default::default(),
             owner: None,
+            frozen: None,
         };
         for name in ["gate", "catalog.db"] {
             OpenOptions::new()
@@ -158,6 +164,7 @@ impl Catalog {
         pins::schema(&tx)?;
         staging::schema(&tx)?;
         streams::schema(&tx)?;
+        actor_slots::schema(&tx)?;
         indirect::schema(&tx)?;
         let store = *Uuid::new_v4().as_bytes();
         tx.execute("INSERT INTO metadata VALUES(1,?1,1)", params![&store])?;
@@ -182,6 +189,7 @@ impl Catalog {
             scope: None,
             archive_scan: Default::default(),
             owner: None,
+            frozen: None,
         };
         let gate = catalog.gate()?;
         catalog.binding = Some(gate.identity()?);
@@ -264,6 +272,7 @@ impl Catalog {
             pins::validate(&db)?;
             staging::validate(&db)?;
             streams::validate(&db)?;
+            actor_slots::validate(&db)?;
             indirect::validate(&db)?;
         }
         let gate = Gate {
@@ -276,6 +285,7 @@ impl Catalog {
             scope: self.scope,
             archive_scan: self.archive_scan.clone(),
             owner: self.owner.clone(),
+            frozen: self.frozen.clone(),
         };
         if validate {
             gate.identity()?;

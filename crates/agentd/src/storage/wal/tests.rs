@@ -1156,3 +1156,14 @@ async fn a_concurrent_crc_failure_fences_an_already_selected_healthy_read() {
             .is_err()
     );
 }
+
+// Exact shared resource retained by the real flusher and diagnostics workers.
+// This handle performs no fake I/O; custody tests exercise its lease lifetime.
+pub(crate) struct OwnedIo {
+    _inner: Arc<Mutex<Inner>>,
+}
+pub(crate) fn retain_owned_io(wal: &Wal) -> OwnedIo {
+    OwnedIo {
+        _inner: wal.inner.clone(),
+    }
+}

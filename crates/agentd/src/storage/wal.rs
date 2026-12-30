@@ -124,6 +124,11 @@ struct Segment {
 }
 
 struct Inner {
+    // Group fsync/diagnostics own Inner after their original Wal/caller drops.
+    // Keep its native actor or recovery lease until I/O finishes, not merely
+    // until the Raft handle disappears.
+    #[cfg(unix)]
+    _custody_lease: Option<crate::storage::custody::AppendCustody>,
     dir: PathBuf,
     entries: BTreeMap<u64, IndexedEntry>,
     /// Encoded disk backlog drives snapshot spacing, separately from memory.
@@ -405,6 +410,8 @@ impl Wal {
             #[cfg(unix)]
             custody: None,
             inner: Arc::new(Mutex::new(Inner {
+                #[cfg(unix)]
+                _custody_lease: None,
                 dir,
                 entries,
                 held,
@@ -439,6 +446,7 @@ impl Wal {
     /// exposing this writer. The ordinary WAL has no custody side effects.
     #[cfg(unix)]
     pub(crate) fn with_custody(mut self, custody: crate::storage::custody::AppendCustody) -> Self {
+        self.inner.lock()._custody_lease = Some(custody.clone());
         self.custody = Some(custody);
         self
     }

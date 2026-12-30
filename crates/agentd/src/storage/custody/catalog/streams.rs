@@ -6,12 +6,17 @@ pub(super) fn schema(db: &sqlite::QueryConnection) -> anyhow::Result<()> {
     db.execute_batch(
         "CREATE TABLE streams(shard INTEGER PRIMARY KEY CHECK(shard>=0),
         incarnation INTEGER NOT NULL CHECK(incarnation>=0),members BLOB NOT NULL,
-        initialized INTEGER NOT NULL CHECK(initialized IN(0,1)));",
+        initialized INTEGER NOT NULL CHECK(initialized IN(0,1)),
+        frozen BLOB CHECK(frozen IS NULL OR length(frozen)=16),
+        frozen_lock BLOB CHECK(frozen_lock IS NULL OR length(frozen_lock)=16),
+        CHECK((frozen IS NULL)=(frozen_lock IS NULL)));",
     )?;
     Ok(())
 }
 pub(super) fn validate(db: &sqlite::QueryConnection) -> anyhow::Result<()> {
-    db.prepare("SELECT shard,incarnation,members,initialized FROM streams LIMIT 0")?;
+    db.prepare(
+        "SELECT shard,incarnation,members,initialized,frozen,frozen_lock FROM streams LIMIT 0",
+    )?;
     Ok(())
 }
 impl Gate {
@@ -21,18 +26,40 @@ impl Gate {
         };
         let shard = u32::from_le_bytes(scope[..4].try_into()?);
         let incarnation = u64::from_le_bytes(scope[4..].try_into()?);
-        let active: Option<i64> = self
+        let active: Option<(i64, Option<Vec<u8>>, Option<Vec<u8>>)> = self
             .db
             .query_row(
-                "SELECT incarnation FROM streams WHERE shard=?1",
+                "SELECT incarnation,frozen,frozen_lock FROM streams WHERE shard=?1",
                 params![shard],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?;
-        anyhow::ensure!(
-            active.is_none_or(|active| u64::try_from(active) == Ok(incarnation)),
-            "native shard stream is not active"
-        );
+        if let Some((active, frozen, mutex)) = active {
+            anyhow::ensure!(
+                u64::try_from(active) == Ok(incarnation),
+                "native shard stream is not active"
+            );
+            let actual = frozen.map(|bytes| Uuid::from_slice(&bytes)).transpose()?;
+            match &self.frozen {
+                Some(owner) => {
+                    owner.check()?;
+                    anyhow::ensure!(
+                        actual == Some(owner.id())
+                            && mutex.as_deref() == Some(owner.stamp()?.as_slice()),
+                        "native recovery lock domain changed"
+                    );
+                }
+                None => anyhow::ensure!(
+                    actual.is_none() && mutex.is_none(),
+                    "native stream recovery fence differs; explicit resume required"
+                ),
+            }
+        } else {
+            anyhow::ensure!(
+                self.frozen.is_none(),
+                "native recovery registration disappeared"
+            );
+        }
         Ok(())
     }
 
@@ -58,7 +85,7 @@ impl Gate {
         );
         let encoded = serde_json::to_vec(members)?;
         self.db.execute(
-            "INSERT OR IGNORE INTO streams VALUES(?1,0,?2,0)",
+            "INSERT OR IGNORE INTO streams VALUES(?1,0,?2,0,NULL,NULL)",
             params![shard, &encoded],
         )?;
         let same: bool = self.db.query_row(
