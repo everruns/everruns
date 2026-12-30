@@ -99,6 +99,7 @@ impl Gate {
         at_ms: i64,
         max_frames: usize,
     ) -> anyhow::Result<u32> {
+        self.require_live_writes()?;
         anyhow::ensure!(
             <[u8; 32]>::from(Sha256::digest(json.as_bytes())) == intent.source,
             "custody source binding differs"
@@ -204,6 +205,7 @@ impl Gate {
         parts: &[Command],
         now_ms: i64,
     ) -> anyhow::Result<()> {
+        self.require_live_writes()?;
         anyhow::ensure!(
             !parts.is_empty() && parts.len() <= 1024,
             "custody batch size exceeded"
@@ -255,6 +257,7 @@ impl Gate {
         command: &Command,
         log: LogId,
     ) -> anyhow::Result<()> {
+        self.require_live_writes()?;
         let identity = self.frame_identity()?;
         let frame = Frame::of(command)?;
         let (source, expected, count, next, at, phase, assigned): (Vec<u8>, Vec<u8>, u32, u32, i64, i64, Option<Vec<u8>>) = self.db.query_row(
@@ -308,6 +311,7 @@ impl Gate {
         &self,
         entries: &[crate::types::Entry],
     ) -> anyhow::Result<()> {
+        self.require_live_writes()?;
         self.identity()?;
         let tx = self.db.unchecked_transaction()?;
         anyhow::ensure!(entries.len() <= 4096, "custody WAL entry batch exceeded");

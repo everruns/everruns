@@ -30,6 +30,26 @@ pub(super) fn validate(db: &sqlite::QueryConnection) -> anyhow::Result<()> {
     Ok(())
 }
 impl freezing::Frozen {
+    /// Only the exact owned, armed intent may encode/publish its target scope.
+    /// This is not an Actor or ordinary-reader activation capability.
+    pub(in crate::storage::custody) async fn target_catalog(
+        &self,
+        plan: &RebuildPlan,
+    ) -> anyhow::Result<Catalog> {
+        let gate = self.catalog.acquire().await?;
+        let expected = plan.clone();
+        tokio::task::spawn_blocking(move || {
+            let current = gate.plan_rebuild(&serde_json::to_vec(&expected.members)?)?;
+            anyhow::ensure!(current == expected, "native rebuild target intent differs");
+            Ok::<_, anyhow::Error>(())
+        })
+        .await??;
+        let shard = u32::from_le_bytes(plan.scope[..4].try_into()?);
+        let target = self.catalog.clone().scoped(shard, plan.incarnation);
+        drop(target.acquire().await?); // Active/armed owner and mutex checked.
+        Ok(target)
+    }
+
     pub(in crate::storage::custody) async fn plan_rebuild(
         &self,
         members: &BTreeMap<u64, String>,
@@ -67,6 +87,45 @@ impl freezing::Frozen {
     }
 }
 impl Gate {
+    pub(in crate::storage::custody) fn require_recovery_base_write(
+        &self,
+        log: crate::types::LogId,
+        target_only: bool,
+        snapshot_id: Option<&str>,
+    ) -> anyhow::Result<()> {
+        let Some(owner) = &self.frozen else {
+            return Ok(());
+        };
+        owner.check()?;
+        let (_, _, scope) = self.frame_identity()?;
+        let shard = u32::from_le_bytes(scope[..4].try_into()?);
+        let incarnation = u64::from_le_bytes(scope[4..].try_into()?);
+        let armed: Option<(i64, Vec<u8>)> = self
+            .db
+            .query_row(
+                "SELECT incarnation,log FROM rebuild_plans WHERE shard=?1 AND owner=?2 AND phase=1",
+                params![shard, owner.id().as_bytes()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        if let Some((target, boundary)) = armed {
+            anyhow::ensure!(
+                u64::try_from(target)? == incarnation && super::fences::decode(&boundary)? == log,
+                "armed recovery can publish only its exact target base"
+            );
+            anyhow::ensure!(
+                snapshot_id.is_none_or(|id| id == owner.id().to_string()),
+                "target archive identity differs from rebuild intent"
+            );
+        } else {
+            anyhow::ensure!(
+                !target_only,
+                "new recovery base requires owned armed rebuild intent"
+            );
+        }
+        Ok(())
+    }
+
     fn plan_rebuild(&self, members: &[u8]) -> anyhow::Result<RebuildPlan> {
         let (_, _, scope) = self.frame_identity()?;
         let owner = self

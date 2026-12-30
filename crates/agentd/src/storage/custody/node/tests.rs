@@ -273,11 +273,128 @@ async fn native_rebuild_intent_survives_retry_and_cannot_thaw_after_arming() {
 
     let frozen = catalog.freeze().await.unwrap();
     let plan = frozen.plan_rebuild(&cfg.members).await.unwrap();
+    assert!(frozen.target_catalog(&plan).await.is_err());
     frozen.arm_rebuild(&plan).await.unwrap();
     frozen.arm_rebuild(&plan).await.unwrap(); // Idempotent, no fabricated dispatch.
     drop(frozen);
     let frozen = catalog.resume_frozen().await.unwrap();
     assert!(frozen.plan_rebuild(&cfg.members).await.unwrap() == plan);
+    let target = frozen.target_catalog(&plan).await.unwrap();
+    let mut staged = frozen.restore_prefix(&cfg.store).await.unwrap().state;
+    staged.incarnation = plan.incarnation;
+    let target_cache = private_dir();
+    let captured = {
+        let gate = target.gate().unwrap();
+        let context =
+            crate::storage::custody::snapshot::prepare(&gate, 0, &staged, 100, 10, 1024).unwrap();
+        drop(gate);
+        context
+            .write(
+                target_cache.path(),
+                &crate::sm::Meta {
+                    last_log_id: staged.last_applied,
+                    last_membership: staged.membership.clone(),
+                    snapshot_id: plan.owner.to_string(),
+                },
+            )
+            .unwrap()
+    };
+    let copy = crate::storage::custody::publication::snapshot(&target, &cfg.store, captured)
+        .await
+        .unwrap();
+    let mut invented = staged;
+    invented.last_applied = Some(crate::types::LogId::new(
+        plan.log.leader_id,
+        plan.log.index + 1,
+    ));
+    let invalid = {
+        let gate = target.gate().unwrap();
+        let context =
+            crate::storage::custody::snapshot::prepare(&gate, 0, &invented, 100, 10, 1024).unwrap();
+        drop(gate);
+        context
+            .write(
+                target_cache.path(),
+                &crate::sm::Meta {
+                    last_log_id: invented.last_applied,
+                    last_membership: invented.membership.clone(),
+                    snapshot_id: plan.owner.to_string(),
+                },
+            )
+            .unwrap()
+    };
+    assert!(
+        crate::storage::custody::publication::snapshot(&target, &cfg.store, invalid)
+            .await
+            .is_err(),
+        "recovery base cannot invent progress beyond the planned source cutoff"
+    );
+    let ordinary = backend::guarded(
+        &cfg.store,
+        &Catalog::open(&primary.path().join(".custody")).unwrap(),
+    )
+    .unwrap();
+    assert!(
+        ordinary.snapshot_copies(0).await.unwrap().is_empty(),
+        "physical target is not an active recovery input"
+    );
+    assert!(ordinary.read_snapshot_state(&copy).await.is_err());
+    let owned_target = backend::guarded(&cfg.store, &target).unwrap();
+    let preview = crate::restore::state_at_known_tip(
+        &owned_target,
+        0,
+        crate::restore::ShippedTip {
+            incarnation: plan.incarnation,
+            last_index: plan.log.index,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(preview.state.incarnation, 2);
+    assert_eq!(preview.state.feed.acked, (30, 0));
+    assert!(
+        catalog
+            .clone()
+            .scoped(0, plan.incarnation)
+            .actor(1)
+            .await
+            .is_err()
+    );
+    assert!(
+        target.actor(1).await.is_err(),
+        "owned target preview is not a live-writer capability"
+    );
+    let attempted = crate::types::Entry {
+        log_id: crate::types::LogId::new(plan.log.leader_id, plan.log.index + 1),
+        payload: openraft::EntryPayload::Blank,
+    };
+    let append = AppendCustody::new(target.clone());
+    assert!(
+        append.validate(&[attempted.clone()]).is_err(),
+        "recovery target capability must not authorize ordinary WAL appends"
+    );
+    assert!(
+        append
+            .publish(&cfg.store, 0, plan.incarnation, vec![attempted])
+            .await
+            .is_err()
+    );
+    assert!(target.gate().unwrap().prepare([0; 32], [], 1, 1).is_err());
+    assert_eq!(
+        crate::restore::state_at_known_tip(
+            &owned_target,
+            0,
+            crate::restore::ShippedTip {
+                incarnation: plan.incarnation,
+                last_index: plan.log.index,
+            }
+        )
+        .await
+        .unwrap()
+        .last,
+        plan.log.index,
+        "rejected target write leaves primary prefix unchanged"
+    );
     assert_eq!(
         frozen
             .restore_prefix(&cfg.store)

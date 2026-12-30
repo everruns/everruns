@@ -70,6 +70,7 @@ impl Gate {
         &mut self,
         source: WalPublication<'_>,
     ) -> anyhow::Result<()> {
+        self.require_live_writes()?;
         let WalPublication {
             name,
             sha256,
@@ -181,6 +182,7 @@ impl Gate {
         hash: [u8; 32],
         stored_ms: i64,
     ) -> anyhow::Result<()> {
+        self.require_live_writes()?;
         self.identity()?;
         let tx = self.db.unchecked_transaction()?;
         let (scope,first,last):(Vec<u8>,i64,i64)=tx.query_row("SELECT scope,first_index,last_index FROM sources WHERE name=?1 AND sha256=?2 AND scope IS ?3",

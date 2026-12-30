@@ -20,6 +20,16 @@ pub(super) fn validate(db: &sqlite::QueryConnection) -> anyhow::Result<()> {
     Ok(())
 }
 impl Gate {
+    /// Recovery can read/verify selected history and prepare a new base, but
+    /// cannot admit commands or extend Raft/WAL history through a live adapter.
+    pub(in crate::storage::custody) fn require_live_writes(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.frozen.is_none(),
+            "recovery capability cannot admit or extend live history"
+        );
+        Ok(())
+    }
+
     pub(super) fn require_active_stream(&self) -> anyhow::Result<()> {
         let Some(scope) = self.scope else {
             return Ok(());
@@ -35,10 +45,19 @@ impl Gate {
             )
             .optional()?;
         if let Some((active, frozen, mutex)) = active {
-            anyhow::ensure!(
-                u64::try_from(active) == Ok(incarnation),
-                "native shard stream is not active"
-            );
+            let active = u64::try_from(active)?;
+            if active != incarnation {
+                let planned=match &self.frozen {
+                    Some(owner)=>self.db.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM rebuild_plans WHERE shard=?1 AND owner=?2 AND incarnation=?3 AND phase=1)",
+                        params![shard,owner.id().as_bytes(),i64::try_from(incarnation)?],|row|row.get::<_,bool>(0))?,
+                    None=>false,
+                };
+                anyhow::ensure!(
+                    planned,
+                    "native shard stream is not active or owned armed target"
+                );
+            }
             let actual = frozen.map(|bytes| Uuid::from_slice(&bytes)).transpose()?;
             match &self.frozen {
                 Some(owner) => {
@@ -67,6 +86,7 @@ impl Gate {
         &self,
         members: &[u64],
     ) -> anyhow::Result<()> {
+        self.require_live_writes()?;
         let (_, _, scope) = self.frame_identity()?;
         anyhow::ensure!(
             !members.is_empty()
@@ -110,6 +130,7 @@ impl Gate {
         Ok(!initialized)
     }
     pub(in crate::storage::custody) fn initialized(&self) -> anyhow::Result<()> {
+        self.require_live_writes()?;
         let (_, _, scope) = self.frame_identity()?;
         let shard = u32::from_le_bytes(scope[..4].try_into()?);
         anyhow::ensure!(

@@ -61,6 +61,7 @@ impl Gate {
         &self,
         parts: &[Command],
     ) -> anyhow::Result<DispatchLeases> {
+        self.require_live_writes()?;
         self.identity()?;
         anyhow::ensure!(
             !parts.is_empty() && parts.len() <= 1024,

@@ -65,6 +65,7 @@ impl Gate {
         let log = meta
             .last_log_id
             .ok_or_else(|| anyhow::anyhow!("base has no applied boundary"))?;
+        self.require_recovery_base_write(log, true, Some(&meta.snapshot_id))?;
         let shard = u32::from_le_bytes(binding.2[..4].try_into()?);
         let inc = u64::from_le_bytes(binding.2[4..].try_into()?);
         anyhow::ensure!(
@@ -177,6 +178,11 @@ impl Gate {
             super::super::relative(store, &copy.key)? == ticket.name,
             "published base identity differs"
         );
+        if self.frozen.is_some() {
+            let log:Vec<u8>=self.db.query_row("SELECT log FROM bases WHERE name=?1 AND sha256=?2 AND scope IS ?3 AND live IN(0,1)",
+                params![&ticket.name,&ticket.sha256,self.scope.as_ref().map(|s|s.as_slice())],|row|row.get(0))?;
+            self.require_recovery_base_write(super::fences::decode(&log)?, false, None)?;
+        }
         let changed = self.db.execute(
             "UPDATE bases SET live=1,stored=?3 WHERE name=?1 AND sha256=?2 AND scope IS ?4 AND live IN(0,1)",
             params![

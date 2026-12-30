@@ -367,6 +367,7 @@ impl Gate {
         max_references: usize,
         enumerate: impl FnOnce(&mut dyn FnMut(String) -> anyhow::Result<()>) -> anyhow::Result<()>,
     ) -> anyhow::Result<Intent> {
+        self.require_live_writes()?;
         let identity = self.identity()?;
         let intent = Intent {
             id: Uuid::new_v4(),
@@ -404,6 +405,7 @@ impl Gate {
     /// Validate all referents under this gate before calling it. A caller must
     /// never send after failing this transition or automatically retry Queued.
     pub(super) fn queued(&mut self, intent: &Intent, now_ms: i64) -> anyhow::Result<()> {
+        self.require_live_writes()?;
         self.identity()?;
         let changed = self.db.execute(
             "UPDATE intents SET phase=1,touched_at=?3 WHERE id=?1 AND source=?2 AND phase=0 AND store=(SELECT store FROM metadata) AND epoch=(SELECT epoch FROM metadata) AND scope IS ?4",
