@@ -26,9 +26,9 @@ use everruns_contracts::{
     BearerAuth, CompactRequest, CompactResponse, Provider, ProviderEndpoint, StaticHeaderAuth,
 };
 
-use crate::openai::types::OpenAiModelsResponse;
 #[cfg(not(target_arch = "wasm32"))]
 use everruns_contracts::EmbeddingsDriverFactory;
+use serde::Deserialize;
 
 /// Chat API used by an OpenAI provider connection.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -576,6 +576,52 @@ async fn list_openai_models(
 /// proxy URLs are skipped to avoid requests against unknown infrastructure.
 fn supports_model_listing(api_url: &str) -> bool {
     is_openai_api_url(api_url) || is_azure_openai_api_url(api_url)
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct OpenAiModelsResponse {
+    data: Vec<OpenAiModelInfo>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct OpenAiModelInfo {
+    id: String,
+    created: i64,
+    owned_by: String,
+}
+
+impl OpenAiModelInfo {
+    fn is_embedding_model(&self) -> bool {
+        self.id.starts_with("text-embedding-")
+    }
+
+    fn is_chat_model(&self) -> bool {
+        let id = self.id.as_str();
+
+        if id.starts_with("text-embedding")
+            || id.starts_with("dall-e")
+            || id.starts_with("tts-")
+            || id.starts_with("whisper")
+            || id.starts_with("davinci")
+            || id.starts_with("babbage")
+            || id.starts_with("omni-moderation")
+            || id.starts_with("sora-")
+            || id.starts_with("gpt-image")
+            || id.starts_with("codex-")
+            || id.contains("-transcribe")
+            || id.contains("-realtime")
+            || id.contains("-audio")
+            || id.contains("-tts")
+        {
+            return false;
+        }
+
+        id.starts_with("gpt-")
+            || id.starts_with("o1")
+            || id.starts_with("o3")
+            || id.starts_with("o4")
+            || id.starts_with("chatgpt-")
+    }
 }
 
 // ============================================================================

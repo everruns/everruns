@@ -47,31 +47,7 @@ pub use summarization::{
 pub const COMPACTION_CAPABILITY_ID: &str = "compaction";
 const MAX_RELATED_RECENT_READ_RESULTS: usize = 4;
 
-/// Compaction strategy selection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum CompactionStrategy {
-    /// Cascade: observation masking → native → summarization → aggressive trim.
-    #[default]
-    Auto,
-    /// Use provider's native compact endpoint only (e.g., OpenAI /responses/compact).
-    Native,
-    /// Strip old tool outputs, replace with one-line summaries.
-    ObservationMasking,
-    /// Use LLM to summarize older turns.
-    Summarization,
-}
-
-impl std::fmt::Display for CompactionStrategy {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Auto => write!(f, "auto"),
-            Self::Native => write!(f, "native"),
-            Self::ObservationMasking => write!(f, "observation_masking"),
-            Self::Summarization => write!(f, "summarization"),
-        }
-    }
-}
+pub use crate::PolicyCompactionStrategy as CompactionStrategy;
 
 /// Format for masked tool output summaries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -795,14 +771,7 @@ fn is_protected_tool_call_message(msg: &Message) -> bool {
 // Observation Masking
 // ============================================================================
 
-/// Result of applying observation masking to a message list.
-#[derive(Debug)]
-pub struct ObservationMaskingResult {
-    /// The masked messages.
-    pub messages: Vec<Message>,
-    /// Number of tool outputs that were masked.
-    pub masked_count: usize,
-}
+pub use crate::PolicyObservationMaskingResult as ObservationMaskingResult;
 
 /// Apply observation masking: replace old tool outputs with one-line summaries.
 ///

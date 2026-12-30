@@ -705,7 +705,7 @@ re-executes a completed tool.
 | Microsoft MAI driver | `crates/drivers/drivers/src/mai/driver.rs` |
 | Fireworks AI driver | `crates/drivers/drivers/src/fireworks/driver.rs` |
 | Meta Model API driver | `crates/drivers/drivers/src/meta/driver.rs` |
-| Mistral AI driver | `crates/drivers/drivers/src/mistral.rs` |
+| Mistral AI driver | `crates/drivers/drivers/src/mistral/mod.rs` |
 | Cloudflare AI Gateway driver | `crates/drivers/drivers/src/cloudflare.rs` |
 | Vercel AI Gateway driver | `crates/drivers/drivers/src/vercel.rs` |
 | Error handling | `crates/core/src/engine/execution/reason.rs` |

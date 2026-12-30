@@ -229,42 +229,27 @@ mod driver_tests {
 
 #[cfg(test)]
 mod provider_tests {
-    use crate::openai::types::{ChatMessage, MessageRole};
     use everruns_contracts::ToolCall;
+    use everruns_contracts::driver_registry::{Message, MessageRole};
+    use everruns_contracts::openai_wire::message_to_openai;
     use serde_json::json;
     #[test]
     fn message_conversion_preserves_roles_empty_text_and_complete_tool_exchange() {
+        let mut assistant = Message::text(MessageRole::Assistant, "");
+        assistant.tool_calls = Some(vec![ToolCall {
+            id: "call-id".into(),
+            name: "lookup".into(),
+            arguments: json!({"query":"hello"}),
+        }]);
+        let mut tool = Message::text(MessageRole::Tool, "result");
+        tool.tool_call_id = Some("call-id".into());
         let messages = [
-            ChatMessage {
-                role: MessageRole::System,
-                content: "rules".into(),
-                tool_calls: None,
-                tool_call_id: None,
-            },
-            ChatMessage {
-                role: MessageRole::User,
-                content: "question".into(),
-                tool_calls: None,
-                tool_call_id: None,
-            },
-            ChatMessage {
-                role: MessageRole::Assistant,
-                content: String::new(),
-                tool_calls: Some(vec![ToolCall {
-                    id: "call-id".into(),
-                    name: "lookup".into(),
-                    arguments: json!({"query":"hello"}),
-                }]),
-                tool_call_id: None,
-            },
-            ChatMessage {
-                role: MessageRole::Tool,
-                content: "result".into(),
-                tool_calls: None,
-                tool_call_id: Some("call-id".into()),
-            },
+            Message::text(MessageRole::System, "rules"),
+            Message::text(MessageRole::User, "question"),
+            assistant,
+            tool,
         ];
-        let wire: Vec<_> = messages.iter().map(ChatMessage::to_openai).collect();
+        let wire: Vec<_> = messages.iter().map(message_to_openai).collect();
         assert_eq!(
             serde_json::to_value(wire).unwrap(),
             json!([

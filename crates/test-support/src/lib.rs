@@ -16,10 +16,9 @@
 //! - [`capabilities`] — fake AWS/CRM/financial/warehouse demo capabilities
 //!   and the test math/weather, sample-data, and noop fixtures
 //!   (`fixtures` feature)
-//! - a source-compatible 0.18 migration bridge for the simulator types and
-//!   host extension previously published here, including registration-only
-//!   `.llm_sim(...)` and explicit `.llm_sim_as_default(...)` (`sim` / `host`
-//!   features)
+//! - re-exports of simulator types and [`LlmSimRuntimeExt`] from
+//!   [`everruns_llmsim`], including registration-only `.llm_sim(...)` and
+//!   explicit `.llm_sim_as_default(...)` (`sim` / `host` features)
 //!
 //! Production code should use `everruns::Model::simulated` or depend on
 //! `everruns-llmsim` directly. Do not add a production dependency on this
@@ -42,15 +41,6 @@
 //! # Ok(())
 //! # }
 //! ```
-
-/// Compatibility module preserving the 0.17 simulator path during the 0.18
-/// migration.
-///
-/// New production code should import these items from `everruns_llmsim`.
-#[cfg(feature = "sim")]
-pub mod llmsim_driver {
-    pub use everruns_llmsim::*;
-}
 
 // In-memory agentic loop built on the llmsim driver.
 #[cfg(all(feature = "sim", feature = "host"))]

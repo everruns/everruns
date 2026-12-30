@@ -22,8 +22,7 @@ use everruns_core::host::{
 };
 #[cfg(feature = "bashkit")]
 use everruns_core::{Capability, CapabilityStatus};
-use everruns_llmsim::LlmSimConfig;
-use everruns_llmsim::LlmSimRuntimeExt;
+use everruns_llmsim::{LlmSimConfig, LlmSimDriver, LlmSimRuntimeExt};
 use everruns_test_support::TestMathCapability;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -112,7 +111,7 @@ async fn simulator_registration_does_not_change_an_explicit_default_model() {
     let runtime = everruns::batteries::runtime_builder()
         .provider(Provider::new(
             "selected",
-            everruns_test_support::LlmSimDriver::new(LlmSimConfig::fixed("selected provider")),
+            LlmSimDriver::new(LlmSimConfig::fixed("selected provider")),
         ))
         .default_model(ModelSpec::on("selected", "selected-model"))
         .llm_sim(LlmSimConfig::fixed("unexpected simulator default"))
