@@ -199,7 +199,7 @@ fn regular(file: &File) -> anyhow::Result<()> {
     );
     Ok(())
 }
-fn local(
+pub(super) fn local(
     directory: &Path,
     identity: ([u8; 16], i64, [u8; 32], [u8; 12], u64),
 ) -> anyhow::Result<File> {

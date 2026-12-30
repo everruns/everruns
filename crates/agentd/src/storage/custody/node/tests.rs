@@ -348,6 +348,91 @@ async fn guarded_rebuild_writer_renews_real_primary_state_and_reuses_durable_arc
         "unknown without replay is not reported as zero"
     );
     assert_eq!(cfg.store.snapshot_copies(0).await.unwrap().len(), 1);
+    let cache = private_dir();
+    let seeds = BTreeMap::from([(1, cache.path().to_path_buf())]);
+    assert!(
+        resumed
+            .seed_interrupted_after_snapshot(&seeds)
+            .await
+            .is_err()
+    );
+    let current = cache.path().join("snapshots/current.snap");
+    let before = std::fs::metadata(&current).unwrap();
+    let retry = catalog
+        .resume_frozen()
+        .await
+        .unwrap()
+        .prepare_rebuild(&cfg.store, &cfg.members, 1 << 20)
+        .await
+        .unwrap();
+    let seeded = retry.seed(&seeds).await.unwrap();
+    assert_eq!(seeded.seeded_nodes(), 1);
+    assert_eq!(seeded.preview().await.unwrap().state.incarnation, 2);
+    let (meta, file) = crate::sm::open_snapshot_file(&cache.path().join("snapshots"))
+        .unwrap()
+        .unwrap();
+    let local = crate::sm::decode_archived_reader(std::io::BufReader::new(file)).unwrap();
+    assert_eq!(meta.last_log_id, Some(plan.log));
+    assert_eq!(local.incarnation, 2);
+    assert_eq!(
+        local.sessions[&session].authority.fence,
+        fence + crate::restore::FENCE_GAP
+    );
+    let cfg_seed = config(cache.path(), cfg.store.clone(), 1, cfg.members.clone());
+    assert!(
+        NodeStorage::prepare(catalog.clone().scoped(0, 2), &cfg_seed)
+            .await
+            .is_err(),
+        "a seed is not activation"
+    );
+    drop(seeded);
+    let retry = catalog
+        .resume_frozen()
+        .await
+        .unwrap()
+        .prepare_rebuild(&cfg.store, &cfg.members, 1 << 20)
+        .await
+        .unwrap();
+    let seeded = retry.seed(&seeds).await.unwrap();
+    use std::os::unix::fs::MetadataExt;
+    assert_eq!(
+        std::fs::metadata(&current).unwrap().ino(),
+        before.ino(),
+        "verified current seed is never overwritten on retry"
+    );
+    drop(seeded);
+    // Unexpected WAL bytes are not an interrupted empty-vote seed. Refuse
+    // before Wal::open can recover/truncate anything; preserve this fixture.
+    let segment_file = cache.path().join("wal").join(format!("{:020}.seg", 0));
+    use std::io::Write;
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&segment_file)
+        .unwrap()
+        .write_all(b"x")
+        .unwrap();
+    let retry = catalog
+        .resume_frozen()
+        .await
+        .unwrap()
+        .prepare_rebuild(&cfg.store, &cfg.members, 1 << 20)
+        .await
+        .unwrap();
+    assert!(retry.seed(&seeds).await.is_err());
+    assert_eq!(std::fs::read(&segment_file).unwrap(), b"x");
+    let fresh = private_dir();
+    let retry = catalog
+        .resume_frozen()
+        .await
+        .unwrap()
+        .prepare_rebuild(&cfg.store, &cfg.members, 1 << 20)
+        .await
+        .unwrap();
+    let seeded = retry
+        .seed(&BTreeMap::from([(1, fresh.path().to_path_buf())]))
+        .await
+        .unwrap();
+    assert_eq!(seeded.seeded_nodes(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

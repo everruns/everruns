@@ -5,6 +5,7 @@ use super::{freezing::Frozen, recovery_plan::RebuildPlan, *};
 use crate::{restore_points::SnapshotCopy, store::Store};
 use object_store::ObjectStoreExt;
 use std::collections::BTreeMap;
+mod seed;
 
 pub(in crate::storage::custody) struct PreparedRebuild {
     _frozen: Frozen,
@@ -116,7 +117,7 @@ impl Frozen {
                 .ok_or_else(|| anyhow::anyhow!("native rebuild capacity bound overflow"))?;
             anyhow::ensure!(
                 super::super::filesystem::free_bytes(&root)? >= required,
-                "native rebuild scratch capacity below bounded reservation"
+                "native rebuild scratch capacity below conservative preflight bound"
             );
             let context = super::super::snapshot::prepare(
                 &gate,

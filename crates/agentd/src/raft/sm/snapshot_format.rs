@@ -263,7 +263,14 @@ pub(crate) fn project_archived_reader<T: serde::de::DeserializeOwned>(
 /// Seed preserves the exact body and metadata, including unknown legacy fields.
 /// Use an unlinked temporary body file, not a full decoded memory buffer. It is
 /// dropped on error and never reaches the target node before seal/EOF success.
-pub(crate) fn stage_archived_reader(mut input: impl BufRead) -> io::Result<(Meta, fs::File)> {
+pub(crate) fn stage_archived_reader(input: impl BufRead) -> io::Result<(Meta, fs::File)> {
+    stage_archived_reader_to(input, tempfile::tempfile()?)
+}
+
+pub(crate) fn stage_archived_reader_to(
+    mut input: impl BufRead,
+    mut file: fs::File,
+) -> io::Result<(Meta, fs::File)> {
     use serde::Deserialize as _;
     #[derive(serde::Deserialize)]
     struct StateProtocol {
@@ -282,7 +289,11 @@ pub(crate) fn stage_archived_reader(mut input: impl BufRead) -> io::Result<(Meta
         }
     }
     let (meta, seal) = read_header(&mut input)?;
-    let file = tempfile::tempfile()?;
+    if file.metadata()?.len() != 0 || file.stream_position()? != 0 {
+        return Err(io::Error::other(
+            "snapshot staging requires an empty owned file",
+        ));
+    }
     let output = io::BufWriter::with_capacity(64 << 10, file);
     let reader = HashingReader {
         inner: Tee { input, output },

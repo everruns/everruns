@@ -778,7 +778,8 @@ pub use snapshot_format::decode_archived;
 pub(crate) use snapshot_format::split_snapshot;
 pub(crate) use snapshot_format::{
     archived_parts, decode_archived_reader, open_snapshot_file, project_archived_reader,
-    read_snapshot_file, stage_archived_reader, write_snapshot_file, write_snapshot_stream,
+    read_snapshot_file, stage_archived_reader, stage_archived_reader_to, write_snapshot_file,
+    write_snapshot_stream,
 };
 #[cfg(unix)]
 pub(crate) use snapshot_format::{encode_snapshot_file, write_snapshot_using};
