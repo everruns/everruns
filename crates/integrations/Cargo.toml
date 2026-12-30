@@ -84,7 +84,7 @@ chrono = { workspace = true, optional = true }
 clap = { workspace = true, features = ["string"], optional = true }
 everruns-cli-contract = { workspace = true, optional = true }
 everruns-drivers = { workspace = true, default-features = false, optional = true }
-fetchkit = { version = "=0.7.2", optional = true }
+fetchkit = { version = "=0.7.3", optional = true }
 flate2 = { workspace = true, optional = true }
 tar = { workspace = true, optional = true }
 futures = { workspace = true, optional = true }
