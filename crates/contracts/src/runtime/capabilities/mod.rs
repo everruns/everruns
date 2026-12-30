@@ -682,6 +682,10 @@ pub trait Capability: Send + Sync {
     /// turns on gains one. Without this a capability that gates tools on its
     /// config (`github` and pull requests, `repositories` and `repo_push`)
     /// executes them but never shows them to the model.
+    ///
+    /// The permission also comes from the configured tool. The gate reads it
+    /// from the definition, so a stale one would ask about what the config
+    /// allows, or judge a person's account as the agent's.
     fn tool_definitions_with_config(&self, config: &serde_json::Value) -> Vec<ToolDefinition> {
         let mut definitions = self.tool_definitions();
         let unconfigured: std::collections::HashSet<String> = self
@@ -697,12 +701,19 @@ pub trait Capability: Send + Sync {
                 || configured_names.contains(definition.name())
         });
         for tool in &configured {
-            if !unconfigured.contains(tool.name())
-                && !definitions
-                    .iter()
-                    .any(|definition| definition.name() == tool.name())
-            {
-                definitions.push(tool.to_definition());
+            let Some(definition) = definitions
+                .iter_mut()
+                .find(|definition| definition.name() == tool.name())
+            else {
+                if !unconfigured.contains(tool.name()) {
+                    definitions.push(tool.to_definition());
+                }
+                continue;
+            };
+            if let Some(permission) = tool.hints().permission {
+                let mut hints = definition.hints().clone();
+                hints.permission = Some(permission);
+                *definition = definition.clone().with_hints(hints);
             }
         }
         definitions
