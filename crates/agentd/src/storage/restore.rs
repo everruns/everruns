@@ -733,11 +733,20 @@ pub async fn seed(
 /// anything the lost incarnation handed out, no claim survives, and every
 /// session writes its history on a new branch.
 fn renew(state: &mut ShardState, incarnation: u64) {
+    renew_with_branch(
+        state,
+        incarnation,
+        crate::state::new_branch(crate::node::now_ms()),
+    );
+}
+
+/// Native recovery fixes this branch in its durable rebuild intent, so retry
+/// renews the same logical image rather than inventing another history branch.
+pub(crate) fn renew_with_branch(state: &mut ShardState, incarnation: u64, branch: u64) {
     state.incarnation = incarnation;
     // A restored feed becomes a new source incarnation. Already accepted
     // old-incarnation manifests remain immutable and readable separately.
     state.feed.custody = None;
-    let branch = crate::state::new_branch(crate::node::now_ms());
     for record in &mut state.feed.records {
         if let crate::dp::Record::Events {
             session_id,

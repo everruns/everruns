@@ -2,6 +2,8 @@ use super::*;
 use crate::state::{SessionState, ShardState};
 use std::sync::Arc;
 
+mod readback_identity;
+
 fn fixture(size: usize) -> (crate::sm::Meta, ShardState) {
     let log = openraft::LogId::new(openraft::CommittedLeaderId::new(1, 1), 1);
     let membership = openraft::StoredMembership::new(
@@ -472,3 +474,26 @@ async fn natural_leader_archiver_uses_the_opt_in_writer_without_changing_checkpo
 }
 
 mod sidecar;
+
+#[tokio::test]
+async fn overlapping_archive_attempts_do_not_share_the_frozen_file_cursor() {
+    use std::io::{Seek, SeekFrom};
+    let root = tempfile::tempdir().unwrap();
+    let store = local(root.path())
+        .with_archive_encoding(ArchiveEncoding::Zstd)
+        .unwrap();
+    let node = tempfile::tempdir().unwrap();
+    let (meta, state, mut file) = snapshot(node.path(), &store, 128 << 10).await;
+    file.seek(SeekFrom::Start(7)).unwrap();
+    let (first, retry) = tokio::join!(
+        store.stage_compressed_snapshot(state.incarnation, 1, state.clock_ms, &file),
+        store.stage_compressed_snapshot(state.incarnation, 1, state.clock_ms, &file),
+    );
+    assert_eq!(first.unwrap().meta(), &meta);
+    assert_eq!(retry.unwrap().meta(), &meta);
+    assert_eq!(file.stream_position().unwrap(), 7);
+    assert!(
+        store.snapshot_copies(0).await.unwrap().is_empty(),
+        "staging is not selection"
+    );
+}

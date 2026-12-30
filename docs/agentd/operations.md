@@ -139,6 +139,51 @@ What `agentd` does **not** promise:
   stay until you run it with `--delete-originals`, which deletes each one only
   after its bytes were read back from the object that replaces it.
 
+## Native local archive profile
+
+For a **new native local primary namespace**, `agentd` can keep frequent local
+Raft checkpoints while writing compressed full archives less often. Continuous
+shipped WAL still supplies the points between archives. Ordinary `file://`,
+memory and remote stores keep their existing archive format and cadence.
+
+The opt-in URI is versioned. For example, after preparing a private local data
+directory and a topology file for a new group:
+
+```bash
+agentd node --topology /etc/agentd/topology.json --shard 0 --node 1 \
+  --data /var/lib/agentd/node1 \
+  --store 'native-v1+file:///var/lib/agentd/primary-v1?archive_every_secs=3600'
+```
+
+`primary-v1` must be absent on first open, its parent must already exist, and
+`node1` must be an owned private directory. Reopening requires the original
+native metadata; opening never adopts or repairs an existing legacy namespace.
+Omitting `archive_every_secs` keeps archive creation coupled to local checkpoints;
+the native profile still compresses archives. Spacing must be shorter than the
+configured restore window and between 15 minutes and 24 hours. Choose it from a
+measured restore/replay objective, not an assumed compression ratio.
+
+This profile requires one qualified local filesystem and cooperative processes
+sharing its native locks and metadata. It is not a remote/NFS store or a
+cross-machine lease. Every node, executor, writer and collector touching this
+namespace must use the profile; exclude old processes and collectors from the
+raw directory. Unknown root-bearing writes fail rather than bypassing custody.
+A storage outage preserves references; an archive cannot conceal an unshipped
+WAL range or let local purge race past primary recovery.
+
+Recovery uses the `everruns_agentd::NativePrimary` control API: stop every owner,
+pause, inspect the exact primary prefix, prepare a durable generation, seed fresh
+private caches and activate. Dropping a recovery handle leaves the durable pause
+intact. Read status after an interrupted activation before doing anything else;
+a handoff receipt is separate from process readiness. Existing legacy restore
+commands do not migrate a native namespace or authorize an old image to write it.
+
+Before relying on this profile for durable data, qualify independent backup/restore,
+filesystem identity recovery, compatible recovery images, capacity and restart
+behavior. Existing data also needs a separate verified migration; keep the original
+source. This feature neither migrates data nor changes a running installation on
+upgrade.
+
 ## Watch it
 
 Each shard node and executor exposes Prometheus metrics at `/metrics`. Key

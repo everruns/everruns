@@ -55,7 +55,15 @@ impl Node {
             // the shard's sessions leaving.
             let before_drain = draining && !drain_snapshot;
             drain_snapshot = draining;
-            if applied > snapshot_at && (due || before_drain) {
+            #[cfg(unix)]
+            let native_refresh = self
+                .shared
+                .custody_checkpoints
+                .get()
+                .is_some_and(|custody| custody.needs_refresh());
+            #[cfg(not(unix))]
+            let native_refresh = false;
+            if (applied > snapshot_at && (due || before_drain)) || native_refresh {
                 let _ = self.raft.trigger().snapshot().await;
             }
             if collected.is_none_or(|at| at.elapsed() >= COLLECT_EVERY) {
@@ -65,12 +73,27 @@ impl Node {
                     .get()
                     .is_some_and(|g| g.directory_shard().ok() == Some(self.cfg.shard));
                 let window = crate::restore_points::restore_window();
-                match self
+                #[cfg(unix)]
+                let result = match &self.custody {
+                    Some(storage) => {
+                        storage
+                            .collect(window, crate::node::now_ms(), segments)
+                            .await
+                    }
+                    None => {
+                        self.shared
+                            .store
+                            .collect(self.cfg.shard, segments, window, crate::node::now_ms())
+                            .await
+                    }
+                };
+                #[cfg(not(unix))]
+                let result = self
                     .shared
                     .store
                     .collect(self.cfg.shard, segments, window, crate::node::now_ms())
-                    .await
-                {
+                    .await;
+                match result {
                     Ok(done) => {
                         tracing::info!(shard = self.cfg.shard, ?done, "restore points collected")
                     }

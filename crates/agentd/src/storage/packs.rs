@@ -319,6 +319,40 @@ impl Store {
     /// Delete the packs no restore point inside `window` can name (module
     /// decisions). Fleet-wide; the directory shard's leader runs it.
     pub async fn sweep_packs(&self, window: Duration, now_ms: i64) -> anyhow::Result<Swept> {
+        self.sweep_packs_retaining(window, now_ms, HashSet::new())
+            .await
+    }
+
+    /// Additional protection only, not deletion authority or a writer fence.
+    /// The baseline root checks still run; no ordinary caller activates replay
+    /// preparation until durable source selection and all-writer fencing pass.
+    pub(crate) async fn sweep_packs_retaining(
+        &self,
+        window: Duration,
+        now_ms: i64,
+        live: HashSet<PackId>,
+    ) -> anyhow::Result<Swept> {
+        self.sweep_packs_using(window, now_ms, live, |meta| async move {
+            self.inner.delete(&meta.location).await?;
+            Ok(true)
+        })
+        .await
+    }
+
+    /// Candidate discovery and the baseline live-root checks remain shared.
+    /// A guarded local caller revalidates custody at the final unlink, rather
+    /// than treating an earlier mark as authority to delete a new reference.
+    pub(crate) async fn sweep_packs_using<F, Fut>(
+        &self,
+        window: Duration,
+        now_ms: i64,
+        mut live: HashSet<PackId>,
+        mut remove: F,
+    ) -> anyhow::Result<Swept>
+    where
+        F: FnMut(object_store::ObjectMeta) -> Fut,
+        Fut: std::future::Future<Output = anyhow::Result<bool>>,
+    {
         let horizon = now_ms - (window + PACK_GRACE).as_millis() as i64;
         // Packs first: one written after this list is no candidate.
         let mut packs: Vec<_> = self
@@ -342,7 +376,6 @@ impl Store {
         else {
             return Ok(swept);
         };
-        let mut live: HashSet<PackId> = HashSet::new();
         let shards = self
             .inner
             .list_with_delimiter(Some(&self.key("shards")))
@@ -413,8 +446,11 @@ impl Store {
             let old = meta.last_modified.timestamp_millis() < horizon;
             match PackId::from_path(&meta.location) {
                 Some(id) if old && !live.contains(&id) => {
-                    self.inner.delete(&meta.location).await?;
-                    swept.deleted += 1;
+                    if remove(meta).await? {
+                        swept.deleted += 1;
+                    } else {
+                        swept.kept += 1;
+                    }
                 }
                 _ => swept.kept += 1,
             }

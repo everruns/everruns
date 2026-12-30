@@ -241,6 +241,11 @@ pub(crate) async fn append_durable(wal: &Wal, entries: Vec<Entry>) {
     rx.await.expect("the flusher answers").expect("fsync");
 }
 
+/// Hold the actual mutation gate, before any entry is bound or written.
+pub(crate) async fn pause_mutations(wal: &Wal) -> tokio::sync::OwnedMutexGuard<()> {
+    wal.io_gate.clone().lock_owned().await
+}
+
 /// Append without waiting: the entries may or may not survive a crash.
 fn append_unacked(wal: &Wal, entries: Vec<Entry>) {
     let (tx, _rx) = tokio::sync::oneshot::channel();
@@ -1150,4 +1155,15 @@ async fn a_concurrent_crc_failure_fences_an_already_selected_healthy_read() {
             .await
             .is_err()
     );
+}
+
+// Exact shared resource retained by the real flusher and diagnostics workers.
+// This handle performs no fake I/O; custody tests exercise its lease lifetime.
+pub(crate) struct OwnedIo {
+    _inner: Arc<Mutex<Inner>>,
+}
+pub(crate) fn retain_owned_io(wal: &Wal) -> OwnedIo {
+    OwnedIo {
+        _inner: wal.inner.clone(),
+    }
 }

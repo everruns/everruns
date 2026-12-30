@@ -20,6 +20,8 @@ use tokio_util::task::AbortOnDropHandle;
 use crate::catchup::CatchUp;
 use crate::types::{LogId, NodeId, Raft, TypeConfig, Vote};
 
+#[cfg(unix)]
+mod native;
 mod payload;
 pub use payload::AdmissionOwner;
 
@@ -53,6 +55,8 @@ pub struct Network {
     /// Peers serve Raft on their address's port plus this (0: the same
     /// listener as everything else). See [`Isolation`].
     port_offset: u16,
+    #[cfg(unix)]
+    actor: Option<crate::storage::custody::CustodyOwner>,
 }
 
 impl Network {
@@ -72,7 +76,14 @@ impl Network {
                 token,
             ),
             port_offset,
+            #[cfg(unix)]
+            actor: None,
         }
+    }
+    #[cfg(unix)]
+    pub(crate) fn with_actor(mut self, actor: crate::storage::custody::CustodyOwner) -> Self {
+        self.actor = Some(actor);
+        self
     }
 }
 
@@ -94,6 +105,8 @@ pub struct Peer {
     http: crate::api::shard_http::ShardHttp,
     target: NodeId,
     addr: String,
+    #[cfg(unix)]
+    native: Option<native::Client>,
 }
 
 impl RaftNetworkFactory<TypeConfig> for Network {
@@ -104,6 +117,8 @@ impl RaftNetworkFactory<TypeConfig> for Network {
             http: self.http.clone(),
             target,
             addr: raft_addr(&node.addr, self.port_offset),
+            #[cfg(unix)]
+            native: self.actor.clone().map(native::Client::new),
         }
     }
 }
@@ -148,6 +163,52 @@ fn append_body<E: Serialize>(
 }
 
 impl Peer {
+    async fn post_request(
+        &self,
+        path: &str,
+        ttl: Duration,
+    ) -> std::io::Result<reqwest::RequestBuilder> {
+        let started = tokio::time::Instant::now();
+        #[cfg(unix)]
+        let native = if let Some(client) = &self.native {
+            Some(
+                tokio::time::timeout(
+                    ttl,
+                    client.headers(&self.http, &self.addr, self.target, ttl),
+                )
+                .await
+                .map_err(|_| std::io::Error::other("native peer proof timed out"))??,
+            )
+        } else {
+            None
+        };
+        #[cfg(unix)]
+        let prefix = if native.is_some() {
+            native::PREFIX
+        } else {
+            "/raft"
+        };
+        #[cfg(not(unix))]
+        let prefix = "/raft";
+        let remaining = ttl
+            .checked_sub(started.elapsed())
+            .filter(|duration| !duration.is_zero())
+            .ok_or_else(|| std::io::Error::other("Raft RPC deadline elapsed before send"))?;
+        let request = self
+            .http
+            .post(format!("http://{}{prefix}/{path}", self.addr))
+            .header(crate::protocol::HEADER, crate::protocol::supported_range())
+            .timeout(remaining);
+        #[cfg(unix)]
+        let request = if let Some((sender, target)) = native {
+            request
+                .header(native::SENDER, sender)
+                .header(native::TARGET, target)
+        } else {
+            request
+        };
+        Ok(request)
+    }
     // openraft's RPCError is the transport's error type, not ours to shrink.
     #[allow(clippy::result_large_err)]
     async fn call<Req, Resp, E>(
@@ -177,15 +238,13 @@ impl Peer {
         Resp: DeserializeOwned,
         E: std::error::Error + DeserializeOwned,
     {
-        let url = format!("http://{}/raft/{path}", self.addr);
         let started = tokio::time::Instant::now();
         let response = self
-            .http
-            .post(url)
-            .header(crate::protocol::HEADER, crate::protocol::supported_range())
+            .post_request(path, ttl)
+            .await
+            .map_err(|error| RPCError::Unreachable(Unreachable::new(&error)))?
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .body(body)
-            .timeout(ttl)
             .send()
             .await
             .map_err(|error| {
@@ -273,12 +332,11 @@ impl RaftNetwork<TypeConfig> for Peer {
         let header = serde_json::to_string(&chunk)
             .map_err(|error| RPCError::Network(NetworkError::new(&error)))?;
         let response = self
-            .http
-            .post(format!("http://{}/raft/snapshot", self.addr))
-            .header(crate::protocol::HEADER, crate::protocol::supported_range())
+            .post_request("snapshot", option.hard_ttl().max(Duration::from_secs(30)))
+            .await
+            .map_err(|error| RPCError::Unreachable(Unreachable::new(&error)))?
             .header(SNAPSHOT_HEADER, header)
             .body(rpc.data)
-            .timeout(option.hard_ttl().max(Duration::from_secs(30)))
             .send()
             .await
             .map_err(|error| {
@@ -347,6 +405,15 @@ impl Isolation {
         Ok(Self { runtime })
     }
 
+    #[cfg(unix)]
+    pub(crate) fn handle(&self) -> tokio::runtime::Handle {
+        self.runtime
+            .as_ref()
+            .map_or_else(tokio::runtime::Handle::current, |runtime| {
+                runtime.handle().clone()
+            })
+    }
+
     /// Run `future` on Raft's threads (the caller's when shared). Raft's
     /// tasks run where it is created.
     pub async fn run<F>(&self, future: F) -> anyhow::Result<F::Output>
@@ -397,12 +464,39 @@ pub fn router(
     node: &Arc<crate::node::Node>,
     token: crate::node_control::LinkToken,
 ) -> (axum::Router, AdmissionOwner) {
+    #[cfg(unix)]
+    let actor = node
+        .wal
+        .custody()
+        .and_then(|custody| custody.actor())
+        .cloned();
+    router_using(
+        node,
+        token,
+        #[cfg(unix)]
+        actor,
+    )
+}
+
+fn router_using(
+    node: &Arc<crate::node::Node>,
+    token: crate::node_control::LinkToken,
+    #[cfg(unix)] actor: Option<crate::storage::custody::CustodyOwner>,
+) -> (axum::Router, AdmissionOwner) {
     use axum::routing::{get, post};
+    #[cfg(unix)]
+    let prefix = if actor.is_some() {
+        native::PREFIX
+    } else {
+        "/raft"
+    };
+    #[cfg(not(unix))]
+    let prefix = "/raft";
     let (admission, owner) = payload::new(node);
     let slots = admission.slots.clone();
     let bulk = axum::Router::new()
-        .route("/raft/append", post(append))
-        .route("/raft/snapshot", post(snapshot))
+        .route(&format!("{prefix}/append"), post(append))
+        .route(&format!("{prefix}/snapshot"), post(snapshot))
         .layer(axum::middleware::from_fn_with_state(
             admission,
             payload::admit,
@@ -410,7 +504,7 @@ pub fn router(
     let router = axum::Router::new()
         .merge(bulk)
         .route("/raft/protocol", get(|| async { "ok" }))
-        .route("/raft/vote", post(vote))
+        .route(&format!("{prefix}/vote"), post(vote))
         // Individual valid snapshots and first oversized log entries must
         // still make progress. Aggregate decoded bulk work is bounded by
         // admission before either body extractor runs; votes stay ungated.
@@ -419,7 +513,10 @@ pub fn router(
         .layer(axum::middleware::from_fn_with_state(
             slots,
             payload::running,
-        ))
+        ));
+    #[cfg(unix)]
+    let router = native::layer(router, actor);
+    let router = router
         .layer(axum::middleware::from_fn(protocol_header))
         // THREAT[TM-AUTH-043]: authenticate before consuming admission.
         .layer(axum::middleware::from_fn_with_state(
@@ -447,9 +544,14 @@ type RaftState = axum::extract::State<(Raft, Arc<CatchUp>)>;
 async fn append(
     axum::extract::State((raft, catchup)): RaftState,
     axum::Extension(ticket): axum::Extension<payload::Ticket>,
+    #[cfg(unix)] sender: Option<axum::Extension<crate::storage::custody::CustodyToken>>,
     axum::Json(rpc): axum::Json<AppendEntriesRequest<TypeConfig>>,
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
+    #[cfg(unix)]
+    if !native::valid_sender(sender, &rpc.vote) {
+        return axum::http::StatusCode::PRECONDITION_FAILED.into_response();
+    }
     payload::dispatch(ticket, async move {
         if let Some(commit) = rpc.leader_commit {
             catchup.heard(commit.index);
@@ -464,15 +566,22 @@ async fn append(
 
 async fn vote(
     axum::extract::State((raft, _)): RaftState,
+    #[cfg(unix)] sender: Option<axum::Extension<crate::storage::custody::CustodyToken>>,
     axum::Json(rpc): axum::Json<VoteRequest<NodeId>>,
-) -> impl axum::response::IntoResponse {
-    axum::Json(raft.vote(rpc).await)
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    #[cfg(unix)]
+    if !native::valid_sender(sender, &rpc.vote) {
+        return axum::http::StatusCode::PRECONDITION_FAILED.into_response();
+    }
+    axum::Json(raft.vote(rpc).await).into_response()
 }
 
 async fn snapshot(
     axum::extract::State((raft, catchup)): RaftState,
     headers: axum::http::HeaderMap,
     axum::Extension(ticket): axum::Extension<payload::Ticket>,
+    #[cfg(unix)] sender: Option<axum::Extension<crate::storage::custody::CustodyToken>>,
     data: axum::body::Bytes,
 ) -> Result<axum::response::Response, (axum::http::StatusCode, String)> {
     use axum::response::IntoResponse;
@@ -486,6 +595,13 @@ async fn snapshot(
                 "missing snapshot chunk header".into(),
             )
         })?;
+    #[cfg(unix)]
+    if !native::valid_sender(sender, &chunk.vote) {
+        return Err((
+            axum::http::StatusCode::PRECONDITION_FAILED,
+            "native sender differs from Raft vote".into(),
+        ));
+    }
     let last = chunk.meta.last_log_id;
     let rpc = InstallSnapshotRequest::<TypeConfig> {
         vote: chunk.vote,
@@ -666,6 +782,8 @@ mod tests {
             ),
             target: 1,
             addr: addr.to_string(),
+            #[cfg(unix)]
+            native: None,
         };
         let previous = Some(LogId::new(openraft::CommittedLeaderId::new(7, 2), 10));
         let first = entry(11, "a".repeat(APPEND_BUDGET_BYTES / 2 + 1024));
@@ -708,6 +826,8 @@ mod tests {
             http: crate::api::shard_http::ShardHttp::new(reqwest::Client::new(), None),
             target: 1,
             addr: addr.to_string(),
+            #[cfg(unix)]
+            native: None,
         };
         let started = tokio::time::Instant::now();
         for _ in 0..4 {

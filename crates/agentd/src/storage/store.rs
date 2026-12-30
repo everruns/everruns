@@ -52,7 +52,7 @@ pub fn is_context(event_type: &str) -> bool {
 /// A segment written since segment packs (`packs.rs`) sits in a pack, at
 /// `events` (every event) and `context` (its context events, [`is_context`])
 /// byte ranges; one without a pack is a legacy pair of objects of its own.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, Hash, Default)]
 pub struct SegRef {
     pub from: i32,
     pub to: i32,
@@ -73,6 +73,49 @@ pub struct SegRef {
     pub events_sha256: Option<RangeDigest>,
     #[serde(rename = "ch", default, skip_serializing_if = "Option::is_none")]
     pub context_sha256: Option<RangeDigest>,
+}
+
+impl Serialize for SegRef {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        if self.pack.is_none() {
+            crate::storage::replay_manifest::capture::record_legacy()
+                .map_err(serde::ser::Error::custom)?;
+        }
+        let count = 2
+            + usize::from(!is_zero(&self.branch))
+            + usize::from(self.pack.is_some())
+            + usize::from(!is_empty_range(&self.events))
+            + usize::from(!is_empty_range(&self.context))
+            + usize::from(!is_zero_u8(&self.pack_format))
+            + usize::from(self.events_sha256.is_some())
+            + usize::from(self.context_sha256.is_some());
+        let mut fields = serializer.serialize_struct("SegRef", count)?;
+        fields.serialize_field("from", &self.from)?;
+        fields.serialize_field("to", &self.to)?;
+        if !is_zero(&self.branch) {
+            fields.serialize_field("branch", &self.branch)?;
+        }
+        if let Some(pack) = self.pack {
+            fields.serialize_field("p", &pack)?;
+        }
+        if !is_empty_range(&self.events) {
+            fields.serialize_field("e", &self.events)?;
+        }
+        if !is_empty_range(&self.context) {
+            fields.serialize_field("c", &self.context)?;
+        }
+        if !is_zero_u8(&self.pack_format) {
+            fields.serialize_field("v", &self.pack_format)?;
+        }
+        if let Some(hash) = self.events_sha256 {
+            fields.serialize_field("eh", &hash)?;
+        }
+        if let Some(hash) = self.context_sha256 {
+            fields.serialize_field("ch", &hash)?;
+        }
+        fields.end()
+    }
 }
 
 /// SHA-256 of one pack range, kept compact in replicated segment references.
@@ -168,90 +211,17 @@ pub struct Store {
     /// memory); a local directory does not.
     pub(crate) sorted_listing: bool,
     pub(crate) archive_encoding: ArchiveEncoding,
+    pub(crate) native_custody: bool,
+    #[cfg(unix)]
+    pub(crate) native_profile: Option<Arc<crate::NativePrimary>>,
     /// Separate durable backend for the opt-in local archive publication path.
     pub(crate) local_archives: Option<Arc<object_store::local::LocalFileSystem>>,
 }
 
 pub use crate::storage::archive_write::ArchiveEncoding;
 
-/// A bounded cache of immutable objects, least recently used out first.
-///
-/// Decision (design.md, "Executors"): affinity alone doesn't keep a session
-/// warm, because Engine rebuilds its stored view per epoch; an executor
-/// keeps the history segments and workspace blobs it read across
-/// activations. Every cached key names immutable content (a segment's
-/// range, a blob's hash), so nothing is ever invalidated.
-pub struct ByteCache {
-    capacity: usize,
-    inner: parking_lot::Mutex<CacheInner>,
-    pub hits: std::sync::atomic::AtomicU64,
-    pub misses: std::sync::atomic::AtomicU64,
-}
-
-#[derive(Default)]
-struct CacheInner {
-    map: std::collections::HashMap<String, (bytes::Bytes, u64)>,
-    order: std::collections::BTreeMap<u64, String>,
-    tick: u64,
-    size: usize,
-}
-
-impl ByteCache {
-    fn new(capacity: usize) -> Self {
-        Self {
-            capacity,
-            inner: Default::default(),
-            hits: Default::default(),
-            misses: Default::default(),
-        }
-    }
-
-    fn get(&self, key: &str) -> Option<bytes::Bytes> {
-        use std::sync::atomic::Ordering::Relaxed;
-        let mut inner = self.inner.lock();
-        inner.tick += 1;
-        let tick = inner.tick;
-        let found = inner.map.get_mut(key).map(|(bytes, at)| {
-            let old = std::mem::replace(at, tick);
-            (bytes.clone(), old)
-        });
-        match found {
-            Some((bytes, old)) => {
-                inner.order.remove(&old);
-                inner.order.insert(tick, key.to_string());
-                self.hits.fetch_add(1, Relaxed);
-                Some(bytes)
-            }
-            None => {
-                self.misses.fetch_add(1, Relaxed);
-                None
-            }
-        }
-    }
-
-    fn put(&self, key: &str, bytes: bytes::Bytes) {
-        if bytes.len() > self.capacity / 4 {
-            return;
-        }
-        let mut inner = self.inner.lock();
-        inner.tick += 1;
-        let tick = inner.tick;
-        if let Some((old, at)) = inner.map.insert(key.to_string(), (bytes.clone(), tick)) {
-            inner.size -= old.len();
-            inner.order.remove(&at);
-        }
-        inner.size += bytes.len();
-        inner.order.insert(tick, key.to_string());
-        while inner.size > self.capacity {
-            let Some((_, oldest)) = inner.order.pop_first() else {
-                break;
-            };
-            if let Some((gone, _)) = inner.map.remove(&oldest) {
-                inner.size -= gone.len();
-            }
-        }
-    }
-}
+mod cache;
+pub use cache::ByteCache;
 
 impl std::fmt::Debug for Store {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -300,16 +270,59 @@ pub struct StoreFaults(Arc<crate::storage::store_throttle::Slow>);
 
 #[cfg(any(test, feature = "store-faults"))]
 impl StoreFaults {
+    #[cfg(test)]
+    pub(crate) fn clear(&self) {
+        self.0.clear_faults();
+    }
+
     pub fn remaining(&self) -> usize {
         self.0.remaining_faults()
     }
 }
 
 impl Store {
+    /// A new native namespace has its own rooted backend. Keep legacy prefix
+    /// interpretation unchanged; never re-encode its decoded filesystem name
+    /// through an object-key constructor (spaces, percent signs and Unicode).
+    #[cfg(unix)]
+    pub(crate) fn native_local(root: &std::path::Path) -> anyhow::Result<Self> {
+        let backend =
+            Arc::new(object_store::local::LocalFileSystem::new_with_prefix(root)?.with_fsync(true));
+        Ok(Self {
+            inner: throttled(backend.clone())?,
+            prefix: Path::ROOT,
+            cache: None,
+            sorted_listing: false,
+            archive_encoding: ArchiveEncoding::Zstd,
+            native_custody: false,
+            native_profile: None,
+            local_archives: Some(backend),
+        })
+    }
+    /// Translate a valid child key and take its parent: the local backend
+    /// rejects an empty file key even when it denotes a rooted namespace.
+    /// This only computes a path; it never creates or reads the child.
+    pub(crate) fn local_root(&self) -> anyhow::Result<std::path::PathBuf> {
+        let backend = self
+            .local_archives
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("local archive backend unavailable"))?;
+        let child = backend.path_to_filesystem(&self.key(".native-root-location"))?;
+        Ok(child
+            .parent()
+            .ok_or_else(|| anyhow::anyhow!("local namespace parent absent"))?
+            .to_path_buf())
+    }
+
     /// Attach an instance-scoped test fault queue without process environment.
     /// Normal binaries do not expose this feature-only fixture hook.
     #[cfg(any(test, feature = "store-faults"))]
     pub fn with_test_faults(mut self, spec: &str) -> anyhow::Result<(Self, StoreFaults)> {
+        #[cfg(unix)]
+        if let Some(profile) = self.native_profile.take() {
+            let (profile, faults) = (*profile).clone().with_source_faults(spec)?;
+            return Ok((profile.view()?, faults));
+        }
         let wrapper = Arc::new(
             crate::storage::store_throttle::Slow::new(self.inner, Duration::ZERO)
                 .with_faults(spec)?,
@@ -318,8 +331,13 @@ impl Store {
         Ok((self, StoreFaults(wrapper)))
     }
 
-    /// Open `url`: `file:///dir`, `memory://`, or `s3://bucket/prefix`.
+    /// Open file, memory or S3 storage. On Unix, the explicit
+    /// `native-v1+file:///new-private-dir` profile adds native recovery custody.
     pub fn open(url: &str) -> anyhow::Result<Self> {
+        #[cfg(unix)]
+        if url.starts_with("native-v1+") {
+            return crate::NativePrimary::open_or_initialize(url)?.view();
+        }
         let parsed = url::Url::parse(url)?;
         if parsed.scheme() == "file" {
             std::fs::create_dir_all(parsed.path())?;
@@ -336,6 +354,9 @@ impl Store {
             cache: None,
             sorted_listing,
             archive_encoding: ArchiveEncoding::Plain,
+            native_custody: false,
+            #[cfg(unix)]
+            native_profile: None,
             local_archives: (parsed.scheme() == "file")
                 .then(|| Arc::new(object_store::local::LocalFileSystem::new().with_fsync(true))),
         })
@@ -344,6 +365,16 @@ impl Store {
     /// Keep up to `bytes` of immutable objects read through this store.
     pub fn with_cache(mut self, bytes: usize) -> Self {
         self.cache = Some(Arc::new(ByteCache::new(bytes)));
+        #[cfg(unix)]
+        if let Some(profile) = self.native_profile.take() {
+            self.native_profile = Some(Arc::new((*profile).clone().with_view_cache(&self)));
+        }
+        self
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn reuse_cache_from(mut self, source: &Self) -> Self {
+        self.cache = source.cache.clone();
         self
     }
 
@@ -513,6 +544,14 @@ impl Store {
                 Ok(()) => {
                     store_succeeded();
                     return Ok(());
+                }
+                Err(error)
+                    if matches!(
+                        error.downcast_ref::<object_store::Error>(),
+                        Some(object_store::Error::NotSupported { .. })
+                    ) =>
+                {
+                    return Err(error);
                 }
                 Err(error) if attempt == 5 => {
                     store_failed();
@@ -1128,31 +1167,8 @@ pub fn outage() -> bool {
 }
 
 /// Retry transient store failures a few times; a missing object is final.
-pub(crate) async fn retry<T, F, Fut>(op: F) -> anyhow::Result<T>
-where
-    F: Fn() -> Fut,
-    Fut: std::future::Future<Output = object_store::Result<T>>,
-{
-    let mut delay = Duration::from_millis(50);
-    for attempt in 0.. {
-        let result = op().await;
-        match &result {
-            Ok(_) | Err(object_store::Error::NotFound { .. }) => store_succeeded(),
-            Err(_) => store_failed(),
-        }
-        match result {
-            Ok(value) => return Ok(value),
-            Err(error @ object_store::Error::NotFound { .. }) => return Err(error.into()),
-            Err(error) if attempt >= 5 => return Err(error.into()),
-            Err(error) => {
-                tracing::debug!(%error, "object store retry");
-                tokio::time::sleep(delay).await;
-                delay *= 2;
-            }
-        }
-    }
-    unreachable!()
-}
+mod retry;
+pub(crate) use retry::retry;
 
 #[cfg(test)]
 mod tests {
@@ -1188,6 +1204,9 @@ mod tests {
             cache: None,
             sorted_listing: true,
             archive_encoding: Default::default(),
+            native_custody: false,
+            #[cfg(unix)]
+            native_profile: None,
             local_archives: None,
         };
         let bytes = b"retry-safe blob";
@@ -1385,3 +1404,63 @@ pub(crate) mod feed_replay;
 
 #[cfg(test)]
 mod fault_uploads;
+
+#[cfg(test)]
+mod segment_wire_compatibility {
+    use super::*;
+    #[derive(Serialize)]
+    struct PriorLayout {
+        from: i32,
+        to: i32,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        branch: u64,
+        #[serde(rename = "p", default, skip_serializing_if = "Option::is_none")]
+        pack: Option<crate::packs::PackId>,
+        #[serde(rename = "e", default, skip_serializing_if = "is_empty_range")]
+        events: (u32, u32),
+        #[serde(rename = "c", default, skip_serializing_if = "is_empty_range")]
+        context: (u32, u32),
+        #[serde(rename = "v", default, skip_serializing_if = "is_zero_u8")]
+        pack_format: u8,
+        #[serde(rename = "eh", default, skip_serializing_if = "Option::is_none")]
+        events_sha256: Option<RangeDigest>,
+        #[serde(rename = "ch", default, skip_serializing_if = "Option::is_none")]
+        context_sha256: Option<RangeDigest>,
+    }
+    #[test]
+    fn capture_hook_preserves_every_optional_field_combination_byte_for_byte() {
+        for mask in 0..128 {
+            let enabled = |bit| mask & (1 << bit) != 0;
+            let seg = SegRef {
+                from: 1,
+                to: 5,
+                branch: if enabled(0) { 7 } else { 0 },
+                pack: enabled(1).then_some(crate::packs::PackId {
+                    shard: 1,
+                    inc: 2,
+                    writer: 3,
+                    stamp: 4,
+                }),
+                events: if enabled(2) { (12, 30) } else { (0, 0) },
+                context: if enabled(3) { (42, 20) } else { (0, 0) },
+                pack_format: if enabled(4) { 2 } else { 0 },
+                events_sha256: enabled(5).then_some(RangeDigest::of(b"synthetic events")),
+                context_sha256: enabled(6).then_some(RangeDigest::of(b"synthetic context")),
+            };
+            let prior = PriorLayout {
+                from: seg.from,
+                to: seg.to,
+                branch: seg.branch,
+                pack: seg.pack,
+                events: seg.events,
+                context: seg.context,
+                pack_format: seg.pack_format,
+                events_sha256: seg.events_sha256,
+                context_sha256: seg.context_sha256,
+            };
+            let bytes = serde_json::to_vec(&seg).unwrap();
+            assert_eq!(bytes, serde_json::to_vec(&prior).unwrap());
+            assert_eq!(seg, serde_json::from_slice::<SegRef>(&bytes).unwrap());
+        }
+    }
+}

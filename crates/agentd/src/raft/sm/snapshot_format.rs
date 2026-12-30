@@ -219,11 +219,10 @@ pub(super) fn decode_snapshot_file(dir: &Path) -> io::Result<Option<(Meta, Shard
     decode_snapshot_reader(io::BufReader::with_capacity(1 << 20, file), 1 << 20).map(Some)
 }
 
-fn decode_snapshot_reader(
+fn decode_snapshot_reader<T: serde::de::DeserializeOwned>(
     mut input: impl BufRead,
     buffer: usize,
-) -> io::Result<(Meta, ShardState)> {
-    use serde::Deserialize as _;
+) -> io::Result<(Meta, T)> {
     let (meta, seal) = read_header(&mut input)?;
     let mut body = io::BufReader::with_capacity(
         buffer,
@@ -235,7 +234,7 @@ fn decode_snapshot_reader(
     );
     let state = {
         let mut decoder = serde_json::Deserializer::from_reader(&mut body);
-        let state = ShardState::deserialize(&mut decoder).map_err(io::Error::other)?;
+        let state = T::deserialize(&mut decoder).map_err(io::Error::other)?;
         decoder.end().map_err(io::Error::other)?;
         state
     };
@@ -247,16 +246,31 @@ fn decode_snapshot_reader(
 
 /// A fully verified state, never an intermediate value while integrity is pending.
 pub(crate) fn decode_archived_reader(input: impl BufRead) -> anyhow::Result<ShardState> {
-    let (_, mut state) = decode_snapshot_reader(input, 64 << 10)?;
+    let (_, mut state): (_, ShardState) = decode_snapshot_reader(input, 64 << 10)?;
     crate::protocol::ensure_supported(state.active_protocol_version())?;
     state.resolve_definitions();
     Ok(state)
 }
 
+/// A read-only projection still consumes and verifies the complete sealed
+/// body, including ignored fields and transport EOF, before returning it.
+pub(crate) fn project_archived_reader<T: serde::de::DeserializeOwned>(
+    input: impl BufRead,
+) -> anyhow::Result<(Meta, T)> {
+    decode_snapshot_reader(input, 64 << 10).map_err(Into::into)
+}
+
 /// Seed preserves the exact body and metadata, including unknown legacy fields.
 /// Use an unlinked temporary body file, not a full decoded memory buffer. It is
 /// dropped on error and never reaches the target node before seal/EOF success.
-pub(crate) fn stage_archived_reader(mut input: impl BufRead) -> io::Result<(Meta, fs::File)> {
+pub(crate) fn stage_archived_reader(input: impl BufRead) -> io::Result<(Meta, fs::File)> {
+    stage_archived_reader_to(input, tempfile::tempfile()?)
+}
+
+pub(crate) fn stage_archived_reader_to(
+    mut input: impl BufRead,
+    mut file: fs::File,
+) -> io::Result<(Meta, fs::File)> {
     use serde::Deserialize as _;
     #[derive(serde::Deserialize)]
     struct StateProtocol {
@@ -275,7 +289,11 @@ pub(crate) fn stage_archived_reader(mut input: impl BufRead) -> io::Result<(Meta
         }
     }
     let (meta, seal) = read_header(&mut input)?;
-    let file = tempfile::tempfile()?;
+    if file.metadata()?.len() != 0 || file.stream_position()? != 0 {
+        return Err(io::Error::other(
+            "snapshot staging requires an empty owned file",
+        ));
+    }
     let output = io::BufWriter::with_capacity(64 << 10, file);
     let reader = HashingReader {
         inner: Tee { input, output },
@@ -423,9 +441,40 @@ pub(crate) fn read_snapshot_file(dir: &std::path::Path) -> io::Result<Option<(Me
 }
 
 pub(super) fn write_snapshot_from(dir: &Path, meta: &Meta, state: &ShardState) -> io::Result<()> {
+    write_snapshot_using(dir, meta, |output| {
+        serde_json::to_writer(output, state).map_err(io::Error::other)
+    })
+}
+
+/// One actual encoding pass into the existing integrity-sealed snapshot.
+/// The caller may capture fixed typed metadata while bytes pass through; no
+/// second serialization, full JSON buffer or snapshot-body read is required.
+pub(crate) fn write_snapshot_using<T>(
+    dir: &Path,
+    meta: &Meta,
+    encode: impl FnOnce(&mut dyn Write) -> io::Result<T>,
+) -> io::Result<T> {
     fs::create_dir_all(dir)?;
     let tmp = dir.join("current.snap.tmp");
-    let mut file = fs::File::create(&tmp)?;
+    let (file, captured) = encode_snapshot_file(fs::File::create(&tmp)?, meta, encode)?;
+    fs::rename(&tmp, dir.join("current.snap"))?;
+    fs::File::open(dir)?.sync_all()?;
+    drop(file);
+    Ok(captured)
+}
+
+/// Same byte-exact native header/body encoder, into an owned EMPTY file.
+/// Caller owns publication/rename and its worker lease; no old file truncation.
+pub(crate) fn encode_snapshot_file<T>(
+    mut file: fs::File,
+    meta: &Meta,
+    encode: impl FnOnce(&mut dyn Write) -> io::Result<T>,
+) -> io::Result<(fs::File, T)> {
+    if file.metadata()?.len() != 0 || file.stream_position()? != 0 {
+        return Err(io::Error::other(
+            "snapshot encoder requires an empty owned file",
+        ));
+    }
     // Reserve the longest possible v2 header for this metadata. The
     // digest and actual length are known only after streaming the body.
     let reserved = snapshot_header_with_digest(meta, "0".repeat(64), u64::MAX)?;
@@ -438,7 +487,7 @@ pub(super) fn write_snapshot_from(dir: &Path, meta: &Meta, state: &ShardState) -
         hash: snapshot_hasher(meta)?,
         len: 0,
     };
-    serde_json::to_writer(&mut writer, state)?;
+    let captured = encode(&mut writer)?;
     let sha256 = hex::encode(writer.hash.finalize());
     let header = snapshot_header_with_digest(meta, sha256, writer.len)?;
     let mut file = writer
@@ -457,9 +506,8 @@ pub(super) fn write_snapshot_from(dir: &Path, meta: &Meta, state: &ShardState) -
     file.seek(SeekFrom::Start(0))?;
     file.write_all(&padded)?;
     file.sync_all()?;
-    fs::rename(&tmp, dir.join("current.snap"))?;
-    fs::File::open(dir)?.sync_all()?;
-    Ok(())
+    file.seek(SeekFrom::Start(0))?;
+    Ok((file, captured))
 }
 
 /// An archived snapshot copy (`Store::put_snapshot`) as the shard state it

@@ -124,6 +124,11 @@ struct Segment {
 }
 
 struct Inner {
+    // Group fsync/diagnostics own Inner after their original Wal/caller drops.
+    // Keep its native actor or recovery lease until I/O finishes, not merely
+    // until the Raft handle disappears.
+    #[cfg(unix)]
+    _custody_lease: Option<crate::storage::custody::AppendCustody>,
     dir: PathBuf,
     entries: BTreeMap<u64, IndexedEntry>,
     /// Encoded disk backlog drives snapshot spacing, separately from memory.
@@ -155,6 +160,8 @@ struct Inner {
 /// Raft log storage over segment files. Cheap to clone; clones share state.
 #[derive(Clone)]
 pub struct Wal {
+    #[cfg(unix)]
+    custody: Option<crate::storage::custody::AppendCustody>,
     inner: Arc<Mutex<Inner>>,
     flush: Arc<Notify>,
     /// Keeps blocking writes in call order even if their async waiter is cancelled.
@@ -400,7 +407,11 @@ impl Wal {
         let held = entries.values().map(IndexedEntry::record_len).sum();
         let active_reader = Arc::new(Mutex::new(File::open(&active.path)?));
         let wal = Self {
+            #[cfg(unix)]
+            custody: None,
             inner: Arc::new(Mutex::new(Inner {
+                #[cfg(unix)]
+                _custody_lease: None,
                 dir,
                 entries,
                 held,
@@ -431,8 +442,50 @@ impl Wal {
         Ok(wal)
     }
 
+    /// Configure only during construction, before cloning into Raft or
+    /// exposing this writer. The ordinary WAL has no custody side effects.
+    #[cfg(unix)]
+    pub(crate) fn with_custody(mut self, custody: crate::storage::custody::AppendCustody) -> Self {
+        self.inner.lock()._custody_lease = Some(custody.clone());
+        self.custody = Some(custody);
+        self
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn custody(&self) -> Option<&crate::storage::custody::AppendCustody> {
+        self.custody.as_ref()
+    }
+
+    /// Startup checks only local index metadata here, not a full second WAL
+    /// decode/buffer. The actual witnessed boundary entry is checked separately.
+    #[cfg(unix)]
+    pub(crate) async fn covers_local_prefix(&self, first: u64, last: u64) -> io::Result<bool> {
+        if first > last {
+            return Ok(true);
+        }
+        self.blocking(move |wal| {
+            let inner = wal.inner.lock();
+            inner.ensure_healthy()?;
+            for (next, (&index, _)) in (first..=last).zip(inner.entries.range(first..=last)) {
+                if index != next {
+                    return Ok(false);
+                }
+                if index == last {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        })
+        .await
+    }
+
     /// Buffer `entries` and queue `ack` for the next group fsync.
     fn write_entries(&self, entries: impl IntoIterator<Item = Entry>, ack: Ack) -> io::Result<()> {
+        let entries: Vec<_> = entries.into_iter().collect();
+        #[cfg(unix)]
+        if let Some(custody) = &self.custody {
+            custody.validate(&entries)?;
+        }
         let mut inner = self.inner.lock();
         inner.ensure_healthy()?;
         #[cfg(feature = "store-faults")]
@@ -999,6 +1052,10 @@ impl RaftLogStorage<TypeConfig> for Wal {
 
     async fn purge(&mut self, log_id: LogId) -> Result<(), StorageError> {
         let started = std::time::Instant::now();
+        #[cfg(unix)]
+        if let Some(custody) = &self.custody {
+            custody.wait_primary(log_id).await.map_err(io_err)?;
+        }
         let result = self
             .blocking(move |wal| {
                 let mut inner = wal.inner.lock();

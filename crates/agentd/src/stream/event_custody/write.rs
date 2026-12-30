@@ -224,6 +224,14 @@ impl Node {
                 entry.max_public_row_bytes = entry.max_public_row_bytes.max(max_row);
                 entry.segments.push(seg);
                 if entry.segments.len() == super::index::SEGMENTS_PER_INDEX {
+                    if self.cfg.store.native_custody {
+                        self.cfg.store.put_pack(pack).await?;
+                        pack = PackBuilder::new(PackId::new(
+                            self.cfg.shard,
+                            incarnation,
+                            self.cfg.node_id,
+                        ));
+                    }
                     entry.segment_index = Some(
                         self.cfg
                             .store
@@ -243,7 +251,7 @@ impl Node {
                     ));
                 }
             }
-            if !entry.segments.is_empty() {
+            if !self.cfg.store.native_custody && !entry.segments.is_empty() {
                 entry.segment_index = Some(
                     self.cfg
                         .store
@@ -259,6 +267,24 @@ impl Node {
             // The selected wire prefix and fixed metadata fields bound construction.
         }
         self.cfg.store.put_pack(pack).await?;
+        if self.cfg.store.native_custody {
+            // Keep coalescing small records into the same pack. Only their
+            // bounded final index descriptors wait until that pack is durable;
+            // complete 128-reference pages publish incrementally above.
+            for entry in &mut manifest.entries {
+                if !entry.segments.is_empty() {
+                    entry.segment_index = Some(
+                        self.cfg
+                            .store
+                            .put_event_index(
+                                entry.segment_index.take(),
+                                std::mem::take(&mut entry.segments),
+                            )
+                            .await?,
+                    );
+                }
+            }
+        }
         self.cfg.store.put_event_manifest(manifest).await
     }
 }

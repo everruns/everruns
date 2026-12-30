@@ -15,6 +15,8 @@ use sha2::{Digest, Sha256};
 use crate::deleted_history::{CustodyPage, FeedQuery};
 use crate::store::{SegRef, Store};
 
+#[cfg(unix)]
+pub(crate) mod native;
 mod write;
 
 pub(crate) const BATCH_RECORDS: usize = 256;

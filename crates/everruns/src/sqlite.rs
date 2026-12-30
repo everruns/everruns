@@ -34,6 +34,18 @@ pub fn open(path: impl AsRef<Path>) -> Result<Connection> {
     rusqlite::Connection::open(path).map(Connection)
 }
 
+/// Open durable Unix metadata without inheriting a process-wide NFS VFS choice.
+/// The caller must qualify the backing filesystem and own synchronization.
+#[cfg(unix)]
+pub fn open_posix_existing(path: impl AsRef<Path>) -> Result<Connection> {
+    rusqlite::Connection::open_with_flags_and_vfs(
+        path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        "unix",
+    )
+    .map(Connection)
+}
+
 /// Open an independent in-memory SQLite database.
 pub fn open_in_memory() -> Result<Connection> {
     rusqlite::Connection::open_in_memory().map(Connection)

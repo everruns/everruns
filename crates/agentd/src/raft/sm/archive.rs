@@ -25,6 +25,31 @@ pub(crate) struct Copy {
     pub(crate) file: Arc<fs::File>,
     /// The packs its sessions' segments name (`packs.rs` sidecar).
     pub(crate) packs: Arc<Vec<crate::packs::PackId>>,
+    #[cfg(unix)]
+    native: Option<(
+        crate::storage::custody::Checkpoints,
+        Arc<crate::storage::custody::CapturedCheckpoint>,
+    )>,
+}
+
+impl Copy {
+    async fn publish(&self, store: &crate::store::Store, shard: u32) -> anyhow::Result<()> {
+        #[cfg(unix)]
+        if let Some((custody, image)) = &self.native {
+            return custody.publish(image.clone()).await;
+        }
+        store
+            .put_snapshot_file(
+                shard,
+                &self.id,
+                self.inc,
+                self.index,
+                self.clock_ms,
+                &self.file,
+                &self.packs,
+            )
+            .await
+    }
 }
 
 /// Snapshot copies to the object store: one in flight, the newest waiting.
@@ -155,13 +180,35 @@ impl Shared {
         let shared = self.clone();
         tokio::spawn(async move {
             let known = shared.snapshot_stamp.lock().clone();
+            #[cfg(unix)]
+            let custody = shared.custody_checkpoints.get().cloned();
             let read = tokio::task::spawn_blocking(move || {
                 let Some((meta, file)) = open_snapshot_file(&dir)? else {
                     return Ok(None);
                 };
                 let stamp = match known {
                     Some(stamp) if stamp.id == meta.snapshot_id => stamp,
-                    _ => scan_snapshot_file(&meta.snapshot_id, &file)?,
+                    _ => {
+                        #[cfg(unix)]
+                        if let Some(custody) = custody {
+                            // Do not reread a native snapshot body just because
+                            // leadership changed during stamp publication.
+                            let Ok((inc, clock_ms)) = custody.boundary(&meta) else {
+                                custody.request_refresh(&meta);
+                                return Ok(None);
+                            };
+                            SnapshotStamp {
+                                id: meta.snapshot_id.clone(),
+                                inc,
+                                clock_ms,
+                                packs: Vec::new(),
+                            }
+                        } else {
+                            scan_snapshot_file(&meta.snapshot_id, &file)?
+                        }
+                        #[cfg(not(unix))]
+                        scan_snapshot_file(&meta.snapshot_id, &file)?
+                    }
                 };
                 io::Result::Ok(Some((meta, file, stamp)))
             })
@@ -183,6 +230,12 @@ impl Shared {
                                     .iter()
                                     .any(|c| c.inc == stamp.inc && c.index == index)
                             });
+                    #[cfg(unix)]
+                    let held = if let Some(custody) = shared.custody_checkpoints.get() {
+                        custody.covered(index).await.unwrap_or(false)
+                    } else {
+                        held
+                    };
                     if !held {
                         shared.archive(&meta, file, stamp.packs, stamp.inc, stamp.clock_ms);
                     }
@@ -228,6 +281,21 @@ impl Shared {
         if !self.leading.load(Ordering::Relaxed) {
             return;
         }
+        #[cfg(unix)]
+        let native = match self.custody_checkpoints.get() {
+            Some(custody) => match custody.image(meta) {
+                Ok(image) => Some((custody.clone(), image)),
+                Err(_) => {
+                    custody.request_refresh(meta);
+                    tracing::warn!(
+                        index = meta.last_log_id.map(|log| log.index),
+                        "native archive awaits a witnessed local checkpoint"
+                    );
+                    return;
+                }
+            },
+            None => None,
+        };
         let mut next = self.archiver.next.lock();
         if !self.leading.load(Ordering::Acquire) {
             return;
@@ -240,6 +308,8 @@ impl Shared {
             clock_ms,
             file: Arc::new(file),
             packs: Arc::new(packs),
+            #[cfg(unix)]
+            native,
         });
         drop(next);
         if self.archiver.busy.swap(true, Ordering::AcqRel) {
@@ -266,15 +336,7 @@ impl Shared {
                     continue;
                 }
                 let result = tokio::select! {
-                    result = store.put_snapshot_file(
-                        shard,
-                        &copy.id,
-                        copy.inc,
-                        copy.index,
-                        copy.clock_ms,
-                        &copy.file,
-                        &copy.packs,
-                    ) => result,
+                    result = copy.publish(&store, shard) => result,
                     _ = generation.changed() => continue,
                 };
                 if copy.generation != *generation.borrow() {

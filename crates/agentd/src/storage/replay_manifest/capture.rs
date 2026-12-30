@@ -16,6 +16,8 @@ struct Builder {
     references: u64,
     limit: u32,
     failed: bool,
+    legacy: Option<(u64, u64)>,
+    opaque: Option<std::collections::BTreeMap<[u8; 32], u64>>,
 }
 
 impl Builder {
@@ -78,12 +80,43 @@ pub(crate) fn record(pack: PackId) -> Result<(), &'static str> {
         .unwrap_or(Ok(()))
 }
 
+/// The guarded contextual consumer must account for every typed legacy
+/// segment, even if a future command adds one outside today's explicit walk.
+/// The older pack-only manifest API keeps its documented scope unchanged.
+pub(crate) fn record_legacy() -> Result<(), &'static str> {
+    CAPTURE
+        .try_with(|capture| {
+            let mut capture = capture.borrow_mut();
+            let Some(builder) = capture.as_mut() else {
+                return Ok(());
+            };
+            if let Some((expected, actual)) = builder.legacy.as_mut() {
+                if *actual >= *expected {
+                    builder.failed = true;
+                    return Err("legacy segment context missing");
+                }
+                *actual += 1;
+            }
+            Ok(())
+        })
+        .unwrap_or(Ok(()))
+}
+
 /// Raw multipart strings do not establish their typed dependency closure.
 /// Both new capture and any future consumer must fail closed at this boundary.
 pub(crate) fn opaque<S: serde::Serializer>(text: &str, serializer: S) -> Result<S::Ok, S::Error> {
     if CAPTURE
         .try_with(|capture| {
             if let Some(builder) = capture.borrow_mut().as_mut() {
+                if let Some(expected) = builder.opaque.as_mut() {
+                    let hash = Sha256::digest(text.as_bytes());
+                    if let Some(count) = expected.get_mut(hash.as_slice())
+                        && *count > 0
+                    {
+                        *count -= 1;
+                        return false;
+                    }
+                }
                 builder.failed = true;
                 true
             } else {
@@ -128,6 +161,43 @@ pub(super) fn encode<T: Serialize + ?Sized, W: Write>(
     output: W,
     limits: Limits,
 ) -> anyhow::Result<Prepared> {
+    encode_scoped(source, output, limits, None, None)
+}
+
+pub(crate) fn encode_with_legacy<T: Serialize + ?Sized, W: Write>(
+    source: &T,
+    output: W,
+    limits: Limits,
+    expected: u64,
+) -> anyhow::Result<Prepared> {
+    encode_scoped(source, output, limits, Some((expected, 0)), None)
+}
+
+/// Snapshot-only contextual traversal. Each opaque string must have an exact
+/// independently verified custody witness; an unknown or extra occurrence is
+/// still refused. Ordinary callers keep the previous fail-closed behavior.
+pub(crate) fn encode_witnessed<T: Serialize + ?Sized, W: Write>(
+    source: &T,
+    output: W,
+    limits: Limits,
+    legacy: u64,
+    opaque: &[[u8; 32]],
+) -> anyhow::Result<Prepared> {
+    anyhow::ensure!(opaque.len() <= 65_536, "opaque witness budget exceeded");
+    let mut expected = std::collections::BTreeMap::new();
+    for hash in opaque {
+        *expected.entry(*hash).or_insert(0) += 1;
+    }
+    encode_scoped(source, output, limits, Some((legacy, 0)), Some(expected))
+}
+
+fn encode_scoped<T: Serialize + ?Sized, W: Write>(
+    source: &T,
+    output: W,
+    limits: Limits,
+    legacy: Option<(u64, u64)>,
+    opaque: Option<std::collections::BTreeMap<[u8; 32], u64>>,
+) -> anyhow::Result<Prepared> {
     anyhow::ensure!(
         limits.pages <= MAX_PAGES,
         "manifest budget exceeds hard limit"
@@ -146,6 +216,8 @@ pub(super) fn encode<T: Serialize + ?Sized, W: Write>(
         references: 0,
         limit: limits.pages,
         failed: false,
+        legacy,
+        opaque,
     };
     CAPTURE.with(|capture| *capture.borrow_mut() = Some(builder));
     let _reset = Reset;
@@ -160,8 +232,21 @@ pub(super) fn encode<T: Serialize + ?Sized, W: Write>(
         .with(|capture| capture.borrow_mut().take())
         .ok_or_else(|| anyhow::anyhow!("manifest capture absent"))?;
     builder.flush()?;
+    anyhow::ensure!(
+        builder
+            .opaque
+            .as_ref()
+            .is_none_or(|expected| expected.values().all(|count| *count == 0)),
+        "opaque witness context differs"
+    );
+    anyhow::ensure!(
+        builder
+            .legacy
+            .is_none_or(|(expected, actual)| expected == actual),
+        "legacy segment context differs"
+    );
     Ok(Prepared {
-        spool: builder.spool,
+        spool: std::sync::Mutex::new(builder.spool),
         manifest: Manifest {
             version: VERSION,
             source_sha256: output.hash.finalize().into(),
@@ -260,5 +345,27 @@ mod tests {
             observed[3].load(Ordering::SeqCst),
             "unavailable capture must refuse without panic"
         );
+    }
+}
+
+#[cfg(test)]
+mod legacy_context_tests {
+    use super::*;
+    #[test]
+    fn missing_or_extra_context_refuses_a_partial_closure_and_releases_capture() {
+        let source = [
+            crate::store::SegRef::legacy(1, 2, 0),
+            crate::store::SegRef::legacy(3, 4, 1),
+        ];
+        for expected in [0, 1, 3] {
+            assert!(
+                encode_with_legacy(&source, std::io::sink(), Limits::default(), expected).is_err()
+            );
+        }
+        let prepared = encode_with_legacy(&source, std::io::sink(), Limits::default(), 2).unwrap();
+        assert_eq!(prepared.manifest.references(), 0);
+        // The previously shipped, explicitly pack-only API does not claim to
+        // cover legacy objects and keeps its existing behavior.
+        assert!(encode(&source, std::io::sink(), Limits::default()).is_ok());
     }
 }

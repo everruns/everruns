@@ -525,7 +525,7 @@ pub struct Assembly {
 
 /// Pieces of a command not finished within this long are dropped (their
 /// proposer gave up and retried under a new id).
-const PART_TTL_MS: i64 = 10 * 60 * 1000;
+pub(crate) const PART_TTL_MS: i64 = 10 * 60 * 1000;
 
 mod checkpoint;
 pub use checkpoint::Checkpoint;

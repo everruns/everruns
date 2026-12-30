@@ -184,54 +184,40 @@ impl Shipper {
         let mut shipped = match resume {
             Some(shipped) => Some(shipped),
             None => {
-                let ranges = self.store.shipped(self.shard, inc).await?;
-                // Older writers omitted the bootstrap membership at index0.
-                // Backfill its actual WAL entry while a live replica has it;
-                // never infer membership from a later protocol command.
-                if inc == 0 && !ranges.is_empty() && ranges.iter().all(|(first, _)| *first > 0) {
-                    let mut wal = self.wal.clone();
-                    let bootstrap = wal
-                        .try_get_log_entries(0..=0)
-                        .await
-                        .map_err(|error| anyhow::anyhow!("read bootstrap log: {error}"))?;
-                    if bootstrap
-                        .first()
-                        .is_some_and(|entry| entry.log_id.index == 0)
-                    {
-                        self.store
-                            .put_log(self.shard, inc, 0, 0, serde_json::to_vec(&bootstrap)?)
-                            .await?;
-                    } else {
-                        anyhow::ensure!(
-                            self.store
-                                .snapshot_copies(self.shard)
-                                .await?
-                                .iter()
-                                .any(|copy| copy.inc == inc),
-                            "bootstrap membership is absent from archived log and live WAL; recover an archived snapshot or surviving replica before shipping"
-                        );
-                    }
+                #[cfg(unix)]
+                if let Some(custody) = self.wal.custody() {
+                    custody.primary_tip(&self.store, self.shard, inc).await?
+                } else {
+                    self.resume_legacy(inc).await?
                 }
-                ranges.iter().map(|(_, last)| *last).max()
+                #[cfg(not(unix))]
+                self.resume_legacy(inc).await?
             }
         };
         while shipped.is_none_or(|last| last < applied) {
             let next = shipped.map_or(0, |last| last + 1);
+            let limit = MAX_ENTRIES;
+            #[cfg(unix)]
+            let limit = if self.wal.custody().is_some() {
+                // Native mode uses framed 64KiB group-commit entries. Bound
+                // transport bytes and parent bookkeeping before reading WAL;
+                // splitting a shipment never re-dispatches a domain command.
+                128
+            } else {
+                limit
+            };
+            let through = applied.min(next.saturating_add(limit as u64 - 1));
             let mut wal = self.wal.clone();
             let entries: Vec<Entry> = wal
-                .try_get_log_entries(next..=applied)
+                .try_get_log_entries(next..=through)
                 .await
                 .map_err(|error| anyhow::anyhow!("read log: {error}"))?
                 .into_iter()
-                .take(MAX_ENTRIES)
+                .take(limit)
                 .collect();
             let (Some(first), Some(last)) = (entries.first(), entries.last()) else {
                 anyhow::ensure!(
-                    self.store
-                        .snapshot_copies(self.shard)
-                        .await?
-                        .iter()
-                        .any(|copy| copy.inc == inc && copy.index >= applied),
+                    self.covers_base(inc, applied).await?,
                     "log entries through {applied} are unavailable and no archived snapshot covers them"
                 );
                 shipped = Some(applied);
@@ -240,11 +226,7 @@ impl Shipper {
             let (first, last) = (first.log_id.index, last.log_id.index);
             if first != next {
                 anyhow::ensure!(
-                    self.store
-                        .snapshot_copies(self.shard)
-                        .await?
-                        .iter()
-                        .any(|copy| copy.inc == inc && copy.index >= first.saturating_sub(1)),
+                    self.covers_base(inc, first.saturating_sub(1)).await?,
                     "log prefix before {first} has no archived snapshot; retry after archiving a covering snapshot"
                 );
                 tracing::warn!(
@@ -254,9 +236,19 @@ impl Shipper {
                     "log before {first} was purged into a snapshot before it shipped"
                 );
             }
-            let bytes = serde_json::to_vec(&entries)?;
+            #[cfg(unix)]
+            if let Some(custody) = self.wal.custody() {
+                custody
+                    .publish(&self.store, self.shard, inc, entries)
+                    .await?;
+            } else {
+                self.store
+                    .put_log(self.shard, inc, first, last, serde_json::to_vec(&entries)?)
+                    .await?;
+            }
+            #[cfg(not(unix))]
             self.store
-                .put_log(self.shard, inc, first, last, bytes)
+                .put_log(self.shard, inc, first, last, serde_json::to_vec(&entries)?)
                 .await?;
             shipped = Some(last);
         }
@@ -266,6 +258,53 @@ impl Shipper {
             state.pending_since = None;
         }
         Ok(shipped.unwrap_or(0))
+    }
+
+    async fn covers_base(&self, inc: u64, index: u64) -> anyhow::Result<bool> {
+        #[cfg(unix)]
+        if let Some(custody) = self.wal.custody() {
+            return custody
+                .covers_base(&self.store, self.shard, inc, index)
+                .await;
+        }
+        Ok(self
+            .store
+            .snapshot_copies(self.shard)
+            .await?
+            .iter()
+            .any(|copy| copy.inc == inc && copy.index >= index))
+    }
+
+    async fn resume_legacy(&self, inc: u64) -> anyhow::Result<Option<u64>> {
+        let ranges = self.store.shipped(self.shard, inc).await?;
+        // Older writers omitted the bootstrap membership at index0.
+        // Backfill its actual WAL entry while a live replica has it;
+        // never infer membership from a later protocol command.
+        if inc == 0 && !ranges.is_empty() && ranges.iter().all(|(first, _)| *first > 0) {
+            let mut wal = self.wal.clone();
+            let bootstrap = wal
+                .try_get_log_entries(0..=0)
+                .await
+                .map_err(|error| anyhow::anyhow!("read bootstrap log: {error}"))?;
+            if bootstrap
+                .first()
+                .is_some_and(|entry| entry.log_id.index == 0)
+            {
+                self.store
+                    .put_log(self.shard, inc, 0, 0, serde_json::to_vec(&bootstrap)?)
+                    .await?;
+            } else {
+                anyhow::ensure!(
+                    self.store
+                        .snapshot_copies(self.shard)
+                        .await?
+                        .iter()
+                        .any(|copy| copy.inc == inc),
+                    "bootstrap membership is absent from archived log and live WAL; recover an archived snapshot or surviving replica before shipping"
+                );
+            }
+        }
+        Ok(ranges.iter().map(|(_, last)| *last).max())
     }
 
     /// Ship through `index` now, unless it already is. `latest` reads the

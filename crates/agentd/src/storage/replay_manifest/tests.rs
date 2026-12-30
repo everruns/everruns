@@ -243,10 +243,12 @@ async fn failed_publication_returns_no_root_and_retry_reuses_orphan_pages() {
     let store = Store::open(&url).unwrap();
     let source: Vec<_> = (0..257).map(pack).collect();
     let prepared = capture::encode(&source, io::sink(), Limits::default()).unwrap();
-    prepared
-        .spool
-        .set_len(20000.min(prepared.spool.metadata().unwrap().len() - 1))
-        .unwrap();
+    {
+        let spool = prepared.spool.lock().unwrap();
+        spool
+            .set_len(20000.min(spool.metadata().unwrap().len() - 1))
+            .unwrap();
+    }
     assert!(prepared.publish(&store).await.is_err());
     assert!(
         store.inner.list(None).try_next().await.unwrap().is_some(),
@@ -379,4 +381,50 @@ async fn cursor_budget_and_forged_chain_counts_fail_closed() {
     cursor.next(&store).await.unwrap();
     cursor.next(&store).await.unwrap();
     assert!(cursor.next(&store).await.is_err());
+}
+
+#[test]
+fn shared_frozen_witness_can_retry_and_visit_concurrently_without_reencoding() {
+    let mut state = ShardState::default();
+    state.sessions.insert(SessionId::new(), image(1025));
+    let prepared =
+        std::sync::Arc::new(encode_state(&state, io::sink(), Limits::default()).unwrap());
+    let mut partial = 0;
+    assert!(
+        prepared
+            .visit_ref(|_| {
+                partial += 1;
+                anyhow::ensure!(partial < 129, "injected interrupted visitor");
+                Ok(())
+            })
+            .is_err()
+    );
+    let workers: Vec<_> = (0..3)
+        .map(|_| {
+            let prepared = prepared.clone();
+            std::thread::spawn(move || {
+                let mut found = BTreeSet::new();
+                prepared
+                    .visit_ref(|pack| {
+                        found.insert(pack);
+                        Ok(())
+                    })
+                    .unwrap();
+                assert_eq!(found, (0..1025).map(pack).collect());
+            })
+        })
+        .collect();
+    for worker in workers {
+        worker.join().unwrap();
+    }
+    let mut found = BTreeSet::new();
+    std::sync::Arc::try_unwrap(prepared)
+        .ok()
+        .unwrap()
+        .visit(|pack| {
+            found.insert(pack);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(found.len(), 1025);
 }

@@ -337,7 +337,7 @@ pub use videos::VideoGeneration;
 
 #[cfg(feature = "local")]
 pub mod local;
-#[cfg(feature = "local")]
+#[cfg(any(feature = "local", feature = "sql-database"))]
 pub mod sqlite;
 #[cfg(feature = "local")]
 pub mod threads;

@@ -2,6 +2,8 @@
 
 pub(crate) mod archive_codec;
 pub(crate) mod archive_write;
+#[cfg(unix)]
+pub(crate) mod custody;
 pub mod packs;
 pub mod payload;
 pub mod prompt_packs;

@@ -95,9 +95,37 @@ pub fn write_metrics(w: &mut crate::prom::Writer) {
 #[derive(Clone)]
 pub struct Batcher {
     tx: mpsc::Sender<(Command, usize, Reply)>,
+    #[cfg(unix)]
+    custody: Option<crate::storage::custody::Producer>,
 }
 
 impl Batcher {
+    /// Constructed only with an explicitly guarded WAL. This does not expose
+    /// an activation flag or change the ordinary legacy Batcher.
+    #[cfg(unix)]
+    pub(crate) fn spawn_guarded(
+        raft: Raft,
+        store: crate::store::Store,
+        custody: &crate::storage::custody::AppendCustody,
+        owner: tokio::runtime::Handle,
+    ) -> Self {
+        let producer = custody.producer(store, raft, owner);
+        let writer = producer.clone();
+        let mut batcher = Self::spawn_with(
+            move |command| {
+                let writer = writer.clone();
+                async move {
+                    writer
+                        .write(command)
+                        .await
+                        .map_err(|error| error.to_string())
+                }
+            },
+            batch_window(),
+        );
+        batcher.custody = Some(producer);
+        batcher
+    }
     pub fn spawn(raft: Raft) -> Self {
         Self::spawn_with(
             move |command| {
@@ -197,12 +225,40 @@ impl Batcher {
                 });
             }
         });
-        Self { tx }
+        Self {
+            tx,
+            #[cfg(unix)]
+            custody: None,
+        }
     }
 
     /// Write `command`, in pieces if it is large, and return its response
     /// and the log index that committed it.
     pub async fn submit(&self, command: Command) -> anyhow::Result<(Response, u64)> {
+        #[cfg(unix)]
+        if let Some(producer) = &self.custody {
+            let mut last = None;
+            for frame in producer.prepare(command).await? {
+                let Command::Part {
+                    seq,
+                    total,
+                    ref data,
+                    ..
+                } = frame
+                else {
+                    anyhow::bail!("native producer returned an unframed command");
+                };
+                let (seq, total, size) = (seq, total, data.len() + 128);
+                let (response, index) = self.submit_one(frame, size).await?;
+                if let Response::Rejected { reason } = &response
+                    && seq + 1 < total
+                {
+                    anyhow::bail!("piece {seq} of a large command: {reason}");
+                }
+                last = Some((response, index));
+            }
+            return last.ok_or_else(|| anyhow::anyhow!("native command has no frames"));
+        }
         let json = serde_json::to_string(&command)?;
         if json.len() <= PART_BYTES {
             return self.submit_one(command, json.len()).await;
