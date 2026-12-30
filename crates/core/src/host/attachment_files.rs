@@ -174,9 +174,10 @@ fn media_type_of(bytes: &[u8]) -> &'static str {
 fn png_is_intact(bytes: &[u8]) -> bool {
     let mut rest = bytes.get(8..).unwrap_or_default();
     while let Some((length, body)) = rest.split_first_chunk::<4>() {
-        // The checksum covers the four-byte chunk type and the data.
-        let covered = u32::from_be_bytes(*length) as usize + 4;
-        let Some((chunk, after)) = body.split_at_checked(covered) else {
+        // The checksum covers the four-byte chunk type and the data. Checked:
+        // on wasm32 a crafted length would wrap to an empty chunk and panic.
+        let covered = (u32::from_be_bytes(*length) as usize).checked_add(4);
+        let Some((chunk, after)) = covered.and_then(|end| body.split_at_checked(end)) else {
             return false;
         };
         let Some((checksum, next)) = after.split_first_chunk::<4>() else {
