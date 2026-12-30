@@ -7,7 +7,11 @@ use std::path::{Path, PathBuf};
 use everruns::sqlite::{self, OptionalExtension, params};
 use uuid::Uuid;
 
+mod actors;
+mod anchors;
+pub(crate) use actors::{Actor, ActorToken};
 mod bases;
+use anchors::Anchors;
 mod batches;
 mod coverage;
 mod dispatch_leases;
@@ -26,6 +30,7 @@ pub(super) use sources::WalPublication;
 pub(super) struct Catalog {
     directory: PathBuf,
     binding: Option<([u8; 16], i64)>,
+    anchors: Option<Anchors>,
     waiters: std::sync::Arc<tokio::sync::Semaphore>,
     scope: Option<[u8; 12]>,
     archive_scan: std::sync::Arc<std::sync::Mutex<super::staging::Scan>>,
@@ -39,6 +44,7 @@ pub(super) struct Gate {
     db: sqlite::Connection,
     _lock: File,
     binding: Option<([u8; 16], i64)>,
+    anchors: Anchors,
     _permit: Option<tokio::sync::OwnedSemaphorePermit>,
     scope: Option<[u8; 12]>,
     pub(in crate::storage::custody) archive_scan:
@@ -82,12 +88,15 @@ impl Catalog {
         // A partially prepared generation must not be mistaken for an active
         // one. Never repair or replace an existing directory during opening.
         std::fs::DirBuilder::new().mode(0o700).create(directory)?;
-        std::fs::DirBuilder::new()
-            .mode(0o700)
-            .create(directory.join("dispatch"))?;
+        for name in ["dispatch", "actors"] {
+            std::fs::DirBuilder::new()
+                .mode(0o700)
+                .create(directory.join(name))?;
+        }
         let mut catalog = Self {
             directory: directory.to_owned(),
             binding: None,
+            anchors: None,
             waiters: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
             scope: None,
             archive_scan: Default::default(),
@@ -101,6 +110,7 @@ impl Catalog {
                 .open(directory.join(name))?
                 .sync_all()?;
         }
+        catalog.anchors = Some(Anchors::capture(directory)?);
         let mut gate = catalog.lock(false)?;
         let tx = gate
             .db
@@ -159,6 +169,7 @@ impl Catalog {
         let mut catalog = Self {
             directory: directory.to_owned(),
             binding: None,
+            anchors: Some(Anchors::capture(directory)?),
             waiters: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
             scope: None,
             archive_scan: Default::default(),
@@ -197,6 +208,10 @@ impl Catalog {
     }
 
     fn lock(&self, validate: bool) -> anyhow::Result<Gate> {
+        let anchors = self
+            .anchors
+            .ok_or_else(|| anyhow::anyhow!("native custody anchors absent"))?;
+        anchors.check(&self.directory)?;
         anyhow::ensure!(
             std::fs::symlink_metadata(&self.directory)?.is_dir(),
             "custody directory invalid"
@@ -245,6 +260,7 @@ impl Catalog {
             _lock: lock,
             db,
             binding: self.binding,
+            anchors,
             _permit: None,
             scope: self.scope,
             archive_scan: self.archive_scan.clone(),
@@ -273,6 +289,7 @@ impl Gate {
         Ok(())
     }
     fn identity(&self) -> anyhow::Result<([u8; 16], i64)> {
+        self.anchors.check(&self.directory)?;
         let (store, epoch): (Vec<u8>, i64) =
             self.db
                 .query_row("SELECT store,epoch FROM metadata", [], |row| {

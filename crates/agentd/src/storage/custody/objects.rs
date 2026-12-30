@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 
 pub(super) struct LocalObjects {
     root: File,
+    device: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,7 +83,8 @@ impl LocalObjects {
             .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
             .open(path)?;
         super::filesystem::require_native(&root)?;
-        Ok(Self { root })
+        let device = root.metadata()?.dev();
+        Ok(Self { root, device })
     }
 
     fn parent(&self, key: &str) -> anyhow::Result<(File, CString)> {
@@ -121,6 +123,10 @@ impl LocalObjects {
                 }
                 result => result?,
             };
+            anyhow::ensure!(
+                parent.metadata()?.dev() == self.device,
+                "custody path crosses its qualified native filesystem"
+            );
         }
         anyhow::bail!("custody key has no file")
     }
@@ -129,6 +135,10 @@ impl LocalObjects {
         let (parent, name) = self.parent(key)?;
         let file = open_at(&parent, &name, false)?;
         let before = Stamp::of(&file)?;
+        anyhow::ensure!(
+            before.device == self.device,
+            "custody referent crosses its qualified native filesystem"
+        );
         file.sync_all()?;
         parent.sync_all()?;
         anyhow::ensure!(
@@ -149,6 +159,10 @@ impl LocalObjects {
         let (parent, name) = self.parent(key)?;
         let file = open_at(&parent, &name, false)?;
         let stamp = Stamp::of(&file)?;
+        anyhow::ensure!(
+            stamp.device == self.device,
+            "custody candidate crosses its qualified native filesystem"
+        );
         anyhow::ensure!(
             stamp.bytes == meta.size
                 && stamp.modified
@@ -229,6 +243,10 @@ impl LocalObjects {
         let (parent, name) = self.parent(key)?;
         let mut actual = open_at(&parent, &name, false)?;
         let before = Stamp::of(&actual)?;
+        anyhow::ensure!(
+            before.device == self.device,
+            "custody publication crosses its qualified native filesystem"
+        );
         anyhow::ensure!(before.bytes == bytes, "existing publication length differs");
         let mut hash = Sha256::new();
         let mut buffer = [0; 64 << 10];

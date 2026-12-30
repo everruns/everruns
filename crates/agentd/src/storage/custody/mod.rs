@@ -2,6 +2,7 @@
 //! The complete opt-in path must mediate admission, source selection and deletion.
 //! Keep this private while integrating those paths and the recovery matrix.
 mod catalog;
+pub(crate) use catalog::{Actor, ActorToken};
 mod command;
 
 /// Persist logical keys, never the deployment's absolute file:// prefix. A

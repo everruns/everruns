@@ -10,6 +10,78 @@ fn count(gate: &Gate, table: &str) -> i64 {
 }
 
 #[test]
+fn a_live_catalogue_handle_cannot_rebind_to_copied_metadata_or_a_replaced_lock_domain() {
+    for replaced in [
+        "root",
+        "catalogue",
+        "gate",
+        "catalog.db",
+        "dispatch",
+        "actors",
+    ] {
+        let parent = tempfile::tempdir().unwrap();
+        let primary = parent.path().join("primary");
+        std::fs::create_dir(&primary).unwrap();
+        let metadata = primary.join(".custody");
+        let catalog = Catalog::create(&metadata).unwrap();
+        let held = catalog.gate().unwrap();
+        let logical = held.identity().unwrap();
+        let saved = parent.path().join("preserved");
+        match replaced {
+            "root" | "catalogue" => {
+                std::fs::rename(
+                    if replaced == "root" {
+                        &primary
+                    } else {
+                        &metadata
+                    },
+                    &saved,
+                )
+                .unwrap();
+                std::fs::create_dir_all(metadata.join("dispatch")).unwrap();
+                std::fs::create_dir(metadata.join("actors")).unwrap();
+                let origin = if replaced == "root" {
+                    saved.join(".custody")
+                } else {
+                    saved.clone()
+                };
+                for name in ["gate", "catalog.db"] {
+                    std::fs::copy(origin.join(name), metadata.join(name)).unwrap();
+                }
+            }
+            "dispatch" | "actors" => {
+                std::fs::rename(metadata.join(replaced), &saved).unwrap();
+                std::fs::create_dir(metadata.join(replaced)).unwrap();
+            }
+            name => {
+                std::fs::rename(metadata.join(name), &saved).unwrap();
+                std::fs::copy(&saved, metadata.join(name)).unwrap();
+            }
+        }
+        assert!(
+            held.identity().is_err(),
+            "an owned Gate must notice replaced {replaced}, even with the same logical UUID/epoch"
+        );
+        drop(held);
+        assert!(
+            catalog.gate().is_err(),
+            "an old handle cannot silently join the replacement lock domain"
+        );
+        // Explicit quiesced reopen binds the new native identities. This is
+        // logical-metadata portability, not activation/backup consistency proof.
+        assert_eq!(
+            Catalog::open(&metadata)
+                .unwrap()
+                .gate()
+                .unwrap()
+                .identity()
+                .unwrap(),
+            logical
+        );
+    }
+}
+
+#[test]
 fn reopening_never_recreates_missing_or_unknown_metadata() {
     let parent = tempfile::tempdir().unwrap();
     let path = parent.path().join("custody");

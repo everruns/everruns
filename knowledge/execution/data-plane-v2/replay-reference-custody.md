@@ -161,6 +161,22 @@ catalogue reopen. A replaced directory inode cannot inherit that deletion
 authority. Counts distinguish removed link bytes from unique physical-block
 reclaim. This does not enable cleanup for the ordinary legacy/default collector.
 
+Live native catalogue handles now pin the actual root, metadata, lock, database
+and lease-directory inode domains. A copied logical UUID/epoch cannot silently
+rebind an existing handle. Explicit quiesced reopen remains a separate lower
+level operation; it is not a backup consistency or activation proof. Native
+object operations also refuse descendants on another filesystem.
+
+The private actor primitive adds bounded immutable boot tokens and actual
+process-shared exclusive slot ownership. Slots exclude a second live owner of
+the same shard/node across incarnations. Observation does not create files or
+wait for the catalogue writer lock; copied/self-reported tokens, missing owners,
+stale boots and replaced/symlinked slots fail proof. An actual controlled child
+process fixture verifies kernel-owner loss and successor acquisition while
+Queued reference custody survives. This is liveness, not authentication or a
+durable command outcome. Raft transport, active-incarnation, normal Node and
+all-member/mixed-mode activation remain separate integration gates.
+
 ## What must be live
 
 The deletion proof is the union of every retained snapshot, the WAL needed from
