@@ -19,6 +19,7 @@ pub(super) async fn write(
     // No object read, sync or deletion runs on a Tokio async worker.
     let (gate, parts, leases) = tokio::task::spawn_blocking(move || {
         let mut gate = gate;
+        gate.require_store(&store)?;
         let objects = super::objects::LocalObjects::open(&store)?;
         gate.validate_objects(&objects, &parts, 65_536)?;
         let leases = gate.dispatch_leases(&parts)?;

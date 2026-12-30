@@ -21,11 +21,11 @@ pub(super) fn schema(tx: &sqlite::QueryConnection) -> anyhow::Result<()> {
              first_index INTEGER NOT NULL CHECK(first_index>=0),
              last_index INTEGER NOT NULL CHECK(last_index>=first_index),
              live INTEGER NOT NULL CHECK(live IN(0,1)),stored INTEGER);
-         CREATE TABLE source_refs(
+         CREATE TABLE source_parents(
              source TEXT NOT NULL REFERENCES sources(name) ON DELETE CASCADE,
-             object TEXT NOT NULL, through_index INTEGER NOT NULL,
-             PRIMARY KEY(source,object));
-         CREATE INDEX source_object ON source_refs(object);
+             intent BLOB NOT NULL REFERENCES intents(id),through_index INTEGER NOT NULL,
+             PRIMARY KEY(source,intent));
+         CREATE INDEX source_parent_intent ON source_parents(intent,source);
          CREATE TABLE source_frames(
              source TEXT NOT NULL REFERENCES sources(name) ON DELETE CASCADE,
              intent BLOB NOT NULL, seq INTEGER NOT NULL, assigned BLOB NOT NULL CHECK(length(assigned)=24),
@@ -46,7 +46,7 @@ pub(super) fn validate(db: &sqlite::QueryConnection) -> anyhow::Result<()> {
     db.prepare(
         "SELECT name,sha256,bytes,scope,first_index,last_index,live,stored FROM sources LIMIT 0",
     )?;
-    db.prepare("SELECT source,object,through_index FROM source_refs LIMIT 0")?;
+    db.prepare("SELECT source,intent,through_index FROM source_parents LIMIT 0")?;
     db.prepare("SELECT source,intent,seq,assigned FROM source_frames LIMIT 0")?;
     db.prepare("SELECT source,scope,idx,log,entry_sha FROM source_entries LIMIT 0")?;
     Ok(())
@@ -158,19 +158,16 @@ impl Gate {
                 copy.walk(command, entry.log_id, 0, &mut 4096)?;
             }
         }
-        // A multipart command repeats its closure in many frames. Copy once
-        // per intent/source, rather than O(frames * closure) SQL work.
-        let mut remaining = 65_536;
+        // Sources own the immutable admitted parent, not another copy of its
+        // full closure for every frame/range. The indexed parent FK prevents
+        // metadata reaping while any retained source still needs those roots.
+        anyhow::ensure!(
+            copy.intents.len() <= 65_536,
+            "source parent budget exceeded"
+        );
         for (id, through) in copy.intents {
-            let count: u32 = tx.query_row(
-                "SELECT count(*) FROM dependencies WHERE intent=?1",
-                params![id.as_bytes()],
-                |r| r.get(0),
-            )?;
-            anyhow::ensure!(count <= remaining, "source reference budget exceeded");
-            remaining -= count;
-            tx.execute("INSERT INTO source_refs SELECT ?1,object,?3 FROM dependencies WHERE intent=?2
-                ON CONFLICT(source,object) DO UPDATE SET through_index=max(through_index,excluded.through_index)",params![name,id.as_bytes(),i64::try_from(through)?])?;
+            tx.execute("INSERT INTO source_parents VALUES(?1,?2,?3)
+                ON CONFLICT(source,intent) DO UPDATE SET through_index=max(through_index,excluded.through_index)",params![name,id.as_bytes(),i64::try_from(through)?])?;
         }
         tx.commit()?;
         Ok(())

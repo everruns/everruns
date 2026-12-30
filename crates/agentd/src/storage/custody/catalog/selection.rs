@@ -118,7 +118,7 @@ impl Gate {
         // Includes logical entries in a physical boundary range ending at the
         // base. Its file may remain for bootstrap, but those entries no longer
         // own history; typed base refs/assembly-parent witnesses own it now.
-        tx.execute("DELETE FROM source_refs WHERE through_index<=?2 AND source IN(SELECT name FROM sources WHERE scope=?1)",params![&scope,first])?;
+        tx.execute("DELETE FROM source_parents WHERE through_index<=?2 AND source IN(SELECT name FROM sources WHERE scope=?1)",params![&scope,first])?;
         tx.commit()?;
         // Bounded physical range retirement. Metadata survives an unlink
         // failure, and a crash after unlink is an idempotent expired-row case.

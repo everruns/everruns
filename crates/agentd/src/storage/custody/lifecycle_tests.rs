@@ -459,6 +459,86 @@ async fn normal_shipper_transfers_multipart_custody_and_resumes_only_the_selecte
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn normal_batcher_captures_before_fragmenting_and_replays_its_actual_grouped_entries() {
+    let primary = tempfile::tempdir().unwrap();
+    let local = tempfile::tempdir().unwrap();
+    let local_path = local.path().to_owned();
+    let live = Live::open(local.path(), primary.path()).await;
+    let session = SessionId::new();
+    let mut pack = crate::packs::PackBuilder::new(crate::packs::PackId::new(0, 0, 1));
+    let segment = pack.add(&[event(session, 1)], 0).unwrap();
+    live.store.put_pack(pack).await.unwrap();
+    let batcher = crate::batch::Batcher::spawn_guarded(
+        live.raft.clone(),
+        live.store.clone(),
+        live.wal.custody().unwrap(),
+        tokio::runtime::Handle::current(),
+    );
+    let mut tasks = tokio::task::JoinSet::new();
+    for n in 1..=8 {
+        let batcher = batcher.clone();
+        tasks.spawn(async move { batcher.submit(Command::FeedAcked { through: (n, 0) }).await });
+    }
+    let importer = batcher.clone();
+    tasks.spawn(async move {
+        importer
+            .submit(Command::Import {
+                session,
+                image: Box::new(crate::state::SessionState {
+                    generation: 1,
+                    segments: vec![segment],
+                    definition: Arc::new(serde_json::json!({"synthetic":"🙂".repeat(12_000)})),
+                    ..Default::default()
+                }),
+            })
+            .await
+    });
+    while let Some(done) = tasks.join_next().await {
+        let (response, index) = done.unwrap().unwrap();
+        assert!(matches!(response, crate::state::Response::Ok));
+        assert!(index > 0);
+    }
+    let (_, last) = batcher
+        .submit(Command::FeedAcked { through: (99, 0) })
+        .await
+        .unwrap();
+    assert_eq!(
+        live.shared.state.read().sessions[&session].segments,
+        [segment]
+    );
+    assert!(live.shared.state.read().parts.is_empty());
+    let shipper = crate::ship::Shipper::new(live.store.clone(), 0, live.wal.clone());
+    shipper
+        .flush(last, 0, || {
+            live.shared.state.read().last_applied.unwrap().index
+        })
+        .await
+        .unwrap();
+    let view = super::backend::guarded(&live.store, &live.catalog).unwrap();
+    live.raft.shutdown().await.unwrap();
+    drop((batcher, shipper, live));
+    local.close().unwrap();
+    assert!(!local_path.exists());
+    for _ in 0..2 {
+        let restored = crate::restore::state_at_known_tip(
+            &view,
+            0,
+            crate::restore::ShippedTip {
+                incarnation: 0,
+                last_index: last,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(restored.last, last);
+        assert_eq!(restored.state.sessions[&session].segments, [segment]);
+        assert!(restored.state.parts.is_empty());
+        assert_eq!(restored.state.feed.acked, (99, 0));
+        assert_eq!(view.load(session, &[segment], 1, 1).await.unwrap().len(), 1);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fencing_cannot_make_an_already_enqueued_unassigned_write_fatal() {
     for cancelled in [false, true] {
         let primary = tempfile::tempdir().unwrap();

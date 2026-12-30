@@ -133,6 +133,23 @@ repeats primary-only recovery with the admitted history. Default WALs still use
 the unchanged legacy publication/selection contract. Ordinary Node construction
 does not yet choose this private native mode.
 
+The private guarded Batcher captures the full typed command before splitting it,
+then uses ordinary bounded group commit and the owning-runtime dispatch adapter.
+It partitions unusually large aggregate referent work before admission, preserving
+responses/order without retrying a domain command. Root closures are stored once
+per admitted parent: source ranges retain indexed parent custody instead of
+copying every dependency for every fragment. Their foreign-key ownership prevents
+premature metadata removal. The real grouped-write fixture covers parallel short
+commands, a UTF-8 multipart import and repeat primary-only recovery.
+
+Preparation has two owned encoding slots plus a byte quota retained for the
+prepared stream's lifetime. A completed encoding keeps its slot while waiting
+for byte capacity; cancellation cannot leave unbounded bodies outside the quota.
+The bounded encoder caps allocation growth as well as output length. These are
+admission accounting limits and small-fixture lifecycle proofs, not a production
+RSS or throughput measurement. Ordinary Node startup still needs its complete
+capability, generation, recovery and source-adapter activation contract.
+
 ## What must be live
 
 The deletion proof is the union of every retained snapshot, the WAL needed from
@@ -163,9 +180,10 @@ adapter and proof before it participates in the new epoch.
 The typed manifest must be prepared before a reference-bearing proposal can
 become a Raft entry, not merely when an already-committed range is shipped.
 Publishing roots in `put_log` alone leaves an unsafe commit-to-shipment interval.
-The [batcher](../../../crates/agentd/src/raft/batch.rs) currently serializes the
-whole typed command before cutting it into opaque pieces. That is the capture
-point, but not yet the durable handoff.
+The default [batcher](../../../crates/agentd/src/raft/batch.rs) serializes the
+whole typed command before cutting it into opaque pieces. Its private guarded
+constructor now qualifies this capture and durable enqueue handoff, but ordinary
+Node construction does not enable it.
 
 The next wire increment must bind the full command manifest to its exact
 serialization and every ordered fragment. Assemblies must retain that witness

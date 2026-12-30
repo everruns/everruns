@@ -8,6 +8,7 @@ use everruns::sqlite::{self, OptionalExtension, params};
 use uuid::Uuid;
 
 mod bases;
+mod batches;
 mod coverage;
 mod dispatch_leases;
 pub(in crate::storage::custody) use dispatch_leases::ActiveDispatch;
@@ -397,7 +398,7 @@ impl Gate {
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM dependencies d JOIN intents i ON i.id=d.intent
              WHERE d.object=?1 AND i.phase IN (1,2)) OR
-             EXISTS(SELECT 1 FROM source_refs WHERE object=?1) OR
+             EXISTS(SELECT 1 FROM dependencies d JOIN source_parents p ON p.intent=d.intent WHERE d.object=?1) OR
              EXISTS(SELECT 1 FROM base_refs WHERE object=?1) OR
              EXISTS(SELECT 1 FROM pin_refs WHERE object=?1)",
                 params![object],

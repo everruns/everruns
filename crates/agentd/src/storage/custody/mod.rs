@@ -22,7 +22,9 @@ mod dispatch;
 mod filesystem;
 mod objects;
 mod pins;
+mod producer;
 mod publication;
+pub(crate) use producer::Producer;
 mod snapshot;
 pub(crate) use append::AppendCustody;
 

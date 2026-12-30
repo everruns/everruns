@@ -10,6 +10,14 @@ impl AppendCustody {
     pub(super) fn new(catalog: Catalog) -> Self {
         Self { catalog }
     }
+    pub(crate) fn producer(
+        &self,
+        store: crate::store::Store,
+        raft: crate::types::Raft,
+        owner: tokio::runtime::Handle,
+    ) -> super::Producer {
+        super::Producer::new(self.catalog.clone(), store, raft, owner)
+    }
     pub(crate) fn validate(&self, entries: &[crate::types::Entry]) -> std::io::Result<()> {
         self.catalog
             .gate()

@@ -196,13 +196,24 @@ impl Shipper {
         };
         while shipped.is_none_or(|last| last < applied) {
             let next = shipped.map_or(0, |last| last + 1);
+            let limit = MAX_ENTRIES;
+            #[cfg(unix)]
+            let limit = if self.wal.custody().is_some() {
+                // Native mode uses framed 64KiB group-commit entries. Bound
+                // transport bytes and parent bookkeeping before reading WAL;
+                // splitting a shipment never re-dispatches a domain command.
+                128
+            } else {
+                limit
+            };
+            let through = applied.min(next.saturating_add(limit as u64 - 1));
             let mut wal = self.wal.clone();
             let entries: Vec<Entry> = wal
-                .try_get_log_entries(next..=applied)
+                .try_get_log_entries(next..=through)
                 .await
                 .map_err(|error| anyhow::anyhow!("read log: {error}"))?
                 .into_iter()
-                .take(MAX_ENTRIES)
+                .take(limit)
                 .collect();
             let (Some(first), Some(last)) = (entries.first(), entries.last()) else {
                 anyhow::ensure!(

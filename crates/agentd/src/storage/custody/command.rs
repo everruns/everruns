@@ -23,6 +23,18 @@ impl Write for Limited {
         if bytes.len() > self.limit.saturating_sub(self.bytes.len()) {
             return Err(io::Error::other("custody command byte budget exceeded"));
         }
+        let required = self.bytes.len() + bytes.len();
+        if required > self.bytes.capacity() {
+            let capacity = self
+                .bytes
+                .capacity()
+                .saturating_mul(2)
+                .max(required)
+                .min(self.limit);
+            self.bytes
+                .try_reserve_exact(capacity - self.bytes.len())
+                .map_err(io::Error::other)?;
+        }
         self.bytes.extend_from_slice(bytes);
         Ok(bytes.len())
     }
@@ -32,6 +44,18 @@ impl Write for Limited {
 }
 
 impl PreparedCommand {
+    pub(in crate::storage::custody) fn queued_kib(&self) -> anyhow::Result<u32> {
+        // Bounded admission accounting, not a process RSS measurement. Besides
+        // the actual encoded bytes, reserve for the capped page descriptors
+        // and contextual legacy-key set retained until registration finishes.
+        let reserved = self
+            .json
+            .capacity()
+            .checked_add(64 << 10)
+            .and_then(|bytes| bytes.checked_add(self.legacy.len().checked_mul(128)?))
+            .ok_or_else(|| anyhow::anyhow!("native preparation budget overflow"))?;
+        Ok(u32::try_from(reserved.div_ceil(1024))?)
+    }
     /// The one JSON allocation is the command Batcher already needs to split.
     /// Capture pages spool independently; no second serialization or full JSON
     /// copy. This must run on the producer's blocking serialization worker.
@@ -119,7 +143,7 @@ impl PreparedCommand {
 
 /// Exactly one original JSON buffer; emitted pieces are individually bounded
 /// by the existing batcher's part limit and its bounded pending channel.
-pub(super) struct FrameStream {
+pub(crate) struct FrameStream {
     json: String,
     pub(super) intent: Intent,
     total: u32,
