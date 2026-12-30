@@ -62,6 +62,9 @@ assert_eq!(GitHubScoutCapability.id(), "github_scout");
 Capability config (`GitHubConfig`), both off by default:
 
 - `allow_pull_requests`: offer `create_github_pull_request`.
+- `allow_merge`: offer `mark_github_pull_request_ready`,
+  `merge_github_pull_request` and `merge_github_branch`. The last lands a pushed
+  branch where the repository has pull requests turned off on GitHub.
 - `private_issues_only`: `upsert_github_issue` refuses public repositories.
 
 All of them authenticate as the session's `github` connection. For an agent with

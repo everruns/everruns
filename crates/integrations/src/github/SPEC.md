@@ -10,7 +10,9 @@ The GitHub integration contributes three capabilities: `github`, with host-facin
 - `upsert_github_issue` keys an issue by `<!-- everruns:finding:<fingerprint> -->` at the start of a bot-authored issue body among the newest 1,000 issues: open is updated, closed is left alone, missing is created. With `private_issues_only` it refuses public repositories.
 - `create_github_pull_request` exists only with `allow_pull_requests: true`. Head must be a branch of the same repository; draft by default; an open pull request from the same head is returned instead of a second one.
 - Only `Bot`-authored comments, reviews and issues are matched against markers, so a person cannot suppress a finding by pasting a marker.
-- Tools act as the identity in `acts_as` (`agent` default, `person`, `person_or_agent`) through `get_github_token`, and each call's token is limited to the one repository it names and that tool's permissions (read tools `pull_requests: read`; comment `issues` + `pull_requests: write`; review `pull_requests: write`; issue `issues: write`; pull request `pull_requests: write` + `contents: read`).
+- `merge_github_branch` exists only with `allow_merge: true`. It lands a pushed branch on the default branch of a repository whose Pull requests feature is off on GitHub, read on every call and failing closed. Fast-forward only, at the named head commit, refused while a check on that commit fails or runs. No setting names a repository.
+
+- Tools act as the identity in `acts_as` (`agent` default, `person`, `person_or_agent`) through `get_github_token`, and each call's token is limited to the one repository it names and that tool's permissions (read tools `pull_requests: read`; comment `issues` + `pull_requests: write`; review `pull_requests: write`; issue `issues: write`; pull request `pull_requests: write` + `contents: read`; branch merge `contents: write` + `checks: read`).
 - Arguments are validated (`owner/repo`, positive number) before any token is resolved or request sent.
 - Diffs are capped on a UTF-8 boundary; the result reports total size and truncation.
 

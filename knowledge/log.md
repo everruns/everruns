@@ -2,6 +2,9 @@
 
 ## 2026-12-29
 
+- [GitHub model](integrations/github-model.md): an agent that may merge lands its branch directly
+  where the repository has pull requests turned off; no agent config names a repository.
+  Threat TM-GHAPP-016.
 - [Durable execution guarantees](framework/durable-execution-guarantees.md): a test loses the executor
   at every stored write of a turn and checks the outcome of the resumed turn.
 - [Archived snapshot readers](execution/data-plane-v2/archived-restore.md): an explicit local-only compressed archive writer stages and verifies before durable create-only publication; plain defaults and Raft checkpoint encoding stay unchanged.

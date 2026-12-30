@@ -30,7 +30,10 @@ The built-in [Coding](/built-ins/harnesses/coding/) harness includes it.
 
 Commits, diffs, merges and rebases are ordinary git in the shell. Open the pull
 request with `create_github_pull_request` from the
-[GitHub](/capabilities/github/) capability.
+[GitHub](/capabilities/github/) capability. A repository with pull requests
+turned off takes the branch through
+[`merge_github_branch`](/capabilities/github/#repositories-without-pull-requests)
+instead.
 
 ## Configuration
 

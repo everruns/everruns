@@ -210,6 +210,12 @@ Cases the list did not name, which the model also has to carry:
   that changes a protected branch. GitHub's `mergeable_state` decides, not the
   model: only `clean` merges, only at the head commit the agent named, with no
   override. Merging asks `contents: write`.
+- **An agent that lands work where pull requests are off**: the same
+  `allow_merge` adds `merge_github_branch`. The switch says whether an agent may
+  land changes; the repository's own Pull requests setting on GitHub says how.
+  No agent config names a repository, so the two cannot drift apart (owner
+  decision, 2026-12-29). The setting is read on every call and fails closed, so
+  the tool never goes around the review of a repository that has one.
 - **Public repositories**: no identity at all; uses that only read public
   repositories skip resolution, as `git_fetch` already does.
 - **Plugin marketplaces and git sources fetched from GitHub**
