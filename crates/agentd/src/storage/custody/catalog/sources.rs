@@ -30,6 +30,7 @@ pub(super) fn schema(tx: &sqlite::QueryConnection) -> anyhow::Result<()> {
              source TEXT NOT NULL REFERENCES sources(name) ON DELETE CASCADE,
              intent BLOB NOT NULL, seq INTEGER NOT NULL, assigned BLOB NOT NULL CHECK(length(assigned)=24),
              PRIMARY KEY(source,intent,seq));
+         CREATE INDEX source_frame_identity ON source_frames(intent,seq,assigned,source);
          CREATE TABLE source_entries(
              source TEXT NOT NULL REFERENCES sources(name) ON DELETE CASCADE,
              scope BLOB NOT NULL CHECK(length(scope)=12),
@@ -216,6 +217,37 @@ impl Gate {
             "command does not have complete durable primary custody"
         );
         Ok(())
+    }
+
+    /// A bounded actual publication supplied this source's frame identities.
+    /// Complete only parents whose EVERY admitted frame has a live exact
+    /// primary owner, including frames in earlier multipart-prefix sources.
+    pub(in crate::storage::custody) fn complete_source(
+        &self,
+        name: &str,
+        now: i64,
+    ) -> anyhow::Result<usize> {
+        self.identity()?;
+        let live: bool = self.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sources WHERE name=?1 AND live=1 AND scope IS ?2)",
+            params![name, self.scope.as_ref().map(|s| s.as_slice())],
+            |r| r.get(0),
+        )?;
+        anyhow::ensure!(live, "completion source is not live in this stream");
+        self.db
+            .execute(
+                "UPDATE intents SET phase=4,touched_at=?2
+             WHERE phase=1 AND frame_count>0 AND next_frame=frame_count
+             AND store=(SELECT store FROM metadata) AND epoch=(SELECT epoch FROM metadata)
+             AND scope IS ?3 AND id IN(SELECT intent FROM source_frames WHERE source=?1)
+             AND NOT EXISTS(SELECT 1 FROM frames f WHERE f.intent=intents.id AND
+                 (f.assigned IS NULL OR NOT EXISTS(
+                    SELECT 1 FROM source_frames sf JOIN sources s ON s.name=sf.source
+                    WHERE sf.intent=f.intent AND sf.seq=f.seq AND sf.assigned=f.assigned
+                    AND s.scope=intents.scope AND s.live=1)))",
+                params![name, now, self.scope.as_ref().map(|s| s.as_slice())],
+            )
+            .map_err(Into::into)
     }
 }
 

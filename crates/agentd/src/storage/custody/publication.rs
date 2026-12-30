@@ -73,6 +73,7 @@ pub(super) async fn log(
     let store = store.clone();
     tokio::task::spawn_blocking(move || {
         let mut gate = gate;
+        gate.require_store(&store)?;
         gate.verify_scope(shard, incarnation)?;
         anyhow::ensure!(
             !entries.is_empty() && entries.len() <= 4096,

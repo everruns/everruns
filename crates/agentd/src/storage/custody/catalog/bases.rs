@@ -44,6 +44,7 @@ impl Gate {
         captured: Captured,
         max_objects: usize,
     ) -> anyhow::Result<BaseTicket> {
+        self.require_store(store)?;
         let Captured {
             packs,
             legacy,

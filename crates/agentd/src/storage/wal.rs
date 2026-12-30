@@ -443,6 +443,11 @@ impl Wal {
         self
     }
 
+    #[cfg(unix)]
+    pub(crate) fn custody(&self) -> Option<&crate::storage::custody::AppendCustody> {
+        self.custody.as_ref()
+    }
+
     /// Buffer `entries` and queue `ack` for the next group fsync.
     fn write_entries(&self, entries: impl IntoIterator<Item = Entry>, ack: Ack) -> io::Result<()> {
         let entries: Vec<_> = entries.into_iter().collect();

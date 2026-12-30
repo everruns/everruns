@@ -62,32 +62,11 @@ impl Catalog {
         &self,
         store: &crate::store::Store,
     ) -> anyhow::Result<()> {
-        use std::os::unix::fs::MetadataExt;
-        let backend = store
-            .local_archives
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("native store required"))?;
-        let root = backend.path_to_filesystem(&store.key(""))?;
-        let expected = std::fs::metadata(
-            self.directory
-                .parent()
-                .ok_or_else(|| anyhow::anyhow!("catalogue parent absent"))?,
-        )?;
-        let actual = std::fs::metadata(root)?;
-        let directory = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
-            .open(&self.directory)?
-            .metadata()?;
-        anyhow::ensure!(
-            expected.dev() == actual.dev()
-                && expected.ino() == actual.ino()
-                && directory.dev() == actual.dev(),
-            "catalogue belongs to another native root"
-        );
+        require_store_root(&self.directory, store)?;
         self.gate()?.identity()?;
         Ok(())
     }
+
     /// Called only by explicit generation preparation, never default Store::open.
     pub(super) fn create(directory: &Path) -> anyhow::Result<Self> {
         super::filesystem::require_native(&File::open(
@@ -468,3 +447,44 @@ impl Gate {
 
 #[cfg(test)]
 mod tests;
+
+fn require_store_root(directory: &Path, store: &crate::store::Store) -> anyhow::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let backend = store
+        .local_archives
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("native store required"))?;
+    let root = backend.path_to_filesystem(&store.key(""))?;
+    let expected = std::fs::metadata(
+        directory
+            .parent()
+            .ok_or_else(|| anyhow::anyhow!("catalogue parent absent"))?,
+    )?;
+    let actual = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(root)?
+        .metadata()?;
+    let metadata = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(directory)?
+        .metadata()?;
+    anyhow::ensure!(
+        expected.dev() == actual.dev()
+            && expected.ino() == actual.ino()
+            && metadata.dev() == actual.dev(),
+        "catalogue belongs to another native root"
+    );
+    Ok(())
+}
+
+impl Gate {
+    pub(in crate::storage::custody) fn require_store(
+        &self,
+        store: &crate::store::Store,
+    ) -> anyhow::Result<()> {
+        self.identity()?;
+        require_store_root(&self.directory, store)
+    }
+}

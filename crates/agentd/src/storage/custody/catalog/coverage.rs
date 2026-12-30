@@ -9,6 +9,9 @@ pub(super) fn schema(db: &sqlite::QueryConnection) -> anyhow::Result<()> {
         PRIMARY KEY(scope,first_index));")?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
 pub(super) fn validate(db: &sqlite::QueryConnection) -> anyhow::Result<()> {
     db.prepare("SELECT scope,first_index,last_index FROM coverage LIMIT 0")?;
     Ok(())
@@ -44,6 +47,40 @@ pub(super) fn published(
 }
 
 impl Gate {
+    pub(in crate::storage::custody) fn covers_base(&self, index: u64) -> anyhow::Result<bool> {
+        let (_, _, scope) = self.frame_identity()?;
+        self.db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM bases WHERE scope=?1 AND live=1 AND idx>=?2)",
+                params![&scope, i64::try_from(index)?],
+                |row| row.get(0),
+            )
+            .map_err(Into::into)
+    }
+
+    /// Resume only a selected base plus its contiguous live WAL prefix. A
+    /// later disjoint range is not evidence that the missing middle shipped.
+    pub(in crate::storage::custody) fn primary_tip(&self) -> anyhow::Result<Option<u64>> {
+        let (_, _, scope) = self.frame_identity()?;
+        let base: Option<i64> = self.db.query_row(
+            "SELECT max(idx) FROM bases WHERE scope=?1 AND live=1",
+            params![&scope],
+            |r| r.get(0),
+        )?;
+        let next = base.map_or(Some(0), |base| base.checked_add(1));
+        let Some(next) = next else {
+            return base.map(u64::try_from).transpose().map_err(Into::into);
+        };
+        let tail: Option<i64> = self.db.query_row(
+            "SELECT max(last_index) FROM coverage WHERE scope=?1 AND first_index<=?2 AND last_index>=?2",
+            params![&scope, next], |r| r.get(0),
+        )?;
+        tail.or(base)
+            .map(u64::try_from)
+            .transpose()
+            .map_err(Into::into)
+    }
+
     pub(in crate::storage::custody) fn durable_through(
         &self,
         through: LogId,

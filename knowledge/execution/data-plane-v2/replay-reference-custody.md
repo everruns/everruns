@@ -122,6 +122,17 @@ integration and the full transition matrix remain required before activation.
 No native custody option, sparse timer, network-filesystem contract or remote
 store behavior is enabled by these helpers.
 
+The ordinary Shipper now uses the native custody adapter when its WAL was
+explicitly constructed in that mode. Resume is a selected base plus continuous
+live primary coverage, not the largest listed range. Applied WAL publication
+transfers only fully shipped multipart parents; prefix shipment cannot complete
+one. The native-store inode binding is checked before source publication.
+The real Shipper fixture injects an unqualified later file, resets progress,
+ships a completed multipart import, removes every local checkpoint/WAL and
+repeats primary-only recovery with the admitted history. Default WALs still use
+the unchanged legacy publication/selection contract. Ordinary Node construction
+does not yet choose this private native mode.
+
 ## What must be live
 
 The deletion proof is the union of every retained snapshot, the WAL needed from

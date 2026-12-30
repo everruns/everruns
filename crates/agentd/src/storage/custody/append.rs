@@ -17,6 +17,66 @@ impl AppendCustody {
             .map_err(std::io::Error::other)
     }
 
+    pub(crate) async fn primary_tip(
+        &self,
+        store: &crate::store::Store,
+        shard: u32,
+        inc: u64,
+    ) -> anyhow::Result<Option<u64>> {
+        let gate = self.catalog.acquire().await?;
+        let store = store.clone();
+        tokio::task::spawn_blocking(move || {
+            gate.require_store(&store)?;
+            gate.verify_scope(shard, inc)?;
+            gate.primary_tip()
+        })
+        .await?
+    }
+
+    pub(crate) async fn covers_base(
+        &self,
+        store: &crate::store::Store,
+        shard: u32,
+        inc: u64,
+        index: u64,
+    ) -> anyhow::Result<bool> {
+        let gate = self.catalog.acquire().await?;
+        let store = store.clone();
+        tokio::task::spawn_blocking(move || {
+            gate.require_store(&store)?;
+            gate.verify_scope(shard, inc)?;
+            gate.covers_base(index)
+        })
+        .await?
+    }
+
+    /// Called only by Shipper after reading its applied prefix from the same
+    /// guarded WAL. A linked file or pending source cannot advance progress.
+    pub(crate) async fn publish(
+        &self,
+        store: &crate::store::Store,
+        shard: u32,
+        inc: u64,
+        entries: Vec<crate::types::Entry>,
+    ) -> anyhow::Result<()> {
+        let first = entries
+            .first()
+            .ok_or_else(|| anyhow::anyhow!("empty shipment"))?
+            .log_id
+            .index;
+        let last = entries
+            .last()
+            .ok_or_else(|| anyhow::anyhow!("empty shipment"))?
+            .log_id
+            .index;
+        let name = super::relative(store, &store.log_key(shard, inc, first, last))?;
+        super::publication::log(&self.catalog, store, shard, inc, entries).await?;
+        let gate = self.catalog.acquire().await?;
+        tokio::task::spawn_blocking(move || gate.complete_source(&name, crate::node::now_ms()))
+            .await??;
+        Ok(())
+    }
+
     /// A checkpoint is local durability, not proof that primary recovery can
     /// bridge it. Wait outside the WAL I/O mutex and the store Gate so shipping
     /// can catch up. Cancellation leaves the original local log intact.

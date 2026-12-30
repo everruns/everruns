@@ -320,6 +320,145 @@ fn event(session: SessionId, seq: i32) -> Event {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn normal_shipper_transfers_multipart_custody_and_resumes_only_the_selected_prefix() {
+    let primary = tempfile::tempdir().unwrap();
+    let local = tempfile::tempdir().unwrap();
+    let local_path = local.path().to_owned();
+    let live = Live::open(local.path(), primary.path()).await;
+    let session = SessionId::new();
+    let mut pack = crate::packs::PackBuilder::new(crate::packs::PackId::new(0, 0, 1));
+    let segment = pack.add(&[event(session, 1)], 0).unwrap();
+    live.store.put_pack(pack).await.unwrap();
+    let command = Command::Import {
+        session,
+        image: Box::new(crate::state::SessionState {
+            generation: 1,
+            segments: vec![segment],
+            definition: Arc::new(serde_json::json!({"synthetic":"x".repeat(40_000)})),
+            ..Default::default()
+        }),
+    };
+    let (id, mut frames) = {
+        let mut gate = live.catalog.gate().unwrap();
+        let stream = PreparedCommand::encode(&command, 10, 100, 1 << 20, 100)
+            .unwrap()
+            .framed(&live.store, &mut gate, 10, 100, 32 * 1024, 100)
+            .unwrap();
+        (stream.intent.id, stream.collect::<Vec<_>>().into_iter())
+    };
+    let first = frames.next().unwrap();
+    let (_, prefix) = dispatch::write(
+        &live.catalog,
+        &live.store,
+        &live.raft,
+        vec![first],
+        11,
+        &tokio::runtime::Handle::current(),
+    )
+    .await
+    .unwrap();
+    assert!(live.shared.state.read().parts.contains_key(&id));
+    let shipper = crate::ship::Shipper::new(live.store.clone(), 0, live.wal.clone());
+    assert_eq!(shipper.ship(prefix, 0).await.unwrap(), prefix);
+    assert_eq!(
+        live.catalog.gate().unwrap().phase(id).unwrap(),
+        Some(super::catalog::Phase::Queued),
+        "shipping a prefix is not completing the multipart parent"
+    );
+
+    // An unqualified linked range beyond the applied prefix must not become
+    // a shipment receipt after leadership/reset. No such entry is in Raft.
+    let future = prefix + 1000;
+    live.store
+        .put_log(
+            0,
+            0,
+            future,
+            future,
+            serde_json::to_vec(&vec![crate::types::Entry {
+                log_id: openraft::LogId::new(openraft::CommittedLeaderId::new(1, 1), future),
+                payload: openraft::EntryPayload::Normal(Command::FeedAcked { through: (99, 0) }),
+            }])
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    shipper.reset();
+    assert_eq!(shipper.ship(prefix, 0).await.unwrap(), prefix);
+    let mut last = prefix;
+    for frame in frames {
+        (_, last) = dispatch::write(
+            &live.catalog,
+            &live.store,
+            &live.raft,
+            vec![frame],
+            12,
+            &tokio::runtime::Handle::current(),
+        )
+        .await
+        .unwrap();
+    }
+    assert!(last > prefix);
+    shipper
+        .flush(last, 0, || {
+            live.shared.state.read().last_applied.unwrap().index
+        })
+        .await
+        .unwrap();
+    assert_eq!(shipper.shipped(), Some(last));
+    assert_eq!(
+        live.catalog.gate().unwrap().phase(id).unwrap(),
+        Some(super::catalog::Phase::Complete),
+        "the normal shipper, without a manual transfer receipt, owns every frame on primary"
+    );
+    assert_eq!(
+        live.shared.state.read().sessions[&session].segments,
+        [segment]
+    );
+    let foreign = tempfile::tempdir().unwrap();
+    let foreign_store = Store::open(
+        url::Url::from_directory_path(foreign.path())
+            .unwrap()
+            .as_str(),
+    )
+    .unwrap();
+    assert!(
+        crate::ship::Shipper::new(foreign_store.clone(), 0, live.wal.clone())
+            .ship(last, 0)
+            .await
+            .is_err()
+    );
+    assert!(foreign_store.shipped(0, 0).await.unwrap().is_empty());
+    let selected = super::backend::guarded(&live.store, &live.catalog).unwrap();
+    live.raft.shutdown().await.unwrap();
+    drop((shipper, live));
+    local.close().unwrap();
+    assert!(!local_path.exists());
+    for _ in 0..2 {
+        let restored = crate::restore::state_at_known_tip(
+            &selected,
+            0,
+            crate::restore::ShippedTip {
+                incarnation: 0,
+                last_index: last,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(restored.last, last);
+        assert_eq!(restored.state.sessions[&session].segments, [segment]);
+        assert_eq!(
+            selected
+                .load(session, &[segment], 1, 1)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fencing_cannot_make_an_already_enqueued_unassigned_write_fatal() {
     for cancelled in [false, true] {
         let primary = tempfile::tempdir().unwrap();
