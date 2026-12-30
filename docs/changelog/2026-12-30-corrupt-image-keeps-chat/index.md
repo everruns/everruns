@@ -1,6 +1,6 @@
 ---
 title: "A corrupt image no longer breaks its chat"
-description: "A damaged PNG is left out of the model request, so the chat keeps working, and chats already stuck on one recover."
+description: "A damaged PNG is now left out of the model request, so the chat keeps working. Chats that were already stuck on one recover."
 date: 2026-12-30
 kind: fix
 significance: minor
