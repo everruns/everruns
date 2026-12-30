@@ -2,7 +2,8 @@
 
 import { useQuery } from "@tanstack/react-query";
 
-import { BASIS_LABELS, BasisBadge, formatQuantity, formatUsd } from "@/components/costs/cost-basis";
+import { BASIS_LABELS, BasisBadge, formatQuantity } from "@/components/costs/cost-basis";
+import { formatCostUsd } from "@/lib/formatting";
 import { Notice, NoticeDescription, NoticeTitle } from "@/components/ui/notice";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -24,7 +25,7 @@ import { useUiTranslations } from "@/providers/locale-provider";
 function Amount({ line }: { line: CostSummaryLine }) {
   // A line with only unpriced usage has no cost, which is not the same as $0.
   if (line.basis === "unpriced") return <span className="text-muted-foreground">—</span>;
-  return <span>{formatUsd(line.cost_usd)}</span>;
+  return <span>{formatCostUsd(line.cost_usd, "en-US")}</span>;
 }
 
 function Tile({ line }: { line: CostSummaryLine }) {
@@ -140,7 +141,7 @@ export function RunsWithAgentsCard({
                 </div>
               </TableCell>
               <TableCell className="text-right font-semibold tabular-nums">
-                {formatUsd(line.cost_usd)}
+                {formatCostUsd(line.cost_usd, "en-US")}
               </TableCell>
             </TableRow>,
             ...line.by_agent.map((share) => (
@@ -160,7 +161,7 @@ export function RunsWithAgentsCard({
                   ) : null}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {formatUsd(share.cost_usd)}
+                  {formatCostUsd(share.cost_usd, "en-US")}
                 </TableCell>
               </TableRow>
             )),
@@ -175,7 +176,7 @@ export function RunsWithAgentsCard({
                 name: entry.name,
                 count: String(entry.leads.length),
                 parts: entry.leads
-                  .map((part) => `${formatUsd(part.cost)} ${ui("for")} ${part.lead}`)
+                  .map((part) => `${formatCostUsd(part.cost, "en-US")} ${ui("for")} ${part.lead}`)
                   .join(", "),
               }),
             )
@@ -230,7 +231,7 @@ export function CostsOverviewView({ summary }: { summary: CostSummary }) {
         <div className="space-y-1 border bg-card px-4 py-3">
           <div className="text-xs text-muted-foreground">{ui("{month} so far", { month })}</div>
           <div className="text-2xl font-semibold tabular-nums">
-            {formatUsd(summary.cost_usd)}
+            {formatCostUsd(summary.cost_usd, "en-US")}
             {summary.unpriced_records > 0 ? (
               <span className="ml-2 text-xs font-normal text-muted-foreground">
                 {ui("partial")}

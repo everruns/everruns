@@ -7,7 +7,8 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 
-import { BASIS_DESCRIPTIONS, BasisBadge, formatUsd } from "@/components/costs/cost-basis";
+import { BASIS_DESCRIPTIONS, BasisBadge } from "@/components/costs/cost-basis";
+import { formatCostUsd } from "@/lib/formatting";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -57,7 +58,7 @@ export function describeRatePrice(rate: CostRate): string {
       : `${rate.list_price_multiplier} × list price`;
   }
   const per = rate.meter === "sandbox.time" ? "per hour" : "per 1M tokens";
-  return `${formatUsd(rate.unit_price_usd ?? 0)} ${per}`;
+  return `${formatCostUsd(rate.unit_price_usd ?? 0, "en-US")} ${per}`;
 }
 
 function AddRateForm({ onDone }: { onDone: () => void }) {

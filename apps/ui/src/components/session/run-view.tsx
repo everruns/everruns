@@ -12,7 +12,8 @@ import { useMemo } from "react";
 import type { SessionRun } from "@/lib/api/schema-types";
 import { useLocale, useUiTranslations } from "@/providers/locale-provider";
 import { cn } from "@/lib/utils";
-import { CostCard, formatSeconds, formatUsd } from "@/components/session/cost/cost-shared";
+import { formatCostUsd } from "@/lib/formatting";
+import { CostCard, formatSeconds } from "@/components/session/cost/cost-shared";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 
 type RunSession = SessionRun["sessions"][number];
@@ -101,13 +102,13 @@ export function RunSummaryCards({ run }: { run: SessionRun }) {
       <div className="border-b border-border p-4 sm:border-r sm:border-b-0">
         <p className="text-xs text-muted-foreground">{ui("Run cost so far")}</p>
         <p className="mt-1 text-3xl font-semibold tabular-nums">
-          {formatUsd(run.cost_usd, locale)}
+          {formatCostUsd(run.cost_usd, locale)}
         </p>
         <p className="mt-1 text-xs text-muted-foreground">
           {ui("{value0} {value1} · other agents {value2}", {
             value0: firstName,
-            value1: formatUsd(run.first_session_cost_usd, locale),
-            value2: formatUsd(run.cost_usd - run.first_session_cost_usd, locale),
+            value1: formatCostUsd(run.first_session_cost_usd, locale),
+            value2: formatCostUsd(run.cost_usd - run.first_session_cost_usd, locale),
           })}
         </p>
       </div>
@@ -196,7 +197,7 @@ export function RunHandoffs({ run, sessionId }: { run: SessionRun; sessionId: st
                   <td className="px-4 py-2.5 text-right tabular-nums">
                     {session.turns.length === 0 && session.cost_usd === 0
                       ? "–"
-                      : formatUsd(session.cost_usd, locale)}
+                      : formatCostUsd(session.cost_usd, locale)}
                   </td>
                 </tr>
               );
@@ -285,7 +286,7 @@ export function RunTimeline({ run, sessionId }: { run: SessionRun; sessionId: st
                         title={ui("{value0}, turn {value1} · {value2}", {
                           value0: name,
                           value1: turn.turn_no,
-                          value2: formatUsd(turn.cost_usd, locale),
+                          value2: formatCostUsd(turn.cost_usd, locale),
                         })}
                         className={cn(
                           "absolute top-3 h-5 hover:opacity-80",
@@ -334,7 +335,7 @@ export function RunCostSplit({ run }: { run: SessionRun }) {
     <CostCard
       title={ui("Whole run by agent")}
       meta={ui("{value0} across {value1} sessions", {
-        value0: formatUsd(run.cost_usd, locale),
+        value0: formatCostUsd(run.cost_usd, locale),
         value1: run.sessions.length,
       })}
     >
@@ -370,7 +371,7 @@ export function RunCostSplit({ run }: { run: SessionRun }) {
                 {run.cost_usd > 0 ? `${Math.round((session.cost_usd / run.cost_usd) * 100)}%` : "–"}
               </td>
               <td className="px-4 py-2 text-right tabular-nums">
-                {formatUsd(session.cost_usd, locale)}
+                {formatCostUsd(session.cost_usd, locale)}
               </td>
             </tr>
           ))}

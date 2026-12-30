@@ -333,14 +333,6 @@ export function formatCount(value: number): string {
   return value.toLocaleString("en-US");
 }
 
-export function formatTokens(value: number | null | undefined): string {
-  if (value == null) return "";
-  if (value < 1000) return String(value);
-  if (value < 10_000) return `${(value / 1000).toFixed(1)}K`;
-  if (value < 1_000_000) return `${Math.round(value / 1000)}K`;
-  return `${(value / 1_000_000).toFixed(1)}M`;
-}
-
 export function formatClock(iso: string): string {
   return new Date(iso).toLocaleTimeString(undefined, {
     hour: "2-digit",

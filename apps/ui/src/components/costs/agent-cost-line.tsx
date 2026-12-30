@@ -6,7 +6,7 @@
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 
-import { formatUsd } from "@/components/costs/cost-basis";
+import { formatCostUsd } from "@/lib/formatting";
 import { getAgentCost } from "@/lib/api/costs";
 import { useUiTranslations } from "@/providers/locale-provider";
 
@@ -20,7 +20,7 @@ export function AgentCostLine({ agentId }: { agentId: string }) {
   if (!cost.data) return null;
   return (
     <p className="text-sm text-muted-foreground">
-      {ui("This month: {amount}", { amount: formatUsd(cost.data.cost_usd) })}
+      {ui("This month: {amount}", { amount: formatCostUsd(cost.data.cost_usd, "en-US") })}
       {cost.data.unpriced_records > 0 ? ` ${ui("(partial: some usage has no price)")}` : ""}
       {" · "}
       <Link href="/settings/costs" className="underline underline-offset-2">

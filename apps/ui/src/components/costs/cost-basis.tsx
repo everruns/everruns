@@ -44,11 +44,6 @@ export function BasisBadge({ basis, className }: { basis: CostBasis; className?:
   );
 }
 
-export function formatUsd(amount: number): string {
-  if (amount !== 0 && Math.abs(amount) < 0.01) return `$${amount.toFixed(4)}`;
-  return `$${amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
-
 export function formatQuantity(quantity: number, unit: "tokens" | "hours"): string {
   if (unit === "hours") return `${quantity.toFixed(quantity < 10 ? 1 : 0)} h`;
   if (quantity >= 1_000_000) return `${(quantity / 1_000_000).toFixed(1)}M tokens`;

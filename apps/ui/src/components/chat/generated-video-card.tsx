@@ -16,6 +16,7 @@ import { Clapperboard, Download } from "lucide-react";
 import type { ToolCompletedData } from "@/lib/api/types";
 import { getFullText } from "./tool-call-utils";
 import { sessionFileDownloadUrl } from "./desktop-recordings";
+import { formatBytes } from "@/lib/formatting";
 import { useUiTranslations } from "@/providers/locale-provider";
 
 export const VIDEO_TOOLS = new Set(["generate_video"]);
@@ -74,11 +75,6 @@ export function hasGeneratedVideo(toolName: string, result: ToolCompletedData | 
   return extractGeneratedVideo(toolName, getFullText(result.result)) !== null;
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-}
-
 /** A finished `generate_video` call: the clip plays inline, with its length and cost. */
 export function GeneratedVideoCard({
   sessionId,
@@ -111,7 +107,10 @@ export function GeneratedVideoCard({
         <span className="font-medium text-foreground">{ui("Generated video")}</span>
         <span className="min-w-0 flex-1 truncate text-muted-foreground">{details}</span>
         <span className="shrink-0 truncate text-muted-foreground">
-          {[video.filename, video.sizeBytes ? formatBytes(video.sizeBytes) : null]
+          {[
+            video.filename,
+            video.sizeBytes ? formatBytes(video.sizeBytes, { roundKb: true }) : null,
+          ]
             .filter(Boolean)
             .join(" · ")}
         </span>

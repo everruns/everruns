@@ -45,11 +45,19 @@ export const formatTokens = formatCompactNumber;
 /**
  * Format a USD cost. Uses up to 4 significant fraction digits so that small
  * per-request costs (e.g. $0.0009) remain visible while larger ones stay
- * readable (e.g. $1.23).
+ * readable (e.g. $1.23). When `locale` is given, formats with `Intl.NumberFormat`.
  * @param usd Cost in US dollars
  */
-export function formatCostUsd(usd: number): string {
+export function formatCostUsd(usd: number, locale?: string): string {
   const digits = usd !== 0 && Math.abs(usd) < 0.01 ? 4 : 2;
+  if (locale) {
+    return new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency: "USD",
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    }).format(usd);
+  }
   return `$${usd.toFixed(digits)}`;
 }
 
@@ -160,13 +168,27 @@ export function formatDistanceToNow(
 }
 
 /**
- * Format file size in human-readable form (B, KB, MB).
+ * Format bytes in human-readable form (B, KB, MB, GB).
+ * Pass `{ roundKb: true }` for compact media badges that round sub-MB values to whole KB (min 1 KB).
+ */
+export function formatBytes(bytes: number, options?: { roundKb?: boolean }): string {
+  if (options?.roundKb) {
+    if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+}
+
+/**
+ * Format file size in human-readable form (B, KB, MB, GB), or null for missing/negative values.
  */
 export function formatFileSize(sizeBytes: number | undefined): string | null {
-  if (typeof sizeBytes !== "number" || sizeBytes < 0) return null;
-  if (sizeBytes < 1024) return `${sizeBytes} B`;
-  if (sizeBytes < 1024 * 1024) return `${(sizeBytes / 1024).toFixed(1)} KB`;
-  return `${(sizeBytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (typeof sizeBytes !== "number" || !Number.isFinite(sizeBytes) || sizeBytes < 0) return null;
+  return formatBytes(sizeBytes);
 }
 
 /**

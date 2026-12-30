@@ -10,7 +10,6 @@ export type EntityKind =
   | "harness"
   | "skill"
   | "capability"
-  | "knowledge_index"
   | "memory"
   | "provider"
   | "model"
@@ -26,7 +25,6 @@ const KIND_LABELS: Record<EntityKind, string> = {
   harness: "harness",
   skill: "skill",
   capability: "capability",
-  knowledge_index: "knowledge index",
   memory: "memory",
   provider: "provider",
   model: "model",

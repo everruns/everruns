@@ -5,8 +5,9 @@ import { useChatPageFilters } from "@/components/chat-mode/page-view-state";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/ui/copy-button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Activity, Copy, Check, RefreshCw, ChevronLeft, ChevronRight, Eye } from "lucide-react";
+import { Activity, RefreshCw, ChevronLeft, ChevronRight, Eye } from "lucide-react";
 import { useState, useMemo, useEffect, useRef } from "react";
 import {
   Table,
@@ -39,37 +40,6 @@ function GenerationDetail({ sessionId, event }: { sessionId: string; event: Sess
     return <Skeleton className="h-64 w-full" />;
   }
   return <LlmHistoryViewer data={data} eventId={event.id} timestamp={event.ts} />;
-}
-
-function CopyButton({ data }: { data: unknown }) {
-  const ui = useUiTranslations();
-  const [copied, setCopied] = useState(false);
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(JSON.stringify(data, null, 2));
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      console.error("Failed to copy:", err);
-    }
-  };
-
-  return (
-    <Button variant="ghost" size="sm" onClick={handleCopy} className="h-6 px-2 text-xs">
-      {copied ? (
-        <>
-          <Check className="w-3 h-3 mr-1" />
-          {ui("Copied")}
-        </>
-      ) : (
-        <>
-          <Copy className="w-3 h-3 mr-1" />
-          {ui("Copy")}
-        </>
-      )}
-    </Button>
-  );
 }
 
 export default function EventsPage() {
@@ -230,7 +200,11 @@ export default function EventsPage() {
                               {ui("View")}
                             </Button>
                           )}
-                          <CopyButton data={event} />
+                          <CopyButton
+                            value={JSON.stringify(event, null, 2)}
+                            label={ui("Copy")}
+                            className="my-0 h-6 px-1.5"
+                          />
                         </div>
                         <RawEventPreview event={event} />
                       </div>

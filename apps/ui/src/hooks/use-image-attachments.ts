@@ -1,216 +1,94 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { useCallback, useMemo } from "react";
 import type { PendingImage } from "@/lib/api/images";
 import { createPendingImage, cleanupPendingImages, validateImageFile } from "@/lib/api/images";
+import { useAttachmentQueue } from "./use-attachment-queue";
 
 interface UseImageAttachmentsOptions {
   sessionId?: string;
   maxImages?: number;
 }
 
+const validateImage = (file: File): string | null => {
+  const result = validateImageFile(file);
+  return result.valid ? null : `${file.name}: ${result.error}`;
+};
+
+const getImageId = (img: PendingImage) => img.tempId;
+const startImageUpload = (img: PendingImage) => img.uploadPromise;
+const isImageSettled = (img: PendingImage) => img.status === "uploaded" || img.status === "error";
+const isImageUploading = (img: PendingImage) => img.status === "uploading";
+const matchPasteImage = (item: DataTransferItem) => item.type.startsWith("image/");
+const matchDropImage = (file: File) => file.type.startsWith("image/");
+
+const onImageSuccess = (img: PendingImage, result: { id: string }): PendingImage => ({
+  ...img,
+  status: "uploaded" as const,
+  imageId: result.id,
+  uploadPromise: null,
+});
+
+const onImageError = (img: PendingImage, error: string): PendingImage => ({
+  ...img,
+  status: "error" as const,
+  error,
+  uploadPromise: null,
+});
+
+const revokeImagePreview = (image: PendingImage) => {
+  if (image.file && image.previewUrl.startsWith("blob:")) {
+    URL.revokeObjectURL(image.previewUrl);
+  }
+};
+
 /**
- * Hook to manage image attachments for chat input
- *
- * Handles:
- * - Adding images (from files or paste)
- * - Uploading images in parallel
- * - Tracking upload status
- * - Removing images
- * - Cleanup on unmount
+ * Hook to manage image attachments for chat input.
  */
 export function useImageAttachments(options: UseImageAttachmentsOptions = {}) {
   const { sessionId, maxImages = 10 } = options;
 
-  const [pendingImages, setPendingImages] = useState<PendingImage[]>([]);
-
-  // Track if all images are uploaded
-  const allUploaded = pendingImages.every(
-    (img) => img.status === "uploaded" || img.status === "error",
+  const createPending = useCallback(
+    (file: File) => createPendingImage(file, sessionId),
+    [sessionId],
   );
 
-  // Get IDs of successfully uploaded images
-  const uploadedImageIds = pendingImages
-    .filter((img) => img.status === "uploaded" && img.imageId)
-    .map((img) => ({ imageId: img.imageId!, filename: img.filename }));
+  const queue = useAttachmentQueue({
+    maxItems: maxImages,
+    kindLabel: "images",
+    validate: validateImage,
+    getId: getImageId,
+    createPending,
+    startUpload: startImageUpload,
+    onSuccess: onImageSuccess,
+    onError: onImageError,
+    isSettled: isImageSettled,
+    isUploading: isImageUploading,
+    onRemoveItem: revokeImagePreview,
+    cleanupAll: cleanupPendingImages,
+    matchPasteItem: matchPasteImage,
+    matchDropFile: matchDropImage,
+  });
 
-  // Cleanup object URLs on unmount
-  useEffect(() => {
-    return () => {
-      cleanupPendingImages(pendingImages);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  /**
-   * Add files to the pending images list and start uploading
-   */
-  const addFiles = useCallback(
-    async (files: File[]) => {
-      // Filter to only valid files
-      const validFiles: File[] = [];
-      const errors: string[] = [];
-
-      for (const file of files) {
-        const validation = validateImageFile(file);
-        if (validation.valid) {
-          validFiles.push(file);
-        } else {
-          errors.push(`${file.name}: ${validation.error}`);
-        }
-      }
-
-      // Check max images
-      const remainingSlots = maxImages - pendingImages.length;
-      const filesToAdd = validFiles.slice(0, remainingSlots);
-
-      if (filesToAdd.length < validFiles.length) {
-        errors.push(`Only ${maxImages} images allowed. Some images were not added.`);
-      }
-
-      if (errors.length > 0) {
-        // Log errors but don't block valid files
-        console.warn("Image validation errors:", errors);
-      }
-
-      if (filesToAdd.length === 0) return;
-
-      // Create pending images and start uploads
-      const newPendingImages = filesToAdd.map((file) => createPendingImage(file, sessionId));
-
-      // Add to state
-      setPendingImages((prev) => [...prev, ...newPendingImages]);
-
-      // Process upload results
-      for (const pendingImage of newPendingImages) {
-        if (!pendingImage.uploadPromise) continue;
-
-        pendingImage.uploadPromise
-          .then((result) => {
-            setPendingImages((prev) =>
-              prev.map((img) =>
-                img.tempId === pendingImage.tempId
-                  ? {
-                      ...img,
-                      status: "uploaded" as const,
-                      imageId: result.id,
-                      uploadPromise: null,
-                    }
-                  : img,
-              ),
-            );
-          })
-          .catch((error) => {
-            setPendingImages((prev) =>
-              prev.map((img) =>
-                img.tempId === pendingImage.tempId
-                  ? {
-                      ...img,
-                      status: "error" as const,
-                      error: error instanceof Error ? error.message : "Upload failed",
-                      uploadPromise: null,
-                    }
-                  : img,
-              ),
-            );
-          });
-      }
-    },
-    [pendingImages.length, maxImages, sessionId],
-  );
-
-  /**
-   * Remove an image from the list
-   */
-  const removeImage = useCallback((tempId: string) => {
-    setPendingImages((prev) => {
-      const image = prev.find((img) => img.tempId === tempId);
-      if (image && image.file && image.previewUrl.startsWith("blob:")) {
-        URL.revokeObjectURL(image.previewUrl);
-      }
-      return prev.filter((img) => img.tempId !== tempId);
-    });
-  }, []);
-
-  /**
-   * Clear all images
-   */
-  const clearImages = useCallback(() => {
-    cleanupPendingImages(pendingImages);
-    setPendingImages([]);
-  }, [pendingImages]);
-
-  /**
-   * Handle paste event - extract images from clipboard
-   */
-  const handlePaste = useCallback(
-    (event: React.ClipboardEvent | ClipboardEvent) => {
-      const items = event.clipboardData?.items;
-      if (!items) return;
-
-      const imageFiles: File[] = [];
-      for (const item of Array.from(items)) {
-        if (item.type.startsWith("image/")) {
-          const file = item.getAsFile();
-          if (file) {
-            imageFiles.push(file);
-          }
-        }
-      }
-
-      if (imageFiles.length > 0) {
-        // Prevent default to stop the image from being inserted as text/blob URL
-        event.preventDefault();
-        addFiles(imageFiles);
-      }
-    },
-    [addFiles],
-  );
-
-  /**
-   * Handle drag over event
-   */
-  const handleDragOver = useCallback((event: React.DragEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
-  }, []);
-
-  /**
-   * Handle drop event - extract images from dropped files
-   */
-  const handleDrop = useCallback(
-    (event: React.DragEvent) => {
-      event.preventDefault();
-      event.stopPropagation();
-
-      const files = event.dataTransfer?.files;
-      if (!files || files.length === 0) return;
-
-      const imageFiles: File[] = [];
-      for (const file of Array.from(files)) {
-        if (file.type.startsWith("image/")) {
-          imageFiles.push(file);
-        }
-      }
-
-      if (imageFiles.length > 0) {
-        addFiles(imageFiles);
-      }
-    },
-    [addFiles],
+  const uploadedImageIds = useMemo(
+    () =>
+      queue.items
+        .filter((img) => img.status === "uploaded" && img.imageId)
+        .map((img) => ({ imageId: img.imageId!, filename: img.filename })),
+    [queue.items],
   );
 
   return {
-    pendingImages,
-    allUploaded,
+    pendingImages: queue.items,
+    allUploaded: queue.allUploaded,
     uploadedImageIds,
-    addFiles,
-    removeImage,
-    clearImages,
-    handlePaste,
-    handleDragOver,
-    handleDrop,
-    hasImages: pendingImages.length > 0,
-    isUploading: pendingImages.some((img) => img.status === "uploading"),
+    addFiles: queue.addFiles,
+    removeImage: queue.removeItem,
+    clearImages: queue.clearItems,
+    handlePaste: queue.handlePaste,
+    handleDragOver: queue.handleDragOver,
+    handleDrop: queue.handleDrop,
+    hasImages: queue.hasItems,
+    isUploading: queue.isUploading,
   };
 }

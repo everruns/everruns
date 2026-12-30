@@ -15,7 +15,13 @@ import { failureTextClass, toolFailureSeverity } from "./failure-severity";
 import { basename } from "@/lib/path-utils";
 import { formatFileSize } from "@/lib/formatting";
 import { ExecutedArgumentsNotice } from "./executed-arguments";
-import { getFullText, isImagePart, resultImageSrc, type ToolCallContent } from "./tool-call-utils";
+import {
+  getFullText,
+  getPathFromArguments,
+  isImagePart,
+  resultImageSrc,
+  type ToolCallContent,
+} from "./tool-call-utils";
 import { formatImageCount } from "@/lib/i18n";
 import { useLocale } from "@/providers/locale-provider";
 
@@ -47,11 +53,6 @@ interface ParsedReadFileResult {
   encoding?: string;
   sizeBytes?: number;
   images: ParsedReadFileImage[];
-}
-
-function getPathFromArguments(toolCall: ToolCallContent): string | undefined {
-  const path = toolCall.arguments.path;
-  return typeof path === "string" && path.trim().length > 0 ? path : undefined;
 }
 
 function parseReadFilePayload(text: string): ReadFilePayload | null {

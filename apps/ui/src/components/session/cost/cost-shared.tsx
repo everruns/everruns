@@ -25,16 +25,6 @@ export const CATEGORY_BG: Record<CostCategoryKey | "unattributed", string> = {
   unattributed: "bg-muted-foreground/50",
 };
 
-export function formatUsd(usd: number, locale: string): string {
-  const digits = usd !== 0 && Math.abs(usd) < 0.01 ? 4 : 2;
-  return new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  }).format(usd);
-}
-
 export function formatCompact(value: number, locale: string): string {
   return new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 2 }).format(
     value,

@@ -14,5 +14,4 @@ export * from "./durable";
 export * from "./system";
 export * from "./virtual-users";
 export * from "./memory";
-export * from "./knowledge-indexes";
 export * from "./observers";

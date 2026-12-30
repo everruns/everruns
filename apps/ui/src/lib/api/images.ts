@@ -8,6 +8,7 @@ import { getApiBaseUrl, throwApiError } from "./client";
 import type { ImageUploadResponse } from "./types";
 import { ALLOWED_IMAGE_TYPES, MAX_IMAGE_SIZE } from "./types";
 import { withOrgHeader } from "./active-org";
+import { formatBytes } from "@/lib/formatting";
 
 /**
  * Validate that a file is an allowed image type and size
@@ -30,15 +31,6 @@ export function validateImageFile(file: File): { valid: boolean; error?: string 
   }
 
   return { valid: true };
-}
-
-/**
- * Format bytes as human-readable string
- */
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 /**

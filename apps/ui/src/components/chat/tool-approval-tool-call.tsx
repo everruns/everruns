@@ -33,6 +33,7 @@ import {
   permissionHeading,
   type PermissionAnswer,
 } from "./permission-request-card";
+import { prettyArguments } from "./tool-call-utils";
 import { useToolReviewsMap } from "./tool-review-mark";
 import type { PermissionRequest } from "@/lib/api/permissions";
 import type { ToolCompletedData } from "@/lib/api/types";
@@ -95,16 +96,6 @@ function riskLine(risk: string | undefined): string {
       return "This call matches the agent's approval policy.";
     default:
       return "This tool changes state.";
-  }
-}
-
-function prettyArguments(value: unknown): string {
-  if (value == null) return "";
-  if (typeof value === "string") return value;
-  try {
-    return JSON.stringify(value, null, 2);
-  } catch {
-    return String(value);
   }
 }
 

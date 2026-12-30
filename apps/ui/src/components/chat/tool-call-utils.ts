@@ -218,3 +218,28 @@ function normalizeMcpAppResource(value: unknown): McpAppResource[] {
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+
+/** Extract a non-empty `path` argument from a file tool call, if present. */
+export function getPathFromArguments(toolCall: ToolCallContent): string | undefined {
+  const path = toolCall.arguments.path;
+  return typeof path === "string" && path.trim().length > 0 ? path : undefined;
+}
+
+/** Format tool-call arguments for display in approval cards. */
+export function prettyArguments(value: unknown, { parseJsonString = false } = {}): string {
+  if (value == null) return "";
+  if (typeof value === "string") {
+    if (!parseJsonString) return value;
+    if (!value) return "";
+    try {
+      return JSON.stringify(JSON.parse(value), null, 2);
+    } catch {
+      return value;
+    }
+  }
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch {
+    return String(value);
+  }
+}

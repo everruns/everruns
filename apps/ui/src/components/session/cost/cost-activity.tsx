@@ -6,7 +6,8 @@
 import type { CostSandbox, CostSource, SessionCost } from "@/lib/api/types";
 import { useLocale, useUiTranslations } from "@/providers/locale-provider";
 import { cn } from "@/lib/utils";
-import { CostCard, ShareBar, Swatch, formatSeconds, formatShare, formatUsd } from "./cost-shared";
+import { formatCostUsd } from "@/lib/formatting";
+import { CostCard, ShareBar, Swatch, formatSeconds, formatShare } from "./cost-shared";
 
 const TOOLS_SHOWN = 8;
 
@@ -231,7 +232,7 @@ export function SourcesCard({ cost }: { cost: SessionCost }) {
                 {ui("{value0} turns", { value0: source.turns.toLocaleString(locale) })}
               </td>
               <td className="px-4 py-2 text-right font-medium tabular-nums">
-                {formatUsd(source.usd, locale)}
+                {formatCostUsd(source.usd, locale)}
               </td>
             </tr>
           ))}
@@ -267,7 +268,7 @@ export function ModelsCard({ cost }: { cost: SessionCost }) {
                 {model.calls.toLocaleString(locale)}
               </td>
               <td className="px-4 py-2 text-right font-medium tabular-nums">
-                {formatUsd(model.usd, locale)}
+                {formatCostUsd(model.usd, locale)}
               </td>
               <td className="px-4 py-2 text-right whitespace-nowrap tabular-nums">
                 <ShareBar

@@ -14,7 +14,8 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { File, X, Save, Edit3, Lock, Download, Eye, Code2 } from "lucide-react";
 import { FileIcon } from "./file-icon";
 import { FilePreview, canPreview, getPreviewType } from "./file-previews";
-import { formatFileSize, getFileExtension } from "@/lib/api/session-files";
+import { getFileExtension } from "@/lib/api/session-files";
+import { formatFileSize } from "@/lib/formatting";
 import type { FileInfo } from "@/lib/api/types";
 import type { FileSource } from "./file-source";
 

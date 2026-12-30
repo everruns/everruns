@@ -9,14 +9,8 @@ import type { CostHour, CostTurn, SessionCost } from "@/lib/api/types";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useLocale, useUiTranslations } from "@/providers/locale-provider";
 import { cn } from "@/lib/utils";
-import {
-  CATEGORY_BG,
-  CATEGORY_ORDER,
-  type CostCategoryKey,
-  CostCard,
-  Swatch,
-  formatUsd,
-} from "./cost-shared";
+import { formatCostUsd } from "@/lib/formatting";
+import { CATEGORY_BG, CATEGORY_ORDER, type CostCategoryKey, CostCard, Swatch } from "./cost-shared";
 
 /** Days shown at most; a longer session shows its latest days. */
 const MAX_DAYS = 92;
@@ -137,7 +131,7 @@ function Axis({ max, locale }: { max: number; locale: string }) {
           style={{ bottom: `${f * 100}%` }}
         >
           <span className="absolute -top-2 -left-14 w-12 text-right text-[11px] text-muted-foreground tabular-nums">
-            {formatUsd(max * f, locale).replace(/\.00$/, "")}
+            {formatCostUsd(max * f, locale).replace(/\.00$/, "")}
           </span>
         </div>
       ))}
@@ -187,7 +181,7 @@ function DayBars({ days }: { days: DayBucket[] }) {
                   className="flex flex-col-reverse gap-px"
                   style={{ height: `${(total / max) * 100}%` }}
                   role="img"
-                  aria-label={`${day.date.toLocaleDateString(locale)}: ${formatUsd(total, locale)}`}
+                  aria-label={`${day.date.toLocaleDateString(locale)}: ${formatCostUsd(total, locale)}`}
                 >
                   {[...CATEGORY_ORDER, "unattributed" as const].map((k) =>
                     day.usd[k] > 0 ? (
@@ -225,14 +219,14 @@ function DayBars({ days }: { days: DayBucket[] }) {
                   <Swatch className={CATEGORY_BG[k]} />
                   {labels[k]}
                 </span>
-                <span className="tabular-nums">{formatUsd(active.usd[k], locale)}</span>
+                <span className="tabular-nums">{formatCostUsd(active.usd[k], locale)}</span>
               </div>
             ))}
             <div className="mt-1.5 flex justify-between border-t border-border pt-1.5 text-muted-foreground">
               <span>
                 {ui("{value0} model calls", { value0: active.calls.toLocaleString(locale) })}
               </span>
-              <span className="tabular-nums">{formatUsd(bucketTotal(active), locale)}</span>
+              <span className="tabular-nums">{formatCostUsd(bucketTotal(active), locale)}</span>
             </div>
           </div>
         ) : null}
@@ -318,7 +312,7 @@ function TurnBars({ turns }: { turns: CostTurn[] }) {
             </div>
             <div className="mt-1.5 flex justify-between">
               <span>{ui("Spend")}</span>
-              <span className="tabular-nums">{formatUsd(active.usd, locale)}</span>
+              <span className="tabular-nums">{formatCostUsd(active.usd, locale)}</span>
             </div>
             <div className="flex justify-between">
               <span>{ui("Prompt tokens")}</span>

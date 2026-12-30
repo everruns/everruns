@@ -20,6 +20,7 @@ import { submitToolResults } from "@/lib/api/sessions";
 import { cn } from "@/lib/utils";
 import type { ToolCompletedData } from "@/lib/api/types";
 import { ApprovalDisplayText } from "./approval-display-text";
+import { prettyArguments } from "./tool-call-utils";
 
 export const MCP_APPROVAL_TOOL = "openai_mcp_approval";
 
@@ -36,15 +37,6 @@ interface McpApprovalToolCallProps {
   approval: McpApprovalArguments;
   /** Existing tool results map — if a result already exists, show completed state */
   toolResultsMap: Map<string, ToolCompletedData>;
-}
-
-function prettyArguments(raw: string | undefined): string {
-  if (!raw) return "";
-  try {
-    return JSON.stringify(JSON.parse(raw), null, 2);
-  } catch {
-    return raw;
-  }
 }
 
 function wasApproved(result: ToolCompletedData): boolean {
@@ -66,7 +58,7 @@ export function McpApprovalToolCall({
 
   const server = approval.server_label || "An MCP server";
   const tool = approval.name || "a tool";
-  const args = prettyArguments(approval.arguments);
+  const args = prettyArguments(approval.arguments, { parseJsonString: true });
 
   const existingResult = toolResultsMap.get(toolCallId);
   const isCompleted = existingResult != null || status === "approved" || status === "denied";

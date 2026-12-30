@@ -1,4 +1,4 @@
-import type { CompactionStatus, ContextCompactedData, LlmCompactionInfo } from "./compaction-types";
+import type { ContextCompactedData, LlmCompactionInfo } from "./compaction-types";
 export type { ContextCompactedData, LlmCompactionInfo } from "./compaction-types";
 import type { EvalRunStatus, EvalRunSummaryView, RunSummary } from "./eval-run-types";
 import type { LlmGenerationData } from "./llm-generation-types";
@@ -20,42 +20,6 @@ export type {
   SystemDecisionsSource,
 } from "./organization-types";
 
-import type {
-  Model,
-  ModelWithProvider,
-  ModelCost,
-  CostTier,
-  ModelLimits,
-  Modality,
-  ModelModalities,
-  ReasoningEffort,
-  ReasoningEffortValue,
-  ReasoningEffortConfig,
-  Verbosity,
-  VerbosityValue,
-  VerbosityConfig,
-  ModelProfile,
-  CreateModelRequest,
-  UpdateModelRequest,
-} from "./model-types";
-export type {
-  Model,
-  ModelWithProvider,
-  ModelCost,
-  CostTier,
-  ModelLimits,
-  Modality,
-  ModelModalities,
-  ReasoningEffort,
-  ReasoningEffortValue,
-  ReasoningEffortConfig,
-  Verbosity,
-  VerbosityValue,
-  VerbosityConfig,
-  ModelProfile,
-  CreateModelRequest,
-  UpdateModelRequest,
-} from "./model-types";
 // From legacy virtual-user-types.ts; retained as UI compatibility over generated OpenAPI schemas.
 
 // Generated enums used by entities that remain hand-maintained here.
@@ -69,7 +33,6 @@ export type {
 } from "./agent-types";
 import type { SlackChannelConfig } from "./slack-api-types";
 export type { SlackChannelConfig, SlackConnection, SlackResponsePolicy } from "./slack-api-types";
-import type { DriverId } from "./provider-driver-types";
 import type {
   ActCompletedData,
   ChannelAuthConfig,
@@ -82,7 +45,6 @@ import type {
   FindingSource,
   HarnessStatus,
   LlmRetryInfo,
-  Memory,
   MessageRole,
   ModelMetadata,
   NetworkAccessList,
@@ -1428,16 +1390,6 @@ export const ALLOWED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "ima
 /** Maximum image size in bytes (100 MB) */
 export const MAX_IMAGE_SIZE = 100 * 1024 * 1024;
 
-/** File metadata (returned from upload; for model-input files such as PDFs) */
-export interface FileInfo {
-  id: string;
-  filename: string | null;
-  content_type: string;
-  size_bytes: number;
-  metadata: Record<string, unknown>;
-  created_at: string;
-}
-
 /** Allowed attachment content types: PDFs, and zips the server unpacks */
 export const ALLOWED_FILE_TYPES = ["application/pdf", "application/zip"] as const;
 
@@ -1446,42 +1398,6 @@ export const ALLOWED_FILE_EXTENSIONS = [".pdf", ".zip"] as const;
 
 /** Maximum model-input file size in bytes (32 MB, matches the server cap) */
 export const MAX_FILE_SIZE = 32 * 1024 * 1024;
-
-// From legacy knowledge-index-types.ts; retained as UI compatibility over generated OpenAPI schemas.
-// Knowledge Index types
-//
-// Mirrors crates/server/src/domains/knowledge_indexes/types.rs:
-// KnowledgeIndexResponse / KnowledgeIndexDocumentResponse and the request bodies.
-export type KnowledgeIndexStatus = "active" | "archived" | "deleted";
-
-export type KnowledgeIndexSourceType = "github" | "git";
-
-export type KnowledgeIndexSyncStatus = "idle" | "pending" | "syncing" | "synced" | "failed";
-
-export interface KnowledgeIndex {
-  id: string;
-  name: string;
-  description?: string | null;
-  source_type: KnowledgeIndexSourceType;
-  /** Non-secret source coordinates. Never holds credentials. */
-  source_config: Record<string, unknown>;
-  embedding_model_id: string;
-  vector_dim?: number | null;
-  document_count: number;
-  status: KnowledgeIndexStatus;
-  sync_status: KnowledgeIndexSyncStatus;
-  last_synced_at?: string | null;
-  last_sync_error?: string | null;
-  created_at: string;
-  updated_at: string;
-  archived_at?: string | null;
-  deleted_at?: string | null;
-}
-
-export interface ListKnowledgeIndexesParams {
-  includeArchived?: boolean;
-  search?: string;
-}
 
 // From legacy memory-types.ts; retained as UI compatibility over generated OpenAPI schemas.
 export interface ListMemoriesParams {

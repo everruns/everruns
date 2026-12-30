@@ -4,6 +4,7 @@
 
 import type { SessionCost } from "@/lib/api/types";
 import { useLocale, useUiTranslations } from "@/providers/locale-provider";
+import { formatCostUsd } from "@/lib/formatting";
 import {
   CATEGORY_BG,
   CATEGORY_ORDER,
@@ -13,7 +14,6 @@ import {
   Swatch,
   formatCompact,
   formatShare,
-  formatUsd,
 } from "./cost-shared";
 
 /** What cached reads would have cost at the uncached rate, minus what they cost. */
@@ -67,7 +67,7 @@ export function CostCategories({ cost, modelLabel }: { cost: SessionCost; modelL
         <div>
           <div className="text-xs text-muted-foreground">{ui("Total spend")}</div>
           <div className="text-3xl font-semibold tracking-tight tabular-nums">
-            {formatUsd(total, locale)}
+            {formatCostUsd(total, locale)}
           </div>
         </div>
         <div className="flex h-3.5 min-w-48 flex-1 gap-0.5 self-center" aria-hidden>
@@ -104,7 +104,7 @@ export function CostCategories({ cost, modelLabel }: { cost: SessionCost; modelL
               const idle = tokens === 0;
               const note =
                 key === "cache_read" && savings >= 0.01
-                  ? `${notes[key]} · ${ui("saved {value0}", { value0: formatUsd(savings, locale) })}`
+                  ? `${notes[key]} · ${ui("saved {value0}", { value0: formatCostUsd(savings, locale) })}`
                   : notes[key];
               return (
                 <tr
@@ -127,11 +127,11 @@ export function CostCategories({ cost, modelLabel }: { cost: SessionCost; modelL
                     {idle || usd === 0
                       ? "—"
                       : ui("{value0} / M", {
-                          value0: formatUsd((usd / tokens) * 1_000_000, locale),
+                          value0: formatCostUsd((usd / tokens) * 1_000_000, locale),
                         })}
                   </td>
                   <td className="px-4 py-2.5 text-right font-medium tabular-nums">
-                    {idle ? "—" : formatUsd(usd, locale)}
+                    {idle ? "—" : formatCostUsd(usd, locale)}
                   </td>
                   <td className="px-4 py-2.5 text-right tabular-nums whitespace-nowrap">
                     <ShareBar share={total > 0 ? usd / total : 0} className={CATEGORY_BG[key]} />
@@ -156,7 +156,7 @@ export function CostCategories({ cost, modelLabel }: { cost: SessionCost; modelL
                 <td className="px-4 py-2.5 text-right">—</td>
                 <td className="px-4 py-2.5 text-right">—</td>
                 <td className="px-4 py-2.5 text-right font-medium tabular-nums">
-                  {formatUsd(cost.unattributed_usd, locale)}
+                  {formatCostUsd(cost.unattributed_usd, locale)}
                 </td>
                 <td className="px-4 py-2.5 text-right tabular-nums whitespace-nowrap">
                   <ShareBar
