@@ -112,8 +112,8 @@ settings:
 | Setting | Effect |
 |---|---|
 | `use` (default on) | The current user's enabled user servers join the agent's MCP servers for that turn. |
-| `manage` (default off) | The agent gets tools to list, add, remove, enable/disable and connect the current user's servers. |
-| `allow_custom_urls` (default off) | With `manage`, the agent may add servers that are not in the catalog. |
+| `manage` (left out: asks) | The agent gets tools to list, add, remove, enable/disable and connect the current user's servers. Adding and enabling need that person's [permission](../execution/permissions.md); `true` skips the question, `false` removes the tools. |
+| `allow_custom_urls` (default off) | The agent may offer servers that are not in the catalog. Asked about one by one, never as part of `mcp.manage`. |
 
 Why a capability and not a new agent field: capabilities already contribute MCP
 servers with a declared `actsAs` (`collect_capability_mcp_servers`), already

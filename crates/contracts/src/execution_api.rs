@@ -166,6 +166,32 @@ pub struct ToolApprovalAnswer {
     pub tool_call_id: String,
     /// The person's decision.
     pub decision: ToolApprovalDecision,
+    /// For a permission request, which of its options is allowed: the single
+    /// action, or a group. The single action when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(example = "github.pull_request.merge"))]
+    pub permission: Option<String>,
+    /// For a permission request, how long it is allowed for. The shortest the
+    /// option offers when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<crate::permissions::PermissionScope>,
+    /// Something to tell the agent with a no.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(example = "Wait for the release."))]
+    pub note: Option<String>,
+}
+
+impl ToolApprovalAnswer {
+    /// A plain decision about the request `tool_call_id`.
+    pub fn new(tool_call_id: impl Into<String>, decision: ToolApprovalDecision) -> Self {
+        Self {
+            tool_call_id: tool_call_id.into(),
+            decision,
+            permission: None,
+            scope: None,
+            note: None,
+        }
+    }
 }
 
 /// Request to answer pending tool-approval requests, `POST …/sessions/{id}/tool-approvals`.
@@ -173,9 +199,15 @@ pub struct ToolApprovalAnswer {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct SubmitToolApprovalsRequest {
     /// Decisions for the pending requests. A pending request in the same batch
-    /// that is left out is resolved as not approved: the turn resumes once, so
+    /// that is left out is resolved as not approved unless `partial` is set:
+    /// the turn resumes once, so
     /// every request in it is settled now, and silence never approves.
     pub decisions: Vec<ToolApprovalAnswer>,
+    /// Leave requests that are not named open instead of refusing them. The
+    /// turn continues once none is left.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "openapi", schema(example = false))]
+    pub partial: bool,
 }
 
 /// Engine-hosted extension of the common approval request. Native Framework

@@ -63,6 +63,12 @@ is read-only, so it cannot post comments or reviews.
 | `.allow_writes(true).allow_pull_requests(true)` | Also `create_github_pull_request` |
 | `.allow_writes(true).allow_merge(true)` | Also `mark_github_pull_request_ready`, `merge_github_pull_request`, `merge_github_branch` |
 
+With `allow_writes(true)`, a tool whose option you leave out is not offered.
+An option you turn on runs without asking. To ask a person before each merge,
+also name its permission on the agent:
+`.permissions(Permissions::new().ask("github.pull_request.merge"))`. See
+[Permissions](/framework/agents/#permissions).
+
 Enable writes only for an application that should modify GitHub:
 
 ```rust

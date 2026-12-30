@@ -273,6 +273,25 @@ impl<T: InternalCommandTransport + 'static> UserConnectionResolver
         .map(Some)
     }
 
+    async fn permissions(
+        &self,
+        session_id: SessionId,
+        query: everruns_contracts::permissions::PermissionsQuery,
+    ) -> Result<Option<everruns_contracts::permissions::PermissionsAnswer>> {
+        call(
+            &*self.transport,
+            "Permissions",
+            "worker_permissions",
+            json!({
+                "session_id": session_id.to_string(),
+                "input_message_id": self.input_message_id,
+                "query": query,
+            }),
+        )
+        .await
+        .map(Some)
+    }
+
     async fn get_web_search_account_key(
         &self,
         session_id: SessionId,

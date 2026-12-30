@@ -471,6 +471,8 @@ pub struct Hints {
     pub concurrency_class: Option<String>,
     /// Host-owned annotations. Never include credentials or sensitive data.
     pub metadata: Option<Value>,
+    /// What a call needs a person's yes for, when the host asks about it.
+    pub permission: Option<Box<crate::permissions::ToolPermission>>,
 }
 
 impl Hints {
@@ -502,6 +504,12 @@ impl Hints {
     /// Serialize calls that share this scheduling class.
     pub fn concurrency_class(mut self, value: impl Into<String>) -> Self {
         self.concurrency_class = Some(value.into());
+        self
+    }
+    /// Declare the permission a call needs. The host's permission settings
+    /// decide whether it runs, asks a person, or is refused.
+    pub fn permission(mut self, value: crate::permissions::ToolPermission) -> Self {
+        self.permission = Some(Box::new(value));
         self
     }
     /// Attach host-owned JSON annotations.

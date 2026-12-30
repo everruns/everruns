@@ -19,6 +19,9 @@ pub(super) trait GitHubApi: Send + Sync {
 pub(super) struct HostedGitHubApi<'a> {
     pub context: &'a ToolContext,
     pub acts_as: GitHubActsAs,
+    /// The permission this use was allowed under, when the agent may have had
+    /// to ask for it: its token then covers what a person allowed.
+    pub permission: Option<&'static str>,
 }
 
 #[async_trait]
@@ -32,6 +35,9 @@ impl GitHubApi for HostedGitHubApi<'_> {
         let mut access = GitHubAccess::new(self.acts_as.into(), permissions);
         if !repository.is_empty() {
             access = access.for_repository(repository);
+        }
+        if let Some(permission) = self.permission {
+            access = access.under_permission(permission);
         }
         tools::get_github_token(self.context, &access)
             .await

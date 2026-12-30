@@ -213,6 +213,7 @@ async fn conversation_preset_runs_a_minimal_framework_session() {
             || matches!(
                 tool.name.as_str(),
                 "ask_user"
+                    | "request_permission"
                     | "query_history"
                     | "tool_search"
                     | "check_budget"

@@ -117,7 +117,7 @@ everruns roles of [OPTIONS] [HOLDER]
 
 | Flag | Description |
 |---|---|
-| `--holder <HOLDER>` | An actor (`identity_...`) or an agent (`agent_...`). |
+| `--holder <HOLDER>` | An actor (`identity_...`), an agent (`agent_...`), or `me`. |
 
 Output: a JSON array. Read the items with jq '.[]'.
 

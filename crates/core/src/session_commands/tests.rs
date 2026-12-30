@@ -89,11 +89,12 @@ fn omitted_approval_has_no_persisted_permission_and_speaks_the_shared_outcome() 
         SessionCommand::SubmitApprovals {
             id: "answer".into(),
             turn,
-            decisions: vec![ToolApprovalAnswer {
-                tool_call_id: view.pending[0].id.clone(),
-                decision: ToolApprovalDecision::Allow,
-            }],
+            decisions: vec![ToolApprovalAnswer::new(
+                view.pending[0].id.clone(),
+                ToolApprovalDecision::Allow,
+            )],
             authorizer: None,
+            partial: false,
         },
         view,
     )
@@ -541,4 +542,66 @@ fn dropping_a_branch_removes_only_retained_inactive_branches() {
     let mut missing = view;
     missing.history.as_mut().unwrap().retained = None;
     assert!(prepare(drop("old"), missing).is_err());
+}
+
+fn permission_request(id: &str, people: Vec<String>) -> ToolCall {
+    let mut call = approval(id);
+    call.arguments["permission"] = json!({
+        "permission": "github.pull_request.merge", "title": "Merge pull requests",
+        "target": {"type": "github_repository", "id": "a/b"},
+        "options": [{"permission": "github.pull_request.merge", "title": "Merge pull requests",
+            "includes": ["github.pull_request.merge"], "target": {"type": "github_repository", "id": "a/b"}, "scopes": ["once", "chat"]}],
+        "approvers": {"people": people},
+    });
+    call
+}
+
+fn submit(
+    view: CommandView,
+    answer: everruns_contracts::execution_api::ToolApprovalAnswer,
+    authorizer: Option<uuid::Uuid>,
+) -> std::result::Result<CommandPlan, CommandError> {
+    let turn = view.open.as_ref().unwrap().turn_id.unwrap();
+    prepare(
+        SessionCommand::SubmitApprovals {
+            id: "answer".into(),
+            turn,
+            decisions: vec![answer],
+            authorizer,
+            partial: true,
+        },
+        view,
+    )
+}
+
+#[test]
+fn answering_one_request_leaves_the_others_open() {
+    use everruns_contracts::execution_api::ToolApprovalAnswer;
+    use everruns_contracts::permissions::PermissionScope;
+    let mut view = view();
+    view.pending = vec![permission_request("a", vec![]), approval("b")];
+    let answer = |scope| ToolApprovalAnswer {
+        scope: Some(scope),
+        ..ToolApprovalAnswer::new(view.pending[0].id.clone(), ToolApprovalDecision::Allow)
+    };
+    let plan = submit(view.clone(), answer(PermissionScope::Chat), None).unwrap();
+    assert_eq!(plan.reply["resolved"].as_array().unwrap().len(), 1);
+    assert!(!matches!(plan.control, ControlUpdate::Resume));
+    assert_eq!(plan.objects.len(), 1);
+    // Nobody can allow more than the request offered.
+    assert!(submit(view.clone(), answer(PermissionScope::Always), None).is_err());
+}
+
+#[test]
+fn a_request_about_one_persons_account_is_theirs_to_allow() {
+    use everruns_contracts::execution_api::ToolApprovalAnswer;
+    let owner = uuid::Uuid::new_v4();
+    let mut view = view();
+    view.pending = vec![permission_request("a", vec![owner.to_string()])];
+    let answer = |decision| ToolApprovalAnswer::new(view.pending[0].id.clone(), decision);
+    let allow = || answer(ToolApprovalDecision::Allow);
+    assert!(submit(view.clone(), allow(), Some(owner)).is_ok());
+    assert!(submit(view.clone(), allow(), Some(uuid::Uuid::new_v4())).is_err());
+    assert!(submit(view.clone(), allow(), None).is_err());
+    assert!(submit(view.clone(), answer(ToolApprovalDecision::Reject), None).is_ok());
 }

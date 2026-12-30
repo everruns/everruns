@@ -42,6 +42,7 @@ use crate::builtins::tool_types::{
 };
 
 use crate::builtins::events::{EventRequest, ToolReviewedData};
+use crate::builtins::tool_approval_durable::answered_for_this_call;
 pub use crate::builtins::tool_approval_durable::{
     DurableToolApprover, TOOL_APPROVAL_KV_PREFIX, approval_fingerprint,
 };
@@ -577,7 +578,9 @@ static SESSION_POLICIES: LazyLock<Mutex<HashMap<SessionId, CachedPolicy>>> =
 /// `None` when the host has none or the lookup failed: the gate then follows
 /// the agent's config alone, which is never looser than with a policy, except
 /// for org `allow` rules, which simply do not apply.
-async fn session_policy(context: &ToolContext) -> Option<Arc<SessionToolApprovalPolicy>> {
+pub(super) async fn session_policy(
+    context: &ToolContext,
+) -> Option<Arc<SessionToolApprovalPolicy>> {
     let resolver = context.connection_resolver.as_ref()?;
     if let Some((at, cached)) = SESSION_POLICIES
         .lock()
@@ -987,6 +990,11 @@ impl BeforeToolHook for ToolApprovalHook {
             Route::Ask { person_only } => person_only,
         };
 
+        // The permission gate already got a person's yes for this exact call.
+        if answered_for_this_call(&tool_call, context) {
+            return BeforeToolDecision::Continue(tool_call);
+        }
+
         let key = (context.session_id, tool_call.name.clone());
         if let Some(&allowed) = self
             .remembered
@@ -1069,23 +1077,43 @@ pub(crate) fn approval_deferral(
     risk: String,
     review_note: Option<String>,
 ) -> BeforeToolDecision {
-    let asked_at = Utc::now();
-    let window = i64::try_from(timeout_seconds)
-        .unwrap_or(MAX_APPROVAL_TIMEOUT_SECONDS as i64)
-        .clamp(
-            MIN_APPROVAL_TIMEOUT_SECONDS as i64,
-            MAX_APPROVAL_TIMEOUT_SECONDS as i64,
-        );
-    let expires_at = asked_at + chrono::Duration::seconds(window);
-    let (arguments, arguments_truncated) = preview_tool_arguments(&tool_call.arguments);
-    let error = format!(
-        "`{name}` needs a person's approval before it runs, so it did not run. The request \
+    let window = timeout_seconds.clamp(MIN_APPROVAL_TIMEOUT_SECONDS, MAX_APPROVAL_TIMEOUT_SECONDS);
+    let name = tool_call.name.clone();
+    park(
+        tool_call,
+        tool_def,
+        window,
+        mode,
+        risk,
+        review_note,
+        None,
+        |expires| {
+            format!(
+                "`{name}` needs a person's approval before it runs, so it did not run. The request \
              has been sent to them. If they approve, you will be told; then call `{name}` again \
              with exactly the same arguments. If nobody answers by {expires}, treat it as \
-             rejected. Do not try to reach the same outcome another way.",
-        name = tool_call.name,
-        expires = expires_at.to_rfc3339(),
-    );
+             rejected. Do not try to reach the same outcome another way."
+            )
+        },
+    )
+}
+
+/// Park a call on a request; `error` says it to the model, given the deadline.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn park(
+    tool_call: ToolCall,
+    tool_def: &ToolDefinition,
+    window_seconds: u64,
+    mode: ApprovalMode,
+    risk: String,
+    review_note: Option<String>,
+    permission: Option<Box<everruns_contracts::permissions::PermissionRequest>>,
+    error: impl FnOnce(&str) -> String,
+) -> BeforeToolDecision {
+    let asked_at = Utc::now();
+    let expires_at = asked_at + chrono::Duration::seconds(window_seconds as i64);
+    let (arguments, arguments_truncated) = preview_tool_arguments(&tool_call.arguments);
+    let error = error(&expires_at.to_rfc3339());
     let request = ToolApprovalRequired {
         code: TOOL_APPROVAL_REQUIRED_CODE.to_string(),
         error: error.clone(),
@@ -1100,6 +1128,7 @@ pub(crate) fn approval_deferral(
         asked_at: asked_at.to_rfc3339(),
         expires_at: expires_at.to_rfc3339(),
         review_note,
+        permission,
     };
     let result = ToolResult {
         details: None,

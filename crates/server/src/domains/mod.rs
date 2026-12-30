@@ -42,6 +42,7 @@ pub mod observers;
 pub mod org_ai_clients;
 pub mod org_resolver;
 pub mod organizations;
+pub mod permissions;
 pub mod plugins;
 pub mod poppy_agent;
 pub mod providers;

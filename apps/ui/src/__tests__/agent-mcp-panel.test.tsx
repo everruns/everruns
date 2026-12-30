@@ -159,9 +159,8 @@ describe("AgentMcpPanel", () => {
       "aria-checked",
       "true",
     );
-    expect(screen.getByRole("switch", { name: "Let the agent manage them" })).toHaveAttribute(
-      "aria-checked",
-      "true",
+    expect(screen.getByRole("combobox", { name: /Let the agent manage them/ })).toHaveTextContent(
+      "Without asking",
     );
     const custom = screen.getByRole("switch", {
       name: "Allow servers outside the catalog",

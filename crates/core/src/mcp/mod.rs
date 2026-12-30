@@ -58,6 +58,7 @@ pub mod stdio;
 pub use auth::{
     McpAuthProvider, McpAuthRequest, McpCredential, NoAuthProvider, StaticAuthProvider,
 };
+pub(crate) use capability::settle_declared_permission;
 pub use capability::{
     MCP_CAPABILITY_PREFIX, McpCapability, McpCapabilityIdExt, McpToolLabels, is_mcp_capability,
     mcp_capability_id, parse_mcp_capability_id,

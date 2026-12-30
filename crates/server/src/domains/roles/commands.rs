@@ -333,6 +333,17 @@ async fn parse_holder(ctx: &Ctx, raw: &str) -> Result<Holder, CommandError> {
             .ok_or_else(|| CommandError::not_found("Agent"))?;
         return Ok(Holder::Agent(agent.uuid()));
     }
+    // The console asks what the person reading a card may answer.
+    if raw.trim() == "me" {
+        let user = ctx
+            .caller
+            .user_id
+            .ok_or_else(|| CommandError::bad_request("`me` needs a signed-in person"))?;
+        return super::worker::approver_identity(ctx, user)
+            .await
+            .map(Holder::Actor)
+            .ok_or_else(|| CommandError::not_found("Actor"));
+    }
     let actor = parse_user_id(raw.trim())?;
     store::active_user(pool, ctx.org_id(), actor)
         .await?
@@ -439,7 +450,7 @@ impl Command for RemoveRole {
 /// The roles an actor or an agent holds in every role set.
 #[derive(Debug, Deserialize, ToSchema, serde::Serialize)]
 pub struct ListHolderRoles {
-    /// An actor (`identity_...`) or an agent (`agent_...`).
+    /// An actor (`identity_...`), an agent (`agent_...`), or `me`.
     pub holder: String,
 }
 

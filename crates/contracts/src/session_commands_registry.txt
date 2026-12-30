@@ -3,6 +3,7 @@ Command messages v1
 Command cancel-turn v1
 Command seed v1
 Command tool-results v1
+Command approvals v1
 Command record v1
 Command task-state v1
 Command retained-state v1
@@ -34,6 +35,8 @@ events Shard
 sse Shard
 cancel Shard
 tool-approvals Shard
+permission-requests Shard
+grants Shard
 tool-results Shard
 tasks Shard
 schedules Shard

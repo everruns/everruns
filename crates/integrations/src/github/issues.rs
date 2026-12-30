@@ -253,6 +253,7 @@ impl Tool for UpsertGitHubIssueTool {
             &super::operation::HostedGitHubApi {
                 context,
                 acts_as: self.acts_as,
+                permission: None,
             },
             arguments,
             self.private_only,

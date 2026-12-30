@@ -6,9 +6,10 @@
 
 use anyhow::Result;
 use chrono::{DateTime, Utc};
-use everruns_contracts::roles::{RoleHolder, RoleSummary, TurnAuthority};
+use everruns_contracts::roles::{RoleApproval, RoleHolder, RoleSummary, TurnAuthority};
 use everruns_contracts::typed_id::ActorId;
 use sqlx::PgPool;
+use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::types::{RoleDefinition, RoleRule};
@@ -48,6 +49,7 @@ pub struct RoleRow {
     pub description: Option<String>,
     pub can_steer: bool,
     pub assignable_roles: Vec<String>,
+    pub can_approve: Json<Vec<RoleApproval>>,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -64,6 +66,7 @@ pub struct HeldRole {
     pub name: String,
     pub can_steer: bool,
     pub assignable_roles: Vec<String>,
+    pub can_approve: Json<Vec<RoleApproval>>,
     /// `assigned`, or `rule:<provider>/<realm>`.
     pub source: String,
 }
@@ -105,7 +108,7 @@ pub async fn set_by_name(pool: &PgPool, org_id: i64, name: &str) -> Result<Optio
 
 pub async fn roles_of(pool: &PgPool, set_id: Uuid) -> Result<Vec<RoleRow>> {
     Ok(sqlx::query_as(
-        "SELECT id, name, description, can_steer, assignable_roles FROM roles \
+        "SELECT id, name, description, can_steer, assignable_roles, can_approve FROM roles \
          WHERE role_set_id = $1 AND archived_at IS NULL ORDER BY created_at, name",
     )
     .bind(set_id)
@@ -140,6 +143,7 @@ pub async fn definitions(pool: &PgPool, set_id: Uuid) -> Result<Vec<RoleDefiniti
             description: role.description,
             can_steer: role.can_steer,
             can_assign: role.assignable_roles,
+            can_approve: role.can_approve.0,
         })
         .collect())
 }
@@ -234,21 +238,22 @@ async fn replace_roles(
             Some(id) => {
                 sqlx::query(
                     "UPDATE roles SET name = $2, description = $3, can_steer = $4, \
-                     assignable_roles = $5, updated_at = now() WHERE id = $1",
+                     assignable_roles = $5, can_approve = $6, updated_at = now() WHERE id = $1",
                 )
                 .bind(id)
                 .bind(role.name.trim())
                 .bind(role.description.as_deref())
                 .bind(role.can_steer)
                 .bind(&role.can_assign)
+                .bind(Json(&role.can_approve))
                 .execute(&mut **tx)
                 .await?;
                 id
             }
             None => {
                 sqlx::query_scalar(
-                    "INSERT INTO roles (org_id, role_set_id, name, description, can_steer, assignable_roles) \
-                     VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+                    "INSERT INTO roles (org_id, role_set_id, name, description, can_steer, assignable_roles, can_approve) \
+                     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
                 )
                 .bind(org_id)
                 .bind(set_id)
@@ -256,6 +261,7 @@ async fn replace_roles(
                 .bind(role.description.as_deref())
                 .bind(role.can_steer)
                 .bind(&role.can_assign)
+                .bind(Json(&role.can_approve))
                 .fetch_one(&mut **tx)
                 .await?
             }
@@ -304,7 +310,7 @@ pub async fn held_roles(
 ) -> Result<Vec<HeldRole>> {
     let (actor, agent) = holder.split();
     Ok(sqlx::query_as(
-        "SELECT r.id, r.name, r.can_steer, r.assignable_roles, 'assigned' AS source \
+        "SELECT r.id, r.name, r.can_steer, r.assignable_roles, r.can_approve, 'assigned' AS source \
            FROM roles r \
            JOIN role_assignments a ON a.role_id = r.id AND a.revoked_at IS NULL \
            LEFT JOIN actors v ON v.id = a.actor_id \
@@ -313,7 +319,7 @@ pub async fn held_roles(
             AND ((a.actor_id = $3 AND v.org_id = r.org_id AND v.status = 'active') \
               OR (a.agent_id = $4 AND g.org_id = r.org_id AND g.deleted_at IS NULL)) \
          UNION ALL \
-         SELECT r.id, r.name, r.can_steer, r.assignable_roles, 'rule:' || rr.provider || '/' || rr.realm \
+         SELECT r.id, r.name, r.can_steer, r.assignable_roles, r.can_approve, 'rule:' || rr.provider || '/' || rr.realm \
            FROM roles r \
            JOIN role_rules rr ON rr.role_id = r.id AND rr.archived_at IS NULL \
            JOIN actor_bindings b ON b.org_id = r.org_id AND b.provider = rr.provider \
@@ -480,7 +486,7 @@ pub async fn remove(
 /// The active role named `name` (any case) of a set.
 pub async fn role_by_name(pool: &PgPool, set_id: Uuid, name: &str) -> Result<Option<RoleRow>> {
     Ok(sqlx::query_as(
-        "SELECT id, name, description, can_steer, assignable_roles FROM roles \
+        "SELECT id, name, description, can_steer, assignable_roles, can_approve FROM roles \
          WHERE role_set_id = $1 AND lower(name) = lower($2) AND archived_at IS NULL",
     )
     .bind(set_id)
@@ -544,20 +550,28 @@ pub async fn agent_name(pool: &PgPool, org_id: i64, agent: Uuid) -> Result<Optio
 
 /// The role set an agent's `roles` capability names, when it names one.
 pub async fn agent_role_set(pool: &PgPool, agent_id: Uuid) -> Result<Option<String>> {
-    let config: Option<serde_json::Value> = sqlx::query_scalar(
-        "SELECT config FROM agent_capabilities WHERE agent_id = $1 AND capability_id = $2 LIMIT 1",
-    )
-    .bind(agent_id)
-    .bind(everruns_contracts::roles::ROLES_CAPABILITY_ID)
-    .fetch_optional(pool)
-    .await?;
-    Ok(config
+    Ok(agent_roles_config(pool, agent_id)
+        .await?
         .as_ref()
         .and_then(|c| c.get("role_set"))
         .and_then(|v| v.as_str())
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string))
+}
+
+/// The config of an agent's `roles` capability, when it has one.
+pub async fn agent_roles_config(
+    pool: &PgPool,
+    agent_id: Uuid,
+) -> Result<Option<serde_json::Value>> {
+    Ok(sqlx::query_scalar(
+        "SELECT config FROM agent_capabilities WHERE agent_id = $1 AND capability_id = $2 LIMIT 1",
+    )
+    .bind(agent_id)
+    .bind(everruns_contracts::roles::ROLES_CAPABILITY_ID)
+    .fetch_optional(pool)
+    .await?)
 }
 
 /// The authority of `actor` under the set named `role_set`.
@@ -656,6 +670,7 @@ pub async fn summaries(pool: &PgPool, org_id: i64, set: &RoleSetRow) -> Result<V
             description: definition.description,
             can_steer: definition.can_steer,
             can_assign: definition.can_assign,
+            can_approve: definition.can_approve,
         })
         .collect())
 }

@@ -53,6 +53,14 @@ pub trait BeforeToolHook: Send + Sync {
         None
     }
 
+    /// Whether this gate decides the permissions tools declare
+    /// ([`crate::permissions`]). It runs before every other gate, so one
+    /// question to a person covers the call, and the engine refuses a call
+    /// that needs a yes when no such gate is there to ask.
+    fn decides_permissions(&self) -> bool {
+        false
+    }
+
     /// Whether this hook would hold the call, judged without running it and
     /// without side effects: no prompt, no consumed answer, no outbound call.
     /// `Some` is the outcome [`before_exec`](Self::before_exec) would give a
@@ -97,6 +105,11 @@ impl GateDecision {
 
 #[async_trait]
 pub trait ToolPolicyGate: Send + Sync {
+    /// See [`BeforeToolHook::decides_permissions`].
+    fn decides_permissions(&self) -> bool {
+        false
+    }
+
     async fn authorize(
         &self,
         call: &ToolCall,
@@ -147,6 +160,10 @@ impl<H: BeforeToolHook> BeforeToolHook for PolicyGate<H> {
         Some(self)
     }
 
+    fn decides_permissions(&self) -> bool {
+        self.0.decides_permissions()
+    }
+
     async fn preview(
         &self,
         tool_call: &ToolCall,
@@ -159,6 +176,10 @@ impl<H: BeforeToolHook> BeforeToolHook for PolicyGate<H> {
 
 #[async_trait]
 impl<H: BeforeToolHook> ToolPolicyGate for PolicyGate<H> {
+    fn decides_permissions(&self) -> bool {
+        self.0.decides_permissions()
+    }
+
     async fn authorize(
         &self,
         call: &ToolCall,

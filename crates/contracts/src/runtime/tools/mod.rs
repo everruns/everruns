@@ -269,6 +269,18 @@ pub trait Tool: Send + Sync {
         ToolHints::default()
     }
 
+    /// Facts for the card a person sees when a call needs their permission:
+    /// a pull request's title and checks, the change about to be made. Data
+    /// only; the platform bounds it and draws it. Read-only and quick, since
+    /// the turn waits for it; an empty answer still asks.
+    async fn permission_details(
+        &self,
+        _arguments: &Value,
+        _context: &ToolContext,
+    ) -> Vec<crate::permissions::PermissionDetail> {
+        Vec::new()
+    }
+
     /// Rewrite arguments written in a retired form into the current schema
     /// before they are checked against it. Default: unchanged. The tool sees
     /// the call as sent and upgrades it again when it runs.

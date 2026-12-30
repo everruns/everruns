@@ -5,6 +5,9 @@
 // plane resolves the person; a tool holding it has no argument naming a person.
 
 use async_trait::async_trait;
+use everruns_contracts::permissions::{
+    PermissionAccount, PermissionGroup, PermissionMode, PermissionScope, ToolPermission,
+};
 use everruns_contracts::tool_types::{ConnectionRequiredSubject, ToolHints, ToolPolicy};
 use everruns_core::mcp::{
     McpLogin, McpLoginPrompter, UserMcpServerEntry, UserMcpServerSummary, UserMcpStore,
@@ -48,6 +51,34 @@ pub(super) const ENABLE_TOOL: &str = "enable_user_mcp_server";
 pub(super) const DISABLE_TOOL: &str = "disable_user_mcp_server";
 pub(super) const CONNECT_TOOL: &str = "connect_mcp_server";
 
+/// Permissions of the tools that change the person's servers.
+pub const ADD_PERMISSION: &str = "mcp.server.add";
+pub const ADD_CUSTOM_PERMISSION: &str = "mcp.server.add_custom";
+pub const ENABLE_PERMISSION: &str = "mcp.server.enable";
+const DISABLE_PERMISSION: &str = "mcp.server.disable";
+const REMOVE_PERMISSION: &str = "mcp.server.remove";
+/// Allows all of the above except adding by address, which could point at
+/// anything.
+pub const MANAGE_GROUP: &str = "mcp.manage";
+
+fn on_server(name: &str, title: &str, argument: &str) -> ToolPermission {
+    ToolPermission::new(name)
+        .title(title)
+        .target("mcp_server", argument)
+        .acts_as(PermissionAccount::Person)
+}
+
+fn manage_group() -> PermissionGroup {
+    PermissionGroup::new(MANAGE_GROUP)
+        .title("Manage my MCP servers")
+        .includes([
+            ADD_PERMISSION,
+            ENABLE_PERMISSION,
+            DISABLE_PERMISSION,
+            REMOVE_PERMISSION,
+        ])
+}
+
 /// `add_user_mcp_server` scopes: the person's own list, or this chat only.
 const SCOPE_LIST: &str = "list";
 const SCOPE_CHAT: &str = "chat";
@@ -68,14 +99,23 @@ pub(super) fn connect_tools() -> Vec<Box<dyn Tool>> {
     vec![Box::new(ConnectMcpServerTool)]
 }
 
-pub(super) fn manage_tools(allow_custom_urls: bool) -> Vec<Box<dyn Tool>> {
+pub(super) fn manage_tools(mode: PermissionMode, allow_custom_urls: bool) -> Vec<Box<dyn Tool>> {
     vec![
         Box::new(ListUserMcpServersTool),
         Box::new(ListMcpCatalogTool),
-        Box::new(AddUserMcpServerTool { allow_custom_urls }),
+        Box::new(AddUserMcpServerTool {
+            mode,
+            allow_custom_urls,
+        }),
         Box::new(RemoveUserMcpServerTool),
-        Box::new(SetUserMcpServerEnabledTool { enabled: true }),
-        Box::new(SetUserMcpServerEnabledTool { enabled: false }),
+        Box::new(SetUserMcpServerEnabledTool {
+            enabled: true,
+            mode,
+        }),
+        Box::new(SetUserMcpServerEnabledTool {
+            enabled: false,
+            mode: PermissionMode::Allow,
+        }),
         Box::new(ConnectMcpServerTool),
     ]
 }
@@ -286,6 +326,8 @@ impl Tool for ListMcpCatalogTool {
 // ============================================================================
 
 pub struct AddUserMcpServerTool {
+    /// What applies when no permission setting says otherwise.
+    pub mode: PermissionMode,
     /// Whether `url` is offered and accepted (`allow_custom_urls`).
     pub allow_custom_urls: bool,
 }
@@ -317,9 +359,9 @@ impl Tool for AddUserMcpServerTool {
 
     fn description(&self) -> &str {
         if self.allow_custom_urls {
-            "Add an MCP server to the person's own list: give `catalog` with the name of a server in the organization's MCP catalog, or `name` and an HTTPS `url`. With `scope: \"chat\"` it joins only this conversation instead. The agent's configured tool approval policy applies. It is usable from their next message; offer connect_mcp_server if it needs a sign-in."
+            "Add an MCP server to the person's own list: give `catalog` with the name of a server in the organization's MCP catalog, or `name` and an HTTPS `url`. With `scope: \"chat\"` it joins only this conversation instead. The person may be asked first. It is usable from their next message; offer connect_mcp_server if it needs a sign-in."
         } else {
-            "Add a server from the organization's MCP catalog to the person's own list: give `catalog` with its catalog name. With `scope: \"chat\"` it joins only this conversation instead. The agent's configured tool approval policy applies. It is usable from their next message; offer connect_mcp_server if it needs a sign-in."
+            "Add a server from the organization's MCP catalog to the person's own list: give `catalog` with its catalog name. With `scope: \"chat\"` it joins only this conversation instead. The person may be asked first. It is usable from their next message; offer connect_mcp_server if it needs a sign-in."
         }
     }
 
@@ -365,11 +407,38 @@ impl Tool for AddUserMcpServerTool {
     }
 
     fn hints(&self) -> ToolHints {
+        let custom = on_server(
+            ADD_CUSTOM_PERMISSION,
+            "Add an MCP server by address",
+            "{url}",
+        )
+        .longest(PermissionScope::Chat)
+        .default_mode(if self.allow_custom_urls {
+            self.mode
+        } else {
+            PermissionMode::Never
+        })
+        .field("Name", "name")
+        .field("Address", "url")
+        .field("Where", "scope");
         ToolHints {
             readonly: Some(false),
             open_world: Some(true),
             ..Default::default()
         }
+        .with_permission(
+            on_server(
+                ADD_PERMISSION,
+                "Add MCP servers from the catalog",
+                "{catalog}",
+            )
+            .default_mode(self.mode)
+            .field("Name", "name")
+            .field("Where", "scope")
+            .group(manage_group())
+            .then("sign_in")
+            .when("url", custom.then("sign_in")),
+        )
     }
 
     async fn execute(&self, _arguments: Value) -> ToolExecutionResult {
@@ -515,6 +584,11 @@ impl Tool for RemoveUserMcpServerTool {
             idempotent: Some(true),
             ..Default::default()
         }
+        .with_permission(
+            on_server(REMOVE_PERMISSION, "Remove MCP servers", "{name}")
+                .default_mode(PermissionMode::Allow)
+                .group(manage_group()),
+        )
     }
 
     async fn execute(&self, _arguments: Value) -> ToolExecutionResult {
@@ -549,6 +623,8 @@ impl Tool for RemoveUserMcpServerTool {
 /// `enable_user_mcp_server` (shared approval policy) or `disable_user_mcp_server`.
 pub struct SetUserMcpServerEnabledTool {
     pub enabled: bool,
+    /// What applies when no permission setting says otherwise.
+    pub mode: PermissionMode,
 }
 
 #[async_trait]
@@ -594,7 +670,7 @@ impl Tool for SetUserMcpServerEnabledTool {
 
     fn description(&self) -> &str {
         if self.enabled {
-            "Turn on an MCP server in the person's own list so it joins their conversations from their next message. The agent's configured tool approval policy applies."
+            "Turn on an MCP server in the person's own list so it joins their conversations from their next message. The person may be asked first."
         } else {
             "Turn off an MCP server in the person's own list without removing it. It stops joining their conversations from their next message."
         }
@@ -623,6 +699,15 @@ impl Tool for SetUserMcpServerEnabledTool {
             open_world: self.enabled.then_some(true),
             ..Default::default()
         }
+        .with_permission(
+            if self.enabled {
+                on_server(ENABLE_PERMISSION, "Turn on MCP servers", "{name}")
+            } else {
+                on_server(DISABLE_PERMISSION, "Turn off MCP servers", "{name}")
+            }
+            .default_mode(self.mode)
+            .group(manage_group()),
+        )
     }
 
     async fn execute(&self, _arguments: Value) -> ToolExecutionResult {

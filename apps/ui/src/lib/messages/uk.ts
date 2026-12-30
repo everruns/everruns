@@ -51,6 +51,7 @@ import { messages as tracing } from "./uk/tracing";
 import { messages as chatCrash } from "./uk/chat-crash";
 
 /** Product catalogs use null-prototype maps so hostile lookup keys fall back safely. */
+import { messages as permissions } from "./uk/permissions";
 import { messages as roles } from "./uk/roles";
 import { messages as linking } from "./uk/linking";
 import { messages as aiClients } from "./uk/ai-clients";
@@ -144,5 +145,6 @@ export const messages: Readonly<Record<string, string>> = Object.assign(
   rooms,
   mcpApps,
   email,
+  permissions,
   harnessRuntime,
 );

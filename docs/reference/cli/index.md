@@ -65,6 +65,7 @@ Every command below is also in `everruns --help`, and an agent running on Everru
 | [`observers`](/reference/cli/observers/) | Online scoring of live traces. |
 | [`organization-accounts`](/reference/cli/organization-accounts/) | Organization account names, without retrieving credentials. |
 | [`orgs`](/reference/cli/orgs/) | Organizations you belong to, and which one is active |
+| [`permissions`](/reference/cli/permissions/) | What people allowed agents to do from chats; take it back. |
 | [`plugin-marketplaces`](/reference/cli/plugin-marketplaces/) | Sources of installable plugins. |
 | [`plugins`](/reference/cli/plugins/) | Plugins installed in this organization. |
 | [`providers`](/reference/cli/providers/) | LLM providers and their credentials. |

@@ -20,6 +20,7 @@ import {
   readRules,
   savedRules,
 } from "@/components/tool-approval/approval-controls";
+import { PermissionGrantsSection } from "@/components/permissions/permission-grants-section";
 import { usePageTitle } from "@/hooks";
 import { useOrganization } from "@/hooks/use-organizations";
 import { useSetUserPreference, useUserPreference } from "@/hooks/use-user-preferences";
@@ -64,6 +65,7 @@ export default function MyApprovalsSettingsPage() {
         </p>
       </div>
       <PersonalApprovalForm initial={readPersonal(preference.data?.value)} allowedModes={allowed} />
+      <PermissionGrantsSection mine />
     </div>
   );
 }

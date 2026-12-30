@@ -689,9 +689,13 @@
       "status": "available",
       "tier": "agent",
       "tools": [
+        "create_github_pull_request",
         "get_github_pull_request",
         "get_github_pull_request_diff",
         "github_checkout_pull_request",
+        "mark_github_pull_request_ready",
+        "merge_github_branch",
+        "merge_github_pull_request",
         "submit_github_pull_request_review",
         "upsert_github_comment",
         "upsert_github_issue"
@@ -1045,6 +1049,24 @@
       "status": "available",
       "tier": "system",
       "tools": []
+    },
+    {
+      "category": "Safety",
+      "dependencies": [],
+      "docs_slug": "permissions",
+      "feature_flag": null,
+      "features": [],
+      "grades": [
+        "prod",
+        "dev"
+      ],
+      "id": "permissions",
+      "name": "Permissions",
+      "status": "available",
+      "tier": "system",
+      "tools": [
+        "request_permission"
+      ]
     },
     {
       "category": "Platform",

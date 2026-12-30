@@ -253,6 +253,7 @@ impl Tool for SearchGitHubCodeTool {
             &super::operation::HostedGitHubApi {
                 context,
                 acts_as: GitHubActsAs::PersonOrAgent,
+                permission: None,
             },
             arguments,
         )
@@ -360,6 +361,7 @@ impl Tool for ReadGitHubFileTool {
             &super::operation::HostedGitHubApi {
                 context,
                 acts_as: GitHubActsAs::PersonOrAgent,
+                permission: None,
             },
             arguments,
         )
@@ -458,6 +460,7 @@ impl Tool for SearchGitHubIssuesTool {
             &super::operation::HostedGitHubApi {
                 context,
                 acts_as: GitHubActsAs::PersonOrAgent,
+                permission: None,
             },
             arguments,
         )

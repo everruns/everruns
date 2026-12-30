@@ -624,6 +624,12 @@ pub struct ToolHints {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub side_effect_class: Option<SideEffectClass>,
 
+    /// The permission a call needs: what a person is asked, what a yes covers
+    /// and for how long. The `permissions` capability enforces it. Boxed: few
+    /// tools declare one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission: Option<Box<crate::permissions::ToolPermission>>,
+
     /// Host-owned annotations that core does not interpret.
     ///
     /// The typed hints above are the vocabulary core itself reasons about. This
@@ -650,6 +656,12 @@ impl ToolHints {
     /// Builder: attach host-owned metadata (see [`ToolHints::metadata`]).
     pub fn with_metadata(mut self, value: serde_json::Value) -> Self {
         self.metadata = Some(value);
+        self
+    }
+
+    /// Builder: declare the permission calls need (see [`ToolHints::permission`]).
+    pub fn with_permission(mut self, permission: crate::permissions::ToolPermission) -> Self {
+        self.permission = Some(Box::new(permission));
         self
     }
 

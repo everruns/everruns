@@ -12,6 +12,7 @@
 pub mod data_plane;
 pub mod fs;
 pub mod input;
+pub(crate) mod permissions;
 pub mod reads;
 pub mod sse;
 pub(crate) mod storage;

@@ -262,17 +262,17 @@ fn overlapping_restrictions_only_narrow() {
     }))
     .unwrap();
     assert_eq!(
-        config.restriction_for("github_merge_pr"),
+        config.restriction_for(&["github_merge_pr"]),
         Some((vec!["Maintainer".to_string()], OnMiss::Deny))
     );
     assert_eq!(
-        config.restriction_for("github_comment"),
+        config.restriction_for(&["github_comment"]),
         Some((
             vec!["Maintainer".to_string(), "Contributor".to_string()],
             OnMiss::Hold
         ))
     );
-    assert_eq!(config.restriction_for("read_file"), None);
+    assert_eq!(config.restriction_for(&["read_file"]), None);
 }
 
 #[test]

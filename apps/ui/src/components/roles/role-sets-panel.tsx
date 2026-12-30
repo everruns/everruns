@@ -24,6 +24,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { VirtualUserIcon } from "@/components/icons/facet-icons";
+import { SCOPE_LABELS } from "@/lib/api/permissions";
 import { describeRule, roleSetInput, type RoleSet, type RoleSetInput } from "@/lib/api/roles";
 import { AssignRoleDialog } from "./assign-role-dialog";
 import { RoleSetEditor } from "./role-set-editor";
@@ -226,12 +227,13 @@ function RoleSetDetail({ set, canManage }: { set: RoleSet; canManage: boolean })
       </div>
 
       <div className="overflow-x-auto">
-        <Table className="min-w-[720px]">
+        <Table className="min-w-[860px]">
           <TableHeader>
             <TableRow>
               <TableHead>{ui("Role")}</TableHead>
-              <TableHead>{ui("Gives work")}</TableHead>
-              <TableHead>{ui("May assign")}</TableHead>
+              <TableHead>{ui("Can start work")}</TableHead>
+              <TableHead>{ui("Can approve")}</TableHead>
+              <TableHead>{ui("Can assign")}</TableHead>
               <TableHead>{ui("Given automatically to")}</TableHead>
               <TableHead>{ui("Assigned to")}</TableHead>
             </TableRow>
@@ -247,6 +249,24 @@ function RoleSetDetail({ set, canManage }: { set: RoleSet; canManage: boolean })
                 </TableCell>
                 <TableCell className="align-top text-sm">
                   {role.can_steer === false ? ui("No") : ui("Yes")}
+                </TableCell>
+                <TableCell className="align-top text-sm">
+                  {role.can_approve?.length ? (
+                    <ul className="space-y-1">
+                      {role.can_approve.map((entry) => (
+                        <li key={entry.permission}>
+                          <span className="font-mono text-xs">{entry.permission}</span>{" "}
+                          <span className="text-xs text-muted-foreground">
+                            {ui("up to: {scope}", {
+                              scope: ui(SCOPE_LABELS[entry.up_to ?? "once"]),
+                            })}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    "-"
+                  )}
                 </TableCell>
                 <TableCell className="align-top text-sm">
                   {role.can_assign?.length ? role.can_assign.join(", ") : "-"}

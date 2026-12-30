@@ -55,7 +55,7 @@ this change does not rewrite their bindings or infer compatibility from a hash.
 
 After building, run `node examples/durable-object-agent/check-size.mjs` from the
 repository root. CI checks the complete Wrangler upload, including JS and Wasm,
-against a **3,000,000-byte compressed budget**. The isolate uses its Engine module's
+against a **3,100,000-byte compressed budget**. The isolate uses its Engine module's
 command-reducer exports; it does not upload a second copy of the same Rust reducer.
 Multiple retained Agent definitions share that Engine implementation.
 

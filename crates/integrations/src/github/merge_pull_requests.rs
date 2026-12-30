@@ -2,10 +2,10 @@
 //! pull request without a person pressing the button.
 //!
 //! Decisions:
-//! - Offered only when the `github` capability's `allow_merge` setting is on
-//!   (off by default, and off in every built-in harness). Merging is the one
-//!   GitHub action here that changes a protected branch, so an agent gets it
-//!   only when its owner says so.
+//! - Merging is the one GitHub action here that changes a protected branch, so
+//!   a person allows it: ahead of time with the `github` capability's
+//!   `allow_merge` setting, or in the chat when the setting is left out. With
+//!   the setting off the tools are not offered at all.
 //! - GitHub decides whether a pull request may merge, not the model. The tool
 //!   merges only when GitHub reports it `clean`: no conflicts, up to date
 //!   where the branch requires it, required reviews in, and no failing or
@@ -25,6 +25,7 @@
 //!   for it.)
 
 use async_trait::async_trait;
+use everruns_contracts::permissions::PermissionMode;
 use everruns_contracts::runtime::tool_context::ToolContext;
 use everruns_contracts::runtime::tools::{Tool, ToolExecutionResult};
 use everruns_contracts::tool_types::ToolHints;
@@ -209,6 +210,7 @@ fn narrate(
 #[derive(Default)]
 pub struct MarkGitHubPullRequestReadyTool {
     pub(crate) acts_as: GitHubActsAs,
+    pub(crate) mode: PermissionMode,
 }
 
 #[async_trait]
@@ -255,6 +257,7 @@ impl Tool for MarkGitHubPullRequestReadyTool {
             .with_idempotent(true)
             .with_open_world(true)
             .with_requires_secrets(true)
+            .with_permission(super::permissions::ready(self.acts_as, self.mode))
     }
 
     async fn execute(&self, _arguments: Value) -> ToolExecutionResult {
@@ -270,6 +273,7 @@ impl Tool for MarkGitHubPullRequestReadyTool {
             &super::operation::HostedGitHubApi {
                 context,
                 acts_as: self.acts_as,
+                permission: None,
             },
             arguments,
         )
@@ -302,6 +306,7 @@ pub(super) async fn mark_ready(
 #[derive(Default)]
 pub struct MergeGitHubPullRequestTool {
     pub(crate) acts_as: GitHubActsAs,
+    pub(crate) mode: PermissionMode,
 }
 
 #[async_trait]
@@ -367,6 +372,7 @@ impl Tool for MergeGitHubPullRequestTool {
             .with_destructive(true)
             .with_open_world(true)
             .with_requires_secrets(true)
+            .with_permission(super::permissions::merge(self.acts_as, self.mode))
     }
 
     async fn execute(&self, _arguments: Value) -> ToolExecutionResult {
@@ -382,6 +388,7 @@ impl Tool for MergeGitHubPullRequestTool {
             &super::operation::HostedGitHubApi {
                 context,
                 acts_as: self.acts_as,
+                permission: Some(super::permissions::MERGE),
             },
             arguments,
         )
@@ -437,6 +444,9 @@ pub(super) async fn merge_pull_request(
                 "{e} It changes files under .github/workflows/, which GitHub lets only a token with Workflows write merge. {why}."
             ))
         }
+        Err(e) if e.contains("(403") => ToolExecutionResult::tool_error(format!(
+            "{e} The GitHub App may not hold Contents write, which merging needs. Someone who manages this agent can grant it under the agent's Integrations tab."
+        )),
         Err(e) => ToolExecutionResult::tool_error(e),
     }
 }

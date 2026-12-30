@@ -204,14 +204,16 @@ Cases the list did not name, which the model also has to carry:
   `service` use asking `issues: write`.
 - **Fix pull requests from a sandbox**: sandbox repository with write access
   plus `create_github_pull_request`; the one place `contents: write` is needed.
-- **An agent that ships its own pull request**: `allow_merge` adds
-  `mark_github_pull_request_ready` and `merge_github_pull_request`. Off by
-  default and in every built-in harness, because merging is the one tool here
-  that changes a protected branch. GitHub's `mergeable_state` decides, not the
+- **An agent that ships its own pull request**: `allow_merge` lets it use
+  `mark_github_pull_request_ready` and `merge_github_pull_request` without
+  asking. Left out, as in every built-in harness, a person allows each one
+  ([permissions](../execution/permissions.md)), because merging is the one
+  tool here that changes a protected branch. GitHub's `mergeable_state` decides, not the
   model: only `clean` merges, only at the head commit the agent named, with no
   override. Merging asks `contents: write`.
 - **An agent that lands work where pull requests are off**: the same
-  `allow_merge` adds `merge_github_branch`. The switch says whether an agent may
+  `allow_merge` covers `merge_github_branch`, which asks under its own permission
+  (`github.branch.merge`) because nobody reviews that change. The switch says whether an agent may
   land changes; the repository's own Pull requests setting on GitHub says how.
   No agent config names a repository, so the two cannot drift apart (owner
   decision, 2026-12-29). The setting is read on every call and fails closed, so
