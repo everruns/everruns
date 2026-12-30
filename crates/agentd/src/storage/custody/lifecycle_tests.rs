@@ -6,6 +6,7 @@ use super::{
 use crate::{sm::Shared, state::Command, store::Store, types::Raft, wal::Wal};
 use everruns_contracts::typed_id::{MessageId, SessionId, TurnId};
 use everruns_core::events::{Event, EventContext, SessionActivatedData};
+use object_store::ObjectStoreExt;
 use openraft::RaftLogReader;
 use std::{sync::Arc, time::Duration};
 
@@ -796,7 +797,9 @@ async fn ordinary_snapshot_builder_archives_its_frozen_custody_and_reopens_from_
         .clone()
         .with_archive_encoding(crate::storage::archive_write::ArchiveEncoding::Zstd)
         .unwrap();
-    let (brief_outage, faults) = compressed.with_test_faults("get::503:1").unwrap();
+    let (brief_outage, faults) = compressed
+        .with_test_faults("get:.archive-stage-:503:100")
+        .unwrap();
     let custody = owned.checkpoints(brief_outage).unwrap();
     assert!(live.shared.custody_checkpoints.set(custody.clone()).is_ok());
     let session = SessionId::new();
@@ -817,11 +820,54 @@ async fn ordinary_snapshot_builder_archives_its_frozen_custody_and_reopens_from_
             10,
         )
         .await;
+    let mut orphan = crate::packs::PackBuilder::new(crate::packs::PackId::new(0, 0, 1));
+    let orphan_segment = orphan.add(&[event(SessionId::new(), 1)], 0).unwrap();
+    live.store.put_pack(orphan).await.unwrap();
     live.shared.set_leading(true);
     let snapshot = live.checkpoint.build_snapshot().await.unwrap();
     let through = snapshot.meta.last_log_id.unwrap();
     assert_eq!(through.index, last);
     let frozen = custody.image(&snapshot.meta).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while faults.remaining() > 94 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(
+        !custody.covered(last).await.unwrap(),
+        "a whole failed readback retry budget is not selection"
+    );
+    assert!(live.store.snapshot_copies(0).await.unwrap().is_empty());
+    let swept = collector::packs(
+        &live.catalog,
+        &live.store,
+        Duration::from_secs(7 * 86400),
+        crate::node::now_ms() + 10 * 86_400_000,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        swept.deleted, 1,
+        "outage must not globally pin an actual unrelated orphan"
+    );
+    assert!(
+        live.store
+            .inner
+            .head(&live.store.pack_key(orphan_segment.pack.unwrap()))
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        live.store
+            .load(session, &[segment], 1, 1)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    faults.clear();
     tokio::time::timeout(Duration::from_secs(8), async {
         while !custody.covered(last).await.unwrap() {
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -829,11 +875,7 @@ async fn ordinary_snapshot_builder_archives_its_frozen_custody_and_reopens_from_
     })
     .await
     .unwrap();
-    assert_eq!(
-        faults.remaining(),
-        0,
-        "the real archiver passed the injected outage"
-    );
+    assert_eq!(faults.remaining(), 0);
     let before = live.store.snapshot_copies(0).await.unwrap();
     assert_eq!(before.len(), 1);
     let mut wrong = snapshot.meta.clone();

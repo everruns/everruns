@@ -152,6 +152,11 @@ impl Slow {
     }
 
     #[cfg(any(test, feature = "store-faults"))]
+    #[cfg(test)]
+    pub(crate) fn clear_faults(&self) {
+        self.faults.lock().clear();
+    }
+
     pub(crate) fn remaining_faults(&self) -> usize {
         self.faults.lock().iter().map(|rule| rule.remaining).sum()
     }

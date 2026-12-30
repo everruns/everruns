@@ -343,6 +343,11 @@ pub struct StoreFaults(Arc<crate::storage::store_throttle::Slow>);
 
 #[cfg(any(test, feature = "store-faults"))]
 impl StoreFaults {
+    #[cfg(test)]
+    pub(crate) fn clear(&self) {
+        self.0.clear_faults();
+    }
+
     pub fn remaining(&self) -> usize {
         self.0.remaining_faults()
     }
