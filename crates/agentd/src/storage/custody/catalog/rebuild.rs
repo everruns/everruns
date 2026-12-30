@@ -5,6 +5,7 @@ use super::{freezing::Frozen, recovery_plan::RebuildPlan, *};
 use crate::{restore_points::SnapshotCopy, store::Store};
 use object_store::ObjectStoreExt;
 use std::collections::BTreeMap;
+mod activate;
 mod seed;
 
 pub(in crate::storage::custody) struct PreparedRebuild {
@@ -78,20 +79,7 @@ impl Frozen {
         // close it; this writer never reports an old command as failed.
         restored.state.parts.clear();
         crate::restore::renew_with_branch(&mut restored.state, plan.incarnation, plan.branch);
-        let voters = plan
-            .members
-            .keys()
-            .copied()
-            .collect::<std::collections::BTreeSet<_>>();
-        let nodes = plan
-            .members
-            .iter()
-            .map(|(id, addr)| (*id, openraft::BasicNode { addr: addr.clone() }))
-            .collect::<BTreeMap<_, _>>();
-        restored.state.membership = openraft::StoredMembership::new(
-            Some(plan.log),
-            openraft::Membership::new(vec![voters], nodes),
-        );
+        restored.state.membership = plan.membership();
         restored.state.share_definitions();
         let meta = crate::sm::Meta {
             last_log_id: Some(plan.log),

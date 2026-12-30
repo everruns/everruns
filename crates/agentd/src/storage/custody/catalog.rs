@@ -21,6 +21,7 @@ mod fences;
 mod frames;
 mod freezing;
 use freezing::RecoveryOwner;
+mod closed;
 mod indirect;
 mod objects;
 mod pins;
@@ -167,6 +168,7 @@ impl Catalog {
         staging::schema(&tx)?;
         streams::schema(&tx)?;
         recovery_plan::schema(&tx)?;
+        closed::schema(&tx)?;
         actor_slots::schema(&tx)?;
         indirect::schema(&tx)?;
         let store = *Uuid::new_v4().as_bytes();
@@ -276,6 +278,7 @@ impl Catalog {
             staging::validate(&db)?;
             streams::validate(&db)?;
             recovery_plan::validate(&db)?;
+            closed::validate(&db)?;
             actor_slots::validate(&db)?;
             indirect::validate(&db)?;
         }

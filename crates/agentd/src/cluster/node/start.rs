@@ -68,11 +68,16 @@ impl Node {
                 let state = shared.state.read();
                 (state.incarnation, state.last_applied)
             };
-            anyhow::ensure!(
-                incarnation == 0,
-                "native local image has a different stream"
-            );
-            storage.validate_cache(snapshot, wal.clone()).await?;
+            let new_learner = storage.validate_cache(snapshot, wal.clone()).await?;
+            if incarnation != storage.incarnation {
+                anyhow::ensure!(
+                    new_learner && incarnation == 0 && snapshot.is_none(),
+                    "native local image has a different stream"
+                );
+                // This truly empty learner cannot bootstrap/vote until its
+                // normal membership/snapshot join; expose the correct scope.
+                shared.state.write().incarnation = storage.incarnation;
+            }
         }
         let config = Config {
             cluster_name: format!("shard-{}", cfg.shard),

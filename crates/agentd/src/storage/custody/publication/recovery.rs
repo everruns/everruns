@@ -153,6 +153,7 @@ pub(in crate::storage::custody) async fn resume_base(
     let raw = store.clone();
     tokio::task::spawn_blocking(move || {
         let current = gate.recovery_base(&raw, &copy)?;
+        gate.require_recovery_base_write(current.log, false, Some(&meta.snapshot_id))?;
         anyhow::ensure!(
             current.ticket.sha256 == hash
                 && current.bytes == bytes

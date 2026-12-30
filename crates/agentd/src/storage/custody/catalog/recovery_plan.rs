@@ -14,6 +14,24 @@ pub(in crate::storage::custody) struct RebuildPlan {
     pub branch: u64,
     pub members: BTreeMap<u64, String>,
 }
+impl RebuildPlan {
+    pub(super) fn membership(&self) -> openraft::StoredMembership<u64, openraft::BasicNode> {
+        let voters = self
+            .members
+            .keys()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>();
+        let nodes = self
+            .members
+            .iter()
+            .map(|(id, addr)| (*id, openraft::BasicNode { addr: addr.clone() }))
+            .collect::<BTreeMap<_, _>>();
+        openraft::StoredMembership::new(
+            Some(self.log),
+            openraft::Membership::new(vec![voters], nodes),
+        )
+    }
+}
 
 pub(super) fn schema(db: &sqlite::QueryConnection) -> anyhow::Result<()> {
     db.execute_batch("CREATE TABLE rebuild_plans(
@@ -101,6 +119,18 @@ impl freezing::Frozen {
     }
 }
 impl Gate {
+    pub(super) fn verify_rebuild(&self, plan: &RebuildPlan) -> anyhow::Result<()> {
+        let owner = self
+            .frozen
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("native rebuild owner absent"))?;
+        owner.check()?;
+        anyhow::ensure!(owner.id() == plan.owner, "native rebuild owner differs");
+        let valid:bool=self.db.query_row("SELECT EXISTS(SELECT 1 FROM rebuild_plans WHERE owner=?1 AND scope=?2 AND incarnation=?3 AND log=?4 AND sha IS ?5 AND branch=?6 AND members=?7 AND phase=1)",
+            params![plan.owner.as_bytes(),&plan.scope,i64::try_from(plan.incarnation)?,&super::sources::log_bytes(plan.log),plan.hash.as_ref().map(|hash|hash.as_slice()),&plan.branch.to_le_bytes(),&serde_json::to_vec(&plan.members)?],|row|row.get(0))?;
+        anyhow::ensure!(valid, "native armed rebuild identity differs");
+        Ok(())
+    }
     pub(in crate::storage::custody) fn require_recovery_base_write(
         &self,
         log: crate::types::LogId,

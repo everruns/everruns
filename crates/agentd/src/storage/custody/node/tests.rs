@@ -227,14 +227,15 @@ async fn guarded_rebuild_writer_renews_real_primary_state_and_reuses_durable_arc
     let cfg = config(
         data.path(),
         store(primary.path()),
-        1,
-        BTreeMap::from([(1, "127.0.0.1:1".into())]),
+        9,
+        BTreeMap::from([(9, "127.0.0.1:1".into())]),
     );
+    let members = BTreeMap::from([(1, "127.0.0.1:1".into())]);
     let node = start(catalog.clone(), cfg.clone()).await;
     node.bootstrap().await.unwrap();
     node.raft
         .wait(Some(Duration::from_secs(5)))
-        .current_leader(1, "rebuild writer elected")
+        .current_leader(9, "rebuild writer elected")
         .await
         .unwrap();
     let session = everruns_contracts::typed_id::SessionId::new();
@@ -278,7 +279,7 @@ async fn guarded_rebuild_writer_renews_real_primary_state_and_reuses_durable_arc
     let frozen = catalog.freeze().await.unwrap();
     assert!(
         frozen
-            .prepare_rebuild(&cfg.store, &cfg.members, 128)
+            .prepare_rebuild(&cfg.store, &members, 128)
             .await
             .is_err(),
         "encoded source must obey its body byte budget"
@@ -288,7 +289,7 @@ async fn guarded_rebuild_writer_renews_real_primary_state_and_reuses_durable_arc
         .resume_frozen()
         .await
         .unwrap()
-        .prepare_rebuild(&cfg.store, &cfg.members, 1 << 20)
+        .prepare_rebuild(&cfg.store, &members, 1 << 20)
         .await
         .unwrap();
     assert_eq!(prepared.excluded_partial_assemblies, Some(0));
@@ -335,7 +336,7 @@ async fn guarded_rebuild_writer_renews_real_primary_state_and_reuses_durable_arc
         .resume_frozen()
         .await
         .unwrap()
-        .prepare_rebuild(&cfg.store, &cfg.members, 1 << 20)
+        .prepare_rebuild(&cfg.store, &members, 1 << 20)
         .await
         .unwrap();
     assert_eq!(
@@ -362,7 +363,7 @@ async fn guarded_rebuild_writer_renews_real_primary_state_and_reuses_durable_arc
         .resume_frozen()
         .await
         .unwrap()
-        .prepare_rebuild(&cfg.store, &cfg.members, 1 << 20)
+        .prepare_rebuild(&cfg.store, &members, 1 << 20)
         .await
         .unwrap();
     let seeded = retry.seed(&seeds).await.unwrap();
@@ -378,7 +379,7 @@ async fn guarded_rebuild_writer_renews_real_primary_state_and_reuses_durable_arc
         local.sessions[&session].authority.fence,
         fence + crate::restore::FENCE_GAP
     );
-    let cfg_seed = config(cache.path(), cfg.store.clone(), 1, cfg.members.clone());
+    let cfg_seed = config(cache.path(), cfg.store.clone(), 1, members.clone());
     assert!(
         NodeStorage::prepare(catalog.clone().scoped(0, 2), &cfg_seed)
             .await
@@ -390,7 +391,7 @@ async fn guarded_rebuild_writer_renews_real_primary_state_and_reuses_durable_arc
         .resume_frozen()
         .await
         .unwrap()
-        .prepare_rebuild(&cfg.store, &cfg.members, 1 << 20)
+        .prepare_rebuild(&cfg.store, &members, 1 << 20)
         .await
         .unwrap();
     let seeded = retry.seed(&seeds).await.unwrap();
@@ -415,7 +416,7 @@ async fn guarded_rebuild_writer_renews_real_primary_state_and_reuses_durable_arc
         .resume_frozen()
         .await
         .unwrap()
-        .prepare_rebuild(&cfg.store, &cfg.members, 1 << 20)
+        .prepare_rebuild(&cfg.store, &members, 1 << 20)
         .await
         .unwrap();
     assert!(retry.seed(&seeds).await.is_err());
@@ -425,7 +426,7 @@ async fn guarded_rebuild_writer_renews_real_primary_state_and_reuses_durable_arc
         .resume_frozen()
         .await
         .unwrap()
-        .prepare_rebuild(&cfg.store, &cfg.members, 1 << 20)
+        .prepare_rebuild(&cfg.store, &members, 1 << 20)
         .await
         .unwrap();
     let seeded = retry
@@ -433,6 +434,72 @@ async fn guarded_rebuild_writer_renews_real_primary_state_and_reuses_durable_arc
         .await
         .unwrap();
     assert_eq!(seeded.seeded_nodes(), 1);
+    let active = seeded.activate().await.unwrap();
+    assert_eq!(active.seeded, 1);
+    assert_eq!(active.plan.incarnation, 2);
+    assert_eq!(active.copy, copy);
+    assert!(
+        catalog.actor(9).await.is_err(),
+        "closed original scope cannot return as a writer"
+    );
+    assert!(
+        catalog.resume_frozen().await.is_err(),
+        "completed handoff must be read back, never blindly repeated"
+    );
+    let node = start(
+        active.catalog.clone(),
+        config(fresh.path(), cfg.store.clone(), 1, members),
+    )
+    .await;
+    node.bootstrap().await.unwrap();
+    node.raft
+        .wait(Some(Duration::from_secs(5)))
+        .current_leader(1, "rebuilt Node elected")
+        .await
+        .unwrap();
+    assert_eq!(node.shared.state.read().incarnation, 2);
+    assert!(node.raft.metrics().borrow().current_term > plan.log.leader_id.term);
+    let response = crate::api::router(node.clone())
+        .oneshot(
+            Request::post("/shard/propose")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::to_vec(&Command::FeedAcked { through: (91, 0) }).unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+    let bytes = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap();
+    let admitted: crate::node::Proposed = serde_json::from_slice(&bytes).unwrap();
+    assert!(admitted.index > plan.log.index);
+    assert_eq!(node.shared.state.read().feed.acked, (91, 0));
+    node.shipper
+        .flush(admitted.index, 2, || *node.shared.applied.borrow())
+        .await
+        .unwrap();
+    node.raft.shutdown().await.unwrap();
+    drop(node);
+    let view = backend::guarded(
+        &cfg.store,
+        &Catalog::open(&primary.path().join(".custody")).unwrap(),
+    )
+    .unwrap();
+    let replayed = crate::restore::state_at_known_tip(
+        &view,
+        0,
+        crate::restore::ShippedTip {
+            incarnation: 2,
+            last_index: admitted.index,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(replayed.state.feed.acked, (91, 0));
+    assert_eq!(replayed.state.sessions[&session].segments, [segment]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

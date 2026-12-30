@@ -19,6 +19,7 @@ pub(crate) struct NodeStorage {
     pub(crate) managed: Store,
     pub(crate) append: AppendCustody,
     pub(crate) checkpoints: Checkpoints,
+    pub(crate) incarnation: u64,
     _local: File,
     node: u64,
     shard: u32,
@@ -42,7 +43,7 @@ impl NodeStorage {
         );
         let actor = catalog.actor(cfg.node_id).await?;
         let catalog = catalog.with_actor(actor)?;
-        let local = {
+        let (local, incarnation) = {
             let gate = catalog.acquire().await?;
             let cfg = cfg.clone();
             let owner = catalog
@@ -50,7 +51,9 @@ impl NodeStorage {
                 .cloned()
                 .ok_or_else(|| anyhow::anyhow!("native Node owner absent"))?;
             tokio::task::spawn_blocking(move || {
-                gate.verify_scope(cfg.shard, 0)?;
+                let (_, _, scope) = gate.frame_identity()?;
+                let incarnation = u64::from_le_bytes(scope[4..].try_into()?);
+                gate.verify_scope(cfg.shard, incarnation)?;
                 let members: Vec<_> = cfg.members.keys().copied().collect();
                 anyhow::ensure!(
                     members.contains(&cfg.node_id),
@@ -58,7 +61,7 @@ impl NodeStorage {
                 );
                 let local = local(&cfg.data_dir, owner.token().local_identity())?;
                 gate.register_stream(&members)?;
-                Ok::<_, anyhow::Error>(local)
+                Ok::<_, anyhow::Error>((local, incarnation))
             })
             .await??
         };
@@ -70,6 +73,7 @@ impl NodeStorage {
             raw: cfg.store.clone(),
             append,
             checkpoints,
+            incarnation,
             catalog,
             _local: local,
             node: cfg.node_id,
@@ -97,11 +101,11 @@ impl NodeStorage {
         &self,
         snapshot: Option<crate::types::LogId>,
         mut wal: crate::wal::Wal,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<bool> {
         use openraft::{RaftLogReader, storage::RaftLogStorage};
         use sha2::{Digest, Sha256};
         let Some(primary) = self.append.primary_witness().await? else {
-            return Ok(());
+            return Ok(false);
         };
         let log = wal.get_log_state().await?;
         let first_actor = self.append.actor().is_some_and(|actor| actor.is_new_slot());
@@ -116,7 +120,7 @@ impl NodeStorage {
                 !self.bootstrap_needed().await?,
                 "new native cache cannot bootstrap over existing primary history"
             );
-            return Ok(());
+            return Ok(true);
         }
         if let Some(snapshot) = snapshot {
             if snapshot.index == primary.log.index {
@@ -124,14 +128,14 @@ impl NodeStorage {
                     snapshot == primary.log,
                     "native cache snapshot conflicts with primary tip"
                 );
-                return Ok(());
+                return Ok(false);
             }
             if snapshot.index > primary.log.index {
                 anyhow::ensure!(
                     snapshot.leader_id >= primary.log.leader_id,
                     "native cache snapshot precedes primary term"
                 );
-                return Ok(());
+                return Ok(false);
             }
         }
         let first = snapshot.map_or(0, |snapshot| snapshot.index.saturating_add(1));
@@ -155,7 +159,7 @@ impl NodeStorage {
                 "native cache boundary bytes differ from independent primary witness"
             );
         }
-        Ok(())
+        Ok(false)
     }
 
     pub(crate) async fn bootstrap_needed(&self) -> anyhow::Result<bool> {

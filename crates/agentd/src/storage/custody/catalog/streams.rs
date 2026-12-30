@@ -97,12 +97,26 @@ impl Gate {
         );
         let shard = u32::from_le_bytes(scope[..4].try_into()?);
         let incarnation = u64::from_le_bytes(scope[4..].try_into()?);
-        // Advancing an incarnation requires the separate all-owner recovery
-        // fence. No implicit adoption from a local image or supplied number.
-        anyhow::ensure!(
-            incarnation == 0,
-            "native initial stream requires incarnation zero"
-        );
+        let existing: Option<i64> = self
+            .db
+            .query_row(
+                "SELECT incarnation FROM streams WHERE shard=?1",
+                params![shard],
+                |row| row.get(0),
+            )
+            .optional()?;
+        // Only a verified handoff creates a nonzero active registry. An
+        // arbitrary supplied number/local image cannot initialize one.
+        match existing {
+            Some(active) => anyhow::ensure!(
+                u64::try_from(active)? == incarnation,
+                "native registry scope differs"
+            ),
+            None => anyhow::ensure!(
+                incarnation == 0,
+                "native initial stream requires incarnation zero"
+            ),
+        }
         let encoded = serde_json::to_vec(members)?;
         self.db.execute(
             "INSERT OR IGNORE INTO streams VALUES(?1,0,?2,0,NULL,NULL)",

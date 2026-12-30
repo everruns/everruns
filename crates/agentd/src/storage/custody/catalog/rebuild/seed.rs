@@ -39,6 +39,7 @@ struct Marker {
     source: String,
     sha: [u8; 32],
     body_bytes: u64,
+    vote_term: u64,
 }
 struct Image {
     meta: crate::sm::Meta,
@@ -90,6 +91,10 @@ impl PreparedRebuild {
             "native handoff requires every target member at a fresh absolute local cache"
         );
         let sha = content_sha(&self.copy)?;
+        anyhow::ensure!(
+            self.plan.log.leader_id.term.checked_add(2).is_some(),
+            "native rebuild election term exhausted"
+        );
         let target = self.target.clone();
         let raw = self.raw.clone();
         let copy = self.copy.clone();
@@ -97,6 +102,7 @@ impl PreparedRebuild {
         let local = local.clone();
         let (caches, body_bytes) = tokio::task::spawn_blocking(move || {
             let gate = target.gate()?;
+            gate.verify_rebuild(&plan)?;
             let expected = gate.recovery_base(&raw, &copy)?;
             let (id, epoch, scope) = gate.frame_identity()?;
             let native = gate.anchors.fingerprint();
@@ -138,6 +144,7 @@ impl PreparedRebuild {
                     source: source.clone(),
                     sha,
                     body_bytes: expected.bytes,
+                    vote_term: plan.log.leader_id.term + 1,
                 };
                 seed_marker(&path, &marker)?;
                 check_layout(
@@ -195,7 +202,8 @@ impl PreparedRebuild {
             .await?;
         anyhow::ensure!(
             image.meta.last_log_id == Some(self.plan.log)
-                && image.meta.snapshot_id == self.plan.owner.to_string(),
+                && image.meta.snapshot_id == self.plan.owner.to_string()
+                && image.meta.last_membership == self.plan.membership(),
             "seed metadata differs from rebuild intent"
         );
         let owner = self.target.clone();
@@ -222,7 +230,7 @@ impl PreparedRebuild {
                 let wal_path = cache.path.join("wal");
                 check_wal(&wal_path)?;
                 let mut wal = crate::wal::Wal::open(wal_path)?;
-                let vote = crate::types::Vote::new(plan.log.leader_id.term, cache.node);
+                let vote = crate::types::Vote::new(plan.log.leader_id.term + 1, cache.node);
                 runtime.block_on(async {
                     let state = wal.get_log_state().await?;
                     anyhow::ensure!(
