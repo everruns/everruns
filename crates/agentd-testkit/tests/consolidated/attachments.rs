@@ -16,8 +16,11 @@ use serde_json::json;
 use support::org::{DATA_KEY, ORG, command, org_fleet};
 use support::{Fleet, answers};
 
-/// The first bytes of a PNG: enough for the media type to be sniffed.
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+/// A complete 1x1 PNG: a damaged one is not sent to the model.
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\
+    \0\0\0\x0dIHDR\0\0\0\x01\0\0\0\x01\x08\0\0\0\0\x3a\x7e\x9b\x55\
+    \0\0\0\x0aIDAT\x78\x9c\x63\x60\0\0\0\x02\0\x01\x48\xaf\xa4\x71\
+    \0\0\0\0IEND\xae\x42\x60\x82";
 
 fn b64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)

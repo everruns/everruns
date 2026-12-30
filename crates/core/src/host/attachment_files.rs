@@ -167,6 +167,33 @@ fn media_type_of(bytes: &[u8]) -> &'static str {
     }
 }
 
+/// Whether the PNG `bytes` are complete: every critical chunk up to `IEND` is
+/// there and matches its checksum. Damaged optional chunks and trailing bytes
+/// pass, as in image decoders. No pixels are decoded, since every image in
+/// the window is checked on every turn.
+fn png_is_intact(bytes: &[u8]) -> bool {
+    let mut rest = bytes.get(8..).unwrap_or_default();
+    while let Some((length, body)) = rest.split_first_chunk::<4>() {
+        // The checksum covers the four-byte chunk type and the data.
+        let covered = u32::from_be_bytes(*length) as usize + 4;
+        let Some((chunk, after)) = body.split_at_checked(covered) else {
+            return false;
+        };
+        let Some((checksum, next)) = after.split_first_chunk::<4>() else {
+            return false;
+        };
+        let critical = chunk[0].is_ascii_uppercase();
+        if critical && crc32fast::hash(chunk) != u32::from_be_bytes(*checksum) {
+            return false;
+        }
+        if chunk.starts_with(b"IEND") {
+            return true;
+        }
+        rest = next;
+    }
+    false
+}
+
 /// The image `bytes` hold, if they are one a model reads.
 ///
 /// Decision: an image resolver never hands the model bytes under a type that
@@ -177,10 +204,13 @@ fn media_type_of(bytes: &[u8]) -> &'static str {
 /// text of an image (a file stored as `text` that holds base64) are decoded
 /// once more; anything else is reported as not found, which the request
 /// shows as a short "[Image not found]" note instead of failing.
+/// A corrupt PNG counts as unreadable for the same reason: prod, 2026-12-23
+/// (EVE-1379), one broke its chat for good.
 fn image_of(id: &str, bytes: Vec<u8>) -> Option<ResolvedImage> {
     let image = |bytes: &[u8]| {
         sniff_media_type(bytes)
             .filter(|media_type| IMAGE_TYPES.contains(media_type))
+            .filter(|media_type| *media_type != "image/png" || png_is_intact(bytes))
             .map(|media_type| {
                 ResolvedImage::new(
                     base64::engine::general_purpose::STANDARD.encode(bytes),

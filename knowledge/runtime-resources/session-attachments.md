@@ -146,6 +146,12 @@ that names that path, the file name, the verified media type and the size.
   error) is logged and skipped; the model still gets the bytes that turn, it
   just cannot reopen them later. An agent that wants to edit a file copies it
   elsewhere first.
+- **Unreadable images.** History resends every image, so one the provider
+  refuses would fail every later turn. An attachment whose bytes are no image,
+  or are a PNG that is cut off or fails its checksums, reaches the model as
+  `[Image not found: id]` instead
+  ([`attachment_files.rs`](../../crates/core/src/host/attachment_files.rs)).
+  Other formats are checked by their header only.
 - **Uploads before a session exists.** The images and files APIs keep
   staging chat uploads. Message creation copies each referenced upload into
   `/attachments` (after checking it belongs to the org), so uploads get a path

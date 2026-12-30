@@ -49,6 +49,7 @@ jsonschema = { version = "0.67.0", default-features = false }
 serde-saphyr.workspace = true
 toml.workspace = true
 # Portable archive support is selected independently of core defaults.
+crc32fast = { version = "1.4", optional = true }
 zip = { version = "9", default-features = false, features = ["deflate"], optional = true }
 
 # UUID and time
@@ -121,8 +122,8 @@ default = []
 engine = []
 builtins = ["dep:chrono-tz"]
 ui-capabilities = ["builtins"]
-host = ["engine", "turn-loop", "dep:zip", "dep:fs2", "dep:ignore", "dep:libc", "tokio/fs", "tokio/io-util"]
-execution-host = ["engine", "dep:zip"]
+host = ["engine", "turn-loop", "dep:crc32fast", "dep:zip", "dep:fs2", "dep:ignore", "dep:libc", "tokio/fs", "tokio/io-util"]
+execution-host = ["engine", "dep:crc32fast", "dep:zip"]
 actor-runtime = ["execution-host", "builtins"]
 # A host's own turn loop (`host::TurnLoop`). Part of `host`; a portable host opts
 # in, because isolates have a small upload limit.
