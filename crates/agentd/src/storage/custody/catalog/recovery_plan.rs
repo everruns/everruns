@@ -1,0 +1,126 @@
+//! Durable rebuild identity before any target-generation publication. Arming
+//! is intentionally one-way here: no failure, cancellation or retry may thaw
+//! the previous generation after a target write could have started.
+use super::*;
+use std::collections::BTreeMap;
+
+#[derive(Clone, PartialEq, Eq)]
+pub(in crate::storage::custody) struct RebuildPlan {
+    pub owner: Uuid,
+    pub scope: [u8; 12],
+    pub incarnation: u64,
+    pub log: crate::types::LogId,
+    pub hash: Option<[u8; 32]>,
+    pub branch: u64,
+    pub members: BTreeMap<u64, String>,
+}
+
+pub(super) fn schema(db: &sqlite::QueryConnection) -> anyhow::Result<()> {
+    db.execute_batch("CREATE TABLE rebuild_plans(
+        shard INTEGER PRIMARY KEY REFERENCES streams(shard),
+        owner BLOB NOT NULL CHECK(length(owner)=16),scope BLOB NOT NULL CHECK(length(scope)=12),
+        incarnation INTEGER NOT NULL CHECK(incarnation>=2),
+        log BLOB NOT NULL CHECK(length(log)=24),sha BLOB CHECK(sha IS NULL OR length(sha)=32),
+        branch BLOB NOT NULL CHECK(length(branch)=8),members BLOB NOT NULL CHECK(length(members)<=65536),
+        phase INTEGER NOT NULL CHECK(phase IN(0,1)));")?;
+    Ok(())
+}
+pub(super) fn validate(db: &sqlite::QueryConnection) -> anyhow::Result<()> {
+    db.prepare("SELECT shard,owner,scope,incarnation,log,sha,branch,members,phase FROM rebuild_plans LIMIT 0")?;
+    Ok(())
+}
+impl freezing::Frozen {
+    pub(in crate::storage::custody) async fn plan_rebuild(
+        &self,
+        members: &BTreeMap<u64, String>,
+    ) -> anyhow::Result<RebuildPlan> {
+        let encoded = serde_json::to_vec(members)?;
+        anyhow::ensure!(
+            !members.is_empty()
+                && members.len() <= 128
+                && encoded.len() <= 65_536
+                && members
+                    .iter()
+                    .all(|(id, address)| *id > 0 && !address.is_empty() && address.len() <= 2048),
+            "native rebuild membership must be nonempty and bounded"
+        );
+        let gate = self.catalog.acquire().await?;
+        tokio::task::spawn_blocking(move || gate.plan_rebuild(&encoded)).await?
+    }
+
+    /// Called BEFORE exposing target scope/writing an archive or local seed.
+    /// The complete writer/activation adapter is a separate qualification gate.
+    pub(in crate::storage::custody) async fn arm_rebuild(
+        &self,
+        plan: &RebuildPlan,
+    ) -> anyhow::Result<()> {
+        let gate = self.catalog.acquire().await?;
+        let plan = plan.clone();
+        tokio::task::spawn_blocking(move || {
+            let current = gate.plan_rebuild(&serde_json::to_vec(&plan.members)?)?;
+            anyhow::ensure!(current==plan,"native rebuild plan changed");
+            let shard=u32::from_le_bytes(plan.scope[..4].try_into()?);
+            anyhow::ensure!(gate.db.execute("UPDATE rebuild_plans SET phase=1 WHERE shard=?1 AND owner=?2 AND phase IN(0,1)",
+                params![shard,plan.owner.as_bytes()])?==1,"native rebuild plan absent");
+            Ok::<_,anyhow::Error>(())
+        }).await?
+    }
+}
+impl Gate {
+    fn plan_rebuild(&self, members: &[u8]) -> anyhow::Result<RebuildPlan> {
+        let (_, _, scope) = self.frame_identity()?;
+        let owner = self
+            .frozen
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("rebuild requires all-owner native pause"))?;
+        owner.check()?;
+        let shard = u32::from_le_bytes(scope[..4].try_into()?);
+        let incarnation = u64::from_le_bytes(scope[4..].try_into()?)
+            .checked_add(1)
+            .ok_or_else(|| anyhow::anyhow!("native incarnation exhausted"))?
+            .max(2);
+        let incarnation = i64::try_from(incarnation)?;
+        let witness = self
+            .primary_witness()?
+            .ok_or_else(|| anyhow::anyhow!("native rebuild has no qualified primary boundary"))?;
+        self.db.execute(
+            "INSERT OR IGNORE INTO rebuild_plans VALUES(?1,?2,?3,?4,?5,?6,?7,?8,0)",
+            params![
+                shard,
+                owner.id().as_bytes(),
+                &scope,
+                incarnation,
+                &super::sources::log_bytes(witness.log),
+                witness.hash.as_ref().map(|hash| hash.as_slice()),
+                &crate::state::new_branch(crate::node::now_ms()).to_le_bytes(),
+                members
+            ],
+        )?;
+        let plan=self.db.query_row("SELECT owner,scope,incarnation,log,sha,branch,members FROM rebuild_plans WHERE shard=?1",params![shard],|row| {
+            Ok((row.get::<_,Vec<u8>>(0)?,row.get::<_,Vec<u8>>(1)?,row.get::<_,i64>(2)?,row.get::<_,Vec<u8>>(3)?,
+                row.get::<_,Option<Vec<u8>>>(4)?,row.get::<_,Vec<u8>>(5)?,row.get::<_,Vec<u8>>(6)?))
+        })?;
+        anyhow::ensure!(
+            plan.0 == owner.id().as_bytes()
+                && plan.1 == scope
+                && plan.2 == incarnation
+                && plan.3 == super::sources::log_bytes(witness.log)
+                && plan.4.as_deref() == witness.hash.as_ref().map(|hash| hash.as_slice())
+                && plan.6 == members,
+            "conflicting native rebuild intent; explicit recovery required"
+        );
+        Ok(RebuildPlan {
+            owner: owner.id(),
+            scope,
+            incarnation: u64::try_from(plan.2)?,
+            log: witness.log,
+            hash: witness.hash,
+            branch: u64::from_le_bytes(
+                plan.5
+                    .try_into()
+                    .map_err(|_| anyhow::anyhow!("invalid rebuild branch"))?,
+            ),
+            members: serde_json::from_slice(members)?,
+        })
+    }
+}

@@ -57,7 +57,7 @@ impl RecoveryOwner {
 /// Linear recovery control. Only its private catalogue clones enter owned
 /// I/O, preserving lease lifetime without holding Gate over encoding/reads.
 pub(in crate::storage::custody) struct Frozen {
-    catalog: Catalog,
+    pub(super) catalog: Catalog,
 }
 impl Frozen {
     /// Read the exact independently witnessed primary prefix while every live
@@ -106,12 +106,18 @@ impl Frozen {
     pub(in crate::storage::custody) async fn abort(self) -> anyhow::Result<()> {
         let gate = self.catalog.acquire().await?;
         tokio::task::spawn_blocking(move || {
+            let mut gate=gate;
             let owner=self.catalog.frozen.as_ref().ok_or_else(||anyhow::anyhow!("native recovery owner absent"))?;
             owner.check()?;
             let (_,_,scope)=gate.frame_identity()?;
             let shard=u32::from_le_bytes(scope[..4].try_into()?);
-            anyhow::ensure!(gate.db.execute("UPDATE streams SET frozen=NULL,frozen_lock=NULL WHERE shard=?1 AND frozen=?2 AND frozen_lock=?3",
+            let armed:bool=gate.db.query_row("SELECT EXISTS(SELECT 1 FROM rebuild_plans WHERE shard=?1 AND phase<>0)",params![shard],|row|row.get(0))?;
+            anyhow::ensure!(!armed,"native rebuild is armed; explicit completion/recovery required, not thaw");
+            let tx=gate.db.transaction_with_behavior(sqlite::TransactionBehavior::Immediate)?;
+            tx.execute("DELETE FROM rebuild_plans WHERE shard=?1 AND phase=0",params![shard])?;
+            anyhow::ensure!(tx.execute("UPDATE streams SET frozen=NULL,frozen_lock=NULL WHERE shard=?1 AND frozen=?2 AND frozen_lock=?3",
                 params![shard,owner.id().as_bytes(),&owner.stamp()?])?==1, "native recovery fence changed");
+            tx.commit()?;
             Ok::<_,anyhow::Error>(())
         }).await?
     }

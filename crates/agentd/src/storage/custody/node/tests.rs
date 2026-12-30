@@ -218,6 +218,86 @@ async fn actual_node_api_archives_and_restores_without_any_original_local_files(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn native_rebuild_intent_survives_retry_and_cannot_thaw_after_arming() {
+    let primary = tempfile::tempdir().unwrap();
+    let data = private_dir();
+    let catalog = Catalog::create(&primary.path().join(".custody"))
+        .unwrap()
+        .scoped(0, 0);
+    let cfg = config(
+        data.path(),
+        store(primary.path()),
+        1,
+        BTreeMap::from([(1, "127.0.0.1:1".into())]),
+    );
+    let node = start(catalog.clone(), cfg.clone()).await;
+    node.bootstrap().await.unwrap();
+    node.raft
+        .wait(Some(Duration::from_secs(5)))
+        .current_leader(1, "rebuild fixture elected")
+        .await
+        .unwrap();
+    let (_, last) = node
+        .propose(Command::FeedAcked { through: (30, 0) })
+        .await
+        .unwrap();
+    node.shipper
+        .flush(last, 0, || *node.shared.applied.borrow())
+        .await
+        .unwrap();
+    node.raft.shutdown().await.unwrap();
+    drop(node);
+    data.close().unwrap();
+
+    // A plan that has not armed any mutation can still be explicitly aborted.
+    let frozen = catalog.freeze().await.unwrap();
+    let plan = frozen.plan_rebuild(&cfg.members).await.unwrap();
+    let retry = frozen.plan_rebuild(&cfg.members).await.unwrap();
+    assert!(
+        plan == retry,
+        "retry must retain branch, cutoff and target incarnation"
+    );
+    assert_eq!(plan.incarnation, 2);
+    assert_eq!(plan.log.index, last);
+    assert!(
+        frozen
+            .plan_rebuild(&BTreeMap::from([(2, "127.0.0.1:2".into())]))
+            .await
+            .is_err()
+    );
+    drop(frozen);
+    assert!(catalog.actor(1).await.is_err());
+    let frozen = catalog.resume_frozen().await.unwrap();
+    assert!(frozen.plan_rebuild(&cfg.members).await.unwrap() == plan);
+    frozen.abort().await.unwrap();
+
+    let frozen = catalog.freeze().await.unwrap();
+    let plan = frozen.plan_rebuild(&cfg.members).await.unwrap();
+    frozen.arm_rebuild(&plan).await.unwrap();
+    frozen.arm_rebuild(&plan).await.unwrap(); // Idempotent, no fabricated dispatch.
+    drop(frozen);
+    let frozen = catalog.resume_frozen().await.unwrap();
+    assert!(frozen.plan_rebuild(&cfg.members).await.unwrap() == plan);
+    assert_eq!(
+        frozen
+            .restore_prefix(&cfg.store)
+            .await
+            .unwrap()
+            .state
+            .feed
+            .acked,
+        (30, 0)
+    );
+    assert!(
+        frozen.abort().await.is_err(),
+        "an ambiguous target write cannot thaw the old generation"
+    );
+    assert!(catalog.actor(1).await.is_err());
+    // This disposable fixture intentionally ends fenced. No activation API or
+    // old-generation fallback is implemented by the intent ledger alone.
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn native_restart_accepts_current_cache_but_refuses_an_older_copy() {
     // Copy only this tiny synthetic fixture after shutdown. Neither production
     // storage nor an archive body is read by the startup validation itself.
