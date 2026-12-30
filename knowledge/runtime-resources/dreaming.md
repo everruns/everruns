@@ -60,6 +60,11 @@ while agentd contains no maintenance runner or store adapter. New sessions and
 old definitions are projected through the operator-owned capability catalog, so
 native execution is replaced without making capability names part of agentd.
 
+Turn counting resumes after the last turn the old owner counted. For a session
+moved from v1 that turn can be in the history that stayed in the control plane,
+so it is looked up there once the data plane's log is read; every turn in that
+log is then counted. A turn found in neither history defers the session.
+
 Embedded `/dream` commands kick local maintenance; the server queues work for its worker dispatcher. Durable hosts still need persistent wakeups. In-process review commands use
 the same live Memory filesystem routing as remote workers, including directory
 creation and artifact reads; workspace snapshots are not authoritative Memory.

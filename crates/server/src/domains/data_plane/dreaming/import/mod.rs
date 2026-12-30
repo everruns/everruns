@@ -205,6 +205,73 @@ pub(super) async fn observed(
     Ok(fresh && marker.is_none())
 }
 
+/// Whether the import's turn marker is settled once the whole log was read.
+///
+/// The marker is the last turn the old owner counted. For a session moved from
+/// v1 that turn can be part of the history that stayed in the control plane
+/// (`moves::v1_history_end`), so the data plane's log never shows it. Every
+/// turn of that log is then newer than the marker: they are counted here at
+/// once, since `observed` only recorded them while the marker was open. A
+/// marker found in neither history stays open.
+pub(super) async fn settle_marker(
+    cp: &ControlPlane,
+    org: i64,
+    session: SessionId,
+    token: uuid::Uuid,
+) -> anyhow::Result<bool> {
+    let last_v1 =
+        crate::domains::data_plane::moves::v1_history_end(cp.db.database(), session).await?;
+    let mut tx = everruns_durable::begin_transaction(cp.db.background_pool()).await?;
+    let row = sqlx::query("SELECT imported_turn FROM dp_dreaming_work WHERE session_id=$1 AND org_id=$2 AND lease_token=$3 AND leased_until>now() FOR UPDATE")
+        .bind(session.uuid()).bind(org).bind(token).fetch_optional(&mut *tx).await?
+        .ok_or_else(|| anyhow::anyhow!("maintenance lease expired"))?;
+    let Some(marker) = row.get::<Option<String>, _>("imported_turn") else {
+        return Ok(true);
+    };
+    let Some(last_v1) = last_v1 else {
+        return Ok(false);
+    };
+    let in_v1: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM events WHERE session_id=$1 AND sequence<=$2 AND event_type=$3 AND data->>'turn_id'=$4)")
+        .bind(session.uuid()).bind(last_v1).bind(everruns_core::TURN_COMPLETED).bind(&marker)
+        .fetch_one(&mut *tx).await?;
+    if !in_v1 {
+        return Ok(false);
+    }
+    let turns: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM dp_dreaming_turns WHERE session_id=$1")
+            .bind(session.uuid())
+            .fetch_one(&mut *tx)
+            .await?;
+    if turns > 0 {
+        // The marker came from this row, so it exists.
+        let key = format!("turns:{session}");
+        let old: Vec<u8> = sqlx::query_scalar(
+            "SELECT value_encrypted FROM dreaming_state WHERE org_id=$1 AND key=$2 FOR UPDATE",
+        )
+        .bind(org)
+        .bind(&key)
+        .fetch_one(&mut *tx)
+        .await?;
+        let mut state: runner::DreamSessionState =
+            serde_json::from_str(&cp.encryption()?.decrypt_to_string(&old)?)
+                .map_err(|_| anyhow::anyhow!("invalid protected maintenance state"))?;
+        let turns = u32::try_from(turns).unwrap_or(u32::MAX);
+        state.new_turns = Some(state.new_turns.unwrap_or(0).saturating_add(turns));
+        let encrypted = cp
+            .encryption()?
+            .encrypt_string(&serde_json::to_string(&state)?)?;
+        sqlx::query("UPDATE dreaming_state SET revision=revision+1,value_encrypted=$3 WHERE org_id=$1 AND key=$2")
+            .bind(org).bind(&key).bind(encrypted).execute(&mut *tx).await?;
+    }
+    sqlx::query("UPDATE dp_dreaming_work SET imported_turn=NULL WHERE session_id=$1 AND org_id=$2")
+        .bind(session.uuid())
+        .bind(org)
+        .execute(&mut *tx)
+        .await?;
+    everruns_durable::commit_transaction(tx).await?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
