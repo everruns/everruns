@@ -111,7 +111,14 @@ async fn real_raft_enqueue_and_owned_wal_append_use_the_same_durable_intent() {
     drop(gate);
     let (response, index) = tokio::time::timeout(
         std::time::Duration::from_secs(5),
-        write(&catalog, &store, &raft, frames.clone(), 11),
+        write(
+            &catalog,
+            &store,
+            &raft,
+            frames.clone(),
+            11,
+            &tokio::runtime::Handle::current(),
+        ),
     )
     .await
     .unwrap()
@@ -148,7 +155,16 @@ async fn real_raft_enqueue_and_owned_wal_append_use_the_same_durable_intent() {
     );
     drop(gate);
     assert!(
-        write(&catalog, &store, &raft, frames, 12).await.is_err(),
+        write(
+            &catalog,
+            &store,
+            &raft,
+            frames,
+            12,
+            &tokio::runtime::Handle::current()
+        )
+        .await
+        .is_err(),
         "no automatic retry of an uncertain/already admitted intent"
     );
     assert_eq!(shared.state.read().last_applied.unwrap().index, index);

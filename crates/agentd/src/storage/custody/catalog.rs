@@ -9,6 +9,8 @@ use uuid::Uuid;
 
 mod bases;
 mod coverage;
+mod dispatch_leases;
+pub(in crate::storage::custody) use dispatch_leases::ActiveDispatch;
 mod fences;
 mod frames;
 mod objects;
@@ -28,6 +30,7 @@ pub(super) struct Catalog {
 /// Process-shared gate, retained across durable queued registration and the
 /// actual local Raft enqueue. Never unlink or replace the gate inode.
 pub(super) struct Gate {
+    directory: PathBuf,
     // Close SQLite (including any rollback/checkpoint) before releasing gate.
     db: sqlite::Connection,
     _lock: File,
@@ -94,6 +97,9 @@ impl Catalog {
         // A partially prepared generation must not be mistaken for an active
         // one. Never repair or replace an existing directory during opening.
         std::fs::DirBuilder::new().mode(0o700).create(directory)?;
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(directory.join("dispatch"))?;
         let mut catalog = Self {
             directory: directory.to_owned(),
             binding: None,
@@ -207,6 +213,10 @@ impl Catalog {
             std::fs::symlink_metadata(&self.directory)?.is_dir(),
             "custody directory invalid"
         );
+        anyhow::ensure!(
+            std::fs::symlink_metadata(self.directory.join("dispatch"))?.is_dir(),
+            "dispatch lease directory invalid"
+        );
         for name in ["gate", "catalog.db"] {
             anyhow::ensure!(
                 std::fs::symlink_metadata(self.directory.join(name))?.is_file(),
@@ -242,6 +252,7 @@ impl Catalog {
             pins::validate(&db)?;
         }
         let gate = Gate {
+            directory: self.directory.clone(),
             _lock: lock,
             db,
             binding: self.binding,
@@ -365,11 +376,15 @@ impl Gate {
     /// Data remains protected while that barrier or primary shipment is unknown.
     pub(super) fn fencing(&mut self, id: Uuid, now_ms: i64) -> anyhow::Result<()> {
         self.identity()?;
+        let lease = self.fence_dispatch(id)?;
         let changed = self.db.execute(
             "UPDATE intents SET phase=2,touched_at=?2 WHERE id=?1 AND phase IN(1,2) AND store=(SELECT store FROM metadata) AND epoch=(SELECT epoch FROM metadata) AND scope IS ?3",
             params![id.as_bytes(), now_ms, self.scope.as_ref().map(|scope| scope.as_slice())],
         )?;
         anyhow::ensure!(changed == 1, "custody intent cannot be fenced");
+        if let Some(lease) = lease {
+            lease.retire()?;
+        }
         Ok(())
     }
 
@@ -419,11 +434,34 @@ impl Gate {
         count: usize,
     ) -> anyhow::Result<usize> {
         self.identity()?;
+        anyhow::ensure!((1..=512).contains(&count), "prepared cleanup exceeds bound");
         let count = i64::try_from(count)?;
-        self.db.execute(
-            "DELETE FROM intents WHERE id IN (SELECT id FROM intents WHERE phase=0 AND prepared_at<?1 ORDER BY prepared_at,id LIMIT ?2)",
-            params![before_ms, count],
-        ).map_err(Into::into)
+        let ids = {
+            let mut query = self.db.prepare(
+                "SELECT id FROM intents WHERE phase=0 AND prepared_at<?1 ORDER BY prepared_at,id LIMIT ?2",
+            )?;
+            query
+                .query_map(params![before_ms, count], |row| row.get::<_, Vec<u8>>(0))?
+                .collect::<Result<Vec<_>, _>>()?
+        };
+        let mut deleted = 0;
+        for bytes in ids {
+            let id = Uuid::from_slice(&bytes)?;
+            let lease = match self.fence_dispatch(id) {
+                Err(error) if error.downcast_ref::<ActiveDispatch>().is_some() => continue,
+                other => other?,
+            };
+            // A crash between unlink and row removal leaves Prepared, which
+            // cannot send without re-admission under this same Gate.
+            if let Some(lease) = lease {
+                lease.retire()?;
+            }
+            deleted += self.db.execute(
+                "DELETE FROM intents WHERE id=?1 AND phase=0",
+                params![id.as_bytes()],
+            )?;
+        }
+        Ok(deleted)
     }
 }
 

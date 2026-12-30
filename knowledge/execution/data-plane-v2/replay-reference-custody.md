@@ -69,6 +69,15 @@ A separate real compaction replaces an old pack, advances selection using actual
 durable bases, physically reclaims the obsolete pack and repeats recovery with
 the replacement. A newer local index alone cannot release a root.
 
+The real enqueue/fence fixture also pauses native WAL assignment. An owned
+send holds a process-shared liveness lease through its actual Raft reply, even
+if the calling task disconnects. Fencing defers before changing the durable
+phase while any sender is live. Losing that ephemeral lease does not resolve
+Queued uncertainty: the ordered committed barrier and primary prefix are still
+required. Lease cleanup never unlinks another active sender's lock inode;
+abandoned Prepared metadata has bounded cleanup. The eventual Node adapter must
+use the runtime which owns Raft, rather than a cancellable request runtime.
+
 [Purge qualification](../../../crates/agentd/src/storage/custody/purge_tests.rs)
 waits for continuous verified primary coverage rather than a maximum index.
 Cancellation keeps the local log, an independent append can progress while purge

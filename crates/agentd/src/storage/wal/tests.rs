@@ -241,6 +241,11 @@ pub(crate) async fn append_durable(wal: &Wal, entries: Vec<Entry>) {
     rx.await.expect("the flusher answers").expect("fsync");
 }
 
+/// Hold the actual mutation gate, before any entry is bound or written.
+pub(crate) async fn pause_mutations(wal: &Wal) -> tokio::sync::OwnedMutexGuard<()> {
+    wal.io_gate.clone().lock_owned().await
+}
+
 /// Append without waiting: the entries may or may not survive a crash.
 fn append_unacked(wal: &Wal, entries: Vec<Entry>) {
     let (tx, _rx) = tokio::sync::oneshot::channel();

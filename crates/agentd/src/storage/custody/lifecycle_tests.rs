@@ -81,9 +81,16 @@ impl Live {
                 .unwrap();
             (stream.intent.id, stream.collect())
         };
-        let (_, index) = dispatch::write(&self.catalog, &self.store, &self.raft, frames.1, at + 1)
-            .await
-            .unwrap();
+        let (_, index) = dispatch::write(
+            &self.catalog,
+            &self.store,
+            &self.raft,
+            frames.1,
+            at + 1,
+            &tokio::runtime::Handle::current(),
+        )
+        .await
+        .unwrap();
         let entries = self
             .wal
             .clone()
@@ -160,6 +167,7 @@ async fn archived_actual_multipart_prefix_recovers_completed_history_after_outag
         &live.raft,
         frames[..cut].to_vec(),
         11,
+        &tokio::runtime::Handle::current(),
     )
     .await
     .unwrap();
@@ -190,6 +198,7 @@ async fn archived_actual_multipart_prefix_recovers_completed_history_after_outag
         &live.raft,
         frames[cut..].to_vec(),
         13,
+        &tokio::runtime::Handle::current(),
     )
     .await
     .unwrap();
@@ -308,6 +317,120 @@ fn event(session: SessionId, seq: i32) -> Event {
     );
     event.sequence = Some(seq);
     event
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fencing_cannot_make_an_already_enqueued_unassigned_write_fatal() {
+    for cancelled in [false, true] {
+        let primary = tempfile::tempdir().unwrap();
+        let local = tempfile::tempdir().unwrap();
+        let live = Live::open(local.path(), primary.path()).await;
+        let (id, frames) = {
+            let mut gate = live.catalog.gate().unwrap();
+            let stream = PreparedCommand::encode(
+                &Command::FeedAcked { through: (7, 0) },
+                10,
+                100,
+                1 << 20,
+                100,
+            )
+            .unwrap()
+            .framed(&live.store, &mut gate, 10, 100, 32 * 1024, 100)
+            .unwrap();
+            (stream.intent.id, stream.collect::<Vec<_>>())
+        };
+        let paused = crate::wal::tests::pause_mutations(&live.wal).await;
+        let catalog = live.catalog.clone();
+        let store = live.store.clone();
+        let raft = live.raft.clone();
+        let runtime = tokio::runtime::Handle::current();
+        let original = tokio::spawn(async move {
+            dispatch::write(&catalog, &store, &raft, frames, 11, &runtime).await
+        });
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if live.catalog.gate().unwrap().phase(id).unwrap()
+                    == Some(super::catalog::Phase::Queued)
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let original = if cancelled {
+            original.abort();
+            assert!(original.await.unwrap_err().is_cancelled());
+            None
+        } else {
+            Some(original)
+        };
+        let deferred = tokio::time::timeout(
+            Duration::from_secs(3),
+            dispatch::fence(&live.catalog, &live.raft, id, 12),
+        )
+        .await
+        .unwrap()
+        .unwrap_err();
+        assert!(
+            deferred
+                .downcast_ref::<super::catalog::ActiveDispatch>()
+                .is_some(),
+            "the actual owned send, not its HTTP caller, blocks fencing"
+        );
+        assert_eq!(
+            live.catalog.gate().unwrap().phase(id).unwrap(),
+            Some(super::catalog::Phase::Queued)
+        );
+        drop(paused);
+        if let Some(original) = original {
+            let written = tokio::time::timeout(Duration::from_secs(3), original)
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(
+                written.is_ok(),
+                "fencing must not make a healthy native append fatal: {written:?}"
+            );
+        }
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if live.shared.state.read().feed.acked == (7, 0) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let closed = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                match dispatch::fence(&live.catalog, &live.raft, id, 13).await {
+                    Err(error)
+                        if error
+                            .downcast_ref::<super::catalog::ActiveDispatch>()
+                            .is_some() =>
+                    {
+                        tokio::time::sleep(Duration::from_millis(5)).await
+                    }
+                    other => break other,
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert!(
+            closed.is_ok(),
+            "only the harmless fence is retried after the send drains: {closed:?}"
+        );
+        live.raft
+            .client_write(Command::FeedAcked { through: (8, 0) })
+            .await
+            .unwrap();
+        assert_eq!(live.shared.state.read().feed.acked, (8, 0));
+        live.raft.shutdown().await.unwrap();
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

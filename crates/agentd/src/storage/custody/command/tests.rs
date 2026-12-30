@@ -128,6 +128,7 @@ fn durable_metadata_uses_logical_keys_after_primary_root_relocation() {
     }
     // Quiesced metadata-copy fixture, not an off-host backup/restore claim.
     std::fs::create_dir(&copy).unwrap();
+    std::fs::create_dir(copy.join("dispatch")).unwrap();
     for name in ["catalog.db", "gate"] {
         std::fs::copy(original.join(name), copy.join(name)).unwrap();
     }
