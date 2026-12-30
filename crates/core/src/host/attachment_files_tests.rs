@@ -5,6 +5,40 @@ use zip::write::SimpleFileOptions;
 use super::*;
 use crate::host::in_memory::InMemorySessionFileStore;
 
+/// One PNG chunk with a correct checksum.
+fn png_chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
+    let mut crc = crc32fast::Hasher::new();
+    crc.update(kind);
+    crc.update(data);
+    let mut chunk = (data.len() as u32).to_be_bytes().to_vec();
+    chunk.extend_from_slice(kind);
+    chunk.extend_from_slice(data);
+    chunk.extend_from_slice(&crc.finalize().to_be_bytes());
+    chunk
+}
+
+fn png_of(chunks: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    for (kind, data) in chunks {
+        png.extend(png_chunk(kind, data));
+    }
+    png
+}
+
+/// A complete 1x1 PNG.
+fn valid_png() -> Vec<u8> {
+    png_of(&[
+        (b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 0, 0, 0, 0]),
+        (b"tEXt", b"Comment\0ok"),
+        // zlib, one stored block: filter byte 0, one black pixel.
+        (
+            b"IDAT",
+            &[0x78, 0x01, 1, 2, 0, 0xFD, 0xFF, 0, 0, 0, 2, 0, 1],
+        ),
+        (b"IEND", b""),
+    ])
+}
+
 fn zip_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
     let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for (name, bytes) in entries {
@@ -57,9 +91,9 @@ async fn a_staged_pdf_is_a_read_only_file_the_resolver_reads_back() {
 async fn a_staged_image_resolves_as_an_image() {
     let store: Arc<dyn SessionFileSystem> = Arc::new(InMemorySessionFileStore::new());
     let session = SessionId::new();
-    let png = b"\x89PNG\r\n\x1a\n rest";
+    let png = valid_png();
 
-    let part = stage_attachment(store.as_ref(), session, "chart.png", "image/png", png)
+    let part = stage_attachment(store.as_ref(), session, "chart.png", "image/png", &png)
         .await
         .unwrap();
 
@@ -80,8 +114,8 @@ async fn a_staged_image_resolves_as_an_image() {
 async fn an_image_read_back_as_text_is_never_sent_as_text() {
     let store: Arc<dyn SessionFileSystem> = Arc::new(InMemorySessionFileStore::new());
     let session = SessionId::new();
-    let png = b"\x89PNG\r\n\x1a\n rest";
-    let encoded = base64::engine::general_purpose::STANDARD.encode(png);
+    let png = valid_png();
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&png);
     let seed = |id: ImageId, content: String| {
         let store = store.clone();
         async move {
@@ -121,6 +155,50 @@ async fn an_image_read_back_as_text_is_never_sent_as_text() {
     let text = ImageId::new();
     seed(text, "not an image".into()).await;
     assert!(resolver.resolve_image(text.uuid()).await.unwrap().is_none());
+}
+
+/// Prod, 2026-12-23 (EVE-1379): the provider refused a corrupt PNG, and since
+/// history resends every image, each later turn of that chat failed too.
+#[tokio::test]
+async fn a_corrupt_png_is_not_sent_to_the_model() {
+    let store: Arc<dyn SessionFileSystem> = Arc::new(InMemorySessionFileStore::new());
+    let session = SessionId::new();
+    let good = valid_png();
+    let mut bad_checksum = good.clone();
+    let idat = good.windows(4).position(|w| w == b"IDAT").unwrap();
+    bad_checksum[idat + 6] ^= 0xFF;
+    let truncated = good[..good.len() - 12].to_vec();
+    let header_only = b"\x89PNG\r\n\x1a\n rest".to_vec();
+
+    for png in [bad_checksum, truncated, header_only] {
+        let part = stage_attachment(store.as_ref(), session, "bad.png", "image/png", &png)
+            .await
+            .unwrap();
+        let ContentPart::ImageFile(image) = part else {
+            panic!("expected an image part, got {part:?}")
+        };
+        let resolved = SessionAttachmentFiles::new(store.clone(), session)
+            .resolve_image(image.image_id.uuid())
+            .await
+            .unwrap();
+        assert!(resolved.is_none(), "{png:?}");
+    }
+}
+
+/// Decoders skip a damaged optional chunk and ignore bytes after the end, so
+/// such an image still reaches the model.
+#[test]
+fn a_png_decoders_accept_is_not_refused() {
+    let good = valid_png();
+    let mut bad_comment = good.clone();
+    let text = good.windows(4).position(|w| w == b"tEXt").unwrap();
+    bad_comment[text + 5] ^= 0xFF;
+    let mut trailing = good.clone();
+    trailing.extend_from_slice(b"extra");
+
+    assert!(png_is_intact(&good));
+    assert!(png_is_intact(&bad_comment));
+    assert!(png_is_intact(&trailing));
 }
 
 #[tokio::test]

@@ -35,6 +35,8 @@ fi
 
 # bytes/http/opentelemetry-http are OTLP host-adapter types, optional under otel;
 # the shipped default kernel and facade dependency-tree checks below remain strict.
+# crc32fast checks PNG attachments under the host features, where zip already
+# brings it in: a checksum, with no transport or I/O.
 EXPECTED_NORMAL='a2a-client-lf
 a2a-lf
 anyhow
@@ -43,6 +45,7 @@ base64
 bytes
 chrono
 chrono-tz
+crc32fast
 ed25519-dalek
 everruns-contracts
 fs2
@@ -94,6 +97,7 @@ EXPECTED_OPTIONAL='a2a-client-lf
 a2a-lf
 bytes
 chrono-tz
+crc32fast
 ed25519-dalek
 fs2
 futures-util

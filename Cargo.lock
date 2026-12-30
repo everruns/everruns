@@ -4133,6 +4133,7 @@ dependencies = [
  "bytes",
  "chrono",
  "chrono-tz",
+ "crc32fast",
  "ed25519-dalek 3.0.0",
  "everruns-contracts",
  "fs2",
