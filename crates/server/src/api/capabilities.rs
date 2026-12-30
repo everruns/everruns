@@ -7,8 +7,8 @@
 //
 // Agent capabilities are managed through the agents API (POST/PATCH /v1/platform/agents).
 
-use crate::auth::{AuthState, ResolvedOrg};
-use crate::storage::StorageBackend;
+use crate::api::state::ApiState;
+use crate::auth::ResolvedOrg;
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
@@ -18,45 +18,13 @@ use axum::{
 use everruns_core::{Caller, CapabilityInfo, ResourceConfigResponse, evaluate_policies_with};
 use serde::Deserialize;
 
-use super::common::{
-    ApiResult, ErrorResponse, ListResponse, PaginatedResponse, WithUrls, impl_auth_state,
-};
-use super::dispatch::{Dispatchable, impl_dispatchable};
-use std::sync::Arc;
+use super::common::{ApiResult, ErrorResponse, ListResponse, PaginatedResponse, WithUrls};
+use super::dispatch::Dispatchable;
 
-use crate::services::CapabilityService;
-
-/// App state for capability routes
-#[derive(Clone)]
-pub struct AppState {
-    pub db: Arc<StorageBackend>,
-    pub service: Arc<CapabilityService>,
-    pub auth: AuthState,
-}
-
-impl AppState {
-    pub fn new(db: Arc<StorageBackend>, service: Arc<CapabilityService>, auth: AuthState) -> Self {
-        Self { db, service, auth }
-    }
-
-    /// Build a domain Ctx from this AppState for the given org.
-    pub fn ctx(&self, org: &ResolvedOrg) -> crate::domains::common::Ctx {
-        crate::domains::common::Ctx::new(
-            Caller::from(org),
-            self.db.clone(),
-            self.service.clone(),
-            None,
-            self.auth.permission_resolver.clone(),
-        )
-        .with_feature_flags(org.feature_flags.clone())
-    }
-}
-
-impl_auth_state!(AppState);
-impl_dispatchable!(AppState);
+pub type AppState = ApiState;
 
 /// Create capability routes
-pub fn routes(state: AppState) -> Router {
+pub fn routes(state: ApiState) -> Router {
     Router::new()
         .route(
             "/v1/platform/capabilities",
