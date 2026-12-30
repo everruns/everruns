@@ -521,6 +521,7 @@ dependencies = [
  "async-trait",
  "base64",
  "chrono",
+ "crc32fast",
  "ed25519-dalek",
  "everruns-contracts",
  "fs2",
