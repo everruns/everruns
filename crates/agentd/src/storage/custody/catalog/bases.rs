@@ -28,6 +28,7 @@ pub(super) fn schema(db: &sqlite::QueryConnection) -> anyhow::Result<()> {
         prefix_sha BLOB NOT NULL CHECK(length(prefix_sha)=32),
         command_sha BLOB NOT NULL CHECK(length(command_sha)=32),
         terminal BLOB CHECK(terminal IS NULL OR length(terminal)=24),PRIMARY KEY(source,intent));
+      CREATE INDEX base_parent_intent ON base_parents(intent,source);
       CREATE TABLE scope_floors(scope BLOB PRIMARY KEY CHECK(length(scope)=12),idx INTEGER NOT NULL CHECK(idx>=0));")?;
     Ok(())
 }

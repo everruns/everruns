@@ -260,10 +260,108 @@ async fn guarded_rebuild_writer_renews_real_primary_state_and_reuses_durable_arc
         ..Default::default()
     };
     image.authority.fence = 100;
-    let (_, last) = node
+    let (_, imported) = node
         .propose(Command::Import {
             session,
             image: Box::new(image),
+        })
+        .await
+        .unwrap();
+    // A real interrupted multipart import owns a distinct durable pack even
+    // though its first admitted frame cannot yet expose the session.
+    let pending_session = everruns_contracts::typed_id::SessionId::new();
+    let mut pending_pack = crate::packs::PackBuilder::new(crate::packs::PackId::new(0, 0, 2));
+    let mut pending_event = everruns_core::events::Event::new(
+        pending_session,
+        Default::default(),
+        everruns_core::events::SessionActivatedData {
+            turn_id: everruns_contracts::typed_id::TurnId::new(),
+            input_message_id: everruns_contracts::typed_id::MessageId::new(),
+        },
+    );
+    pending_event.sequence = Some(1);
+    let pending_segment = pending_pack.add(&[pending_event.clone()], 0).unwrap();
+    node.shared.store.put_pack(pending_pack).await.unwrap();
+    let producer = node.wal.custody().unwrap().producer(
+        cfg.store.clone(),
+        node.raft.clone(),
+        node.raft_threads.handle(),
+    );
+    let frames: Vec<_> = producer
+        .prepare(Command::Import {
+            session: pending_session,
+            image: Box::new(crate::state::SessionState {
+                generation: 1,
+                segments: vec![pending_segment],
+                definition: Arc::new(serde_json::json!({"synthetic":"x".repeat(40_000)})),
+                ..Default::default()
+            }),
+        })
+        .await
+        .unwrap()
+        .collect();
+    assert!(frames.len() > 1);
+    let pending_id = match &frames[0] {
+        Command::Part { id, .. } => *id,
+        _ => panic!("expected multipart"),
+    };
+    let (_, prefix) = producer.write(frames[0].clone()).await.unwrap();
+    drop(producer);
+    assert!(prefix > imported);
+    assert!(node.shared.state.read().parts.contains_key(&pending_id));
+    assert!(
+        !node
+            .shared
+            .state
+            .read()
+            .sessions
+            .contains_key(&pending_session)
+    );
+    let mut orphan = crate::packs::PackBuilder::new(crate::packs::PackId::new(0, 0, 3));
+    let orphan_segment = orphan.add(&[pending_event], 0).unwrap();
+    cfg.store.put_pack(orphan).await.unwrap();
+    let now = crate::node::now_ms();
+    for reference in [segment, pending_segment, orphan_segment] {
+        let path = cfg
+            .store
+            .local_archives
+            .as_ref()
+            .unwrap()
+            .path_to_filesystem(&cfg.store.pack_key(reference.pack.unwrap()))
+            .unwrap();
+        std::fs::File::open(path)
+            .unwrap()
+            .set_modified(
+                std::time::UNIX_EPOCH + Duration::from_millis((now - 8 * 86_400_000) as u64),
+            )
+            .unwrap();
+    }
+    node.shipper
+        .flush(prefix, 0, || *node.shared.applied.borrow())
+        .await
+        .unwrap();
+    let old_clock = node.shared.state.read().clock_ms;
+    node.shared.set_leading(true);
+    node.raft.trigger().snapshot().await.unwrap();
+    tokio::time::timeout(Duration::from_secs(8), async {
+        while !node
+            .shared
+            .custody_checkpoints
+            .get()
+            .unwrap()
+            .covered(prefix)
+            .await
+            .unwrap()
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let (_, last) = node
+        .propose(Command::Reserve {
+            session: everruns_contracts::typed_id::SessionId::new(),
+            now_ms: old_clock + 100,
         })
         .await
         .unwrap();
@@ -271,6 +369,7 @@ async fn guarded_rebuild_writer_renews_real_primary_state_and_reuses_durable_arc
         .flush(last, 0, || *node.shared.applied.borrow())
         .await
         .unwrap();
+    node.shared.set_leading(false);
     let fence = node.shared.state.read().sessions[&session].authority.fence;
     let old_branch = node.shared.state.read().sessions[&session].branch;
     node.raft.shutdown().await.unwrap();
@@ -292,7 +391,7 @@ async fn guarded_rebuild_writer_renews_real_primary_state_and_reuses_durable_arc
         .prepare_rebuild(&cfg.store, &members, 1 << 20)
         .await
         .unwrap();
-    assert_eq!(prepared.excluded_partial_assemblies, Some(0));
+    assert_eq!(prepared.excluded_partial_assemblies, Some(1));
     let copy = prepared.copy.clone();
     let plan = prepared.plan.clone();
     {
@@ -318,7 +417,7 @@ async fn guarded_rebuild_writer_renews_real_primary_state_and_reuses_durable_arc
         &Catalog::open(&primary.path().join(".custody")).unwrap(),
     )
     .unwrap();
-    assert!(ordinary.snapshot_copies(0).await.unwrap().is_empty());
+    assert_eq!(ordinary.snapshot_copies(0).await.unwrap().len(), 1);
     let old = crate::restore::state_at_known_tip(
         &ordinary,
         0,
@@ -348,7 +447,7 @@ async fn guarded_rebuild_writer_renews_real_primary_state_and_reuses_durable_arc
         resumed.excluded_partial_assemblies, None,
         "unknown without replay is not reported as zero"
     );
-    assert_eq!(cfg.store.snapshot_copies(0).await.unwrap().len(), 1);
+    assert_eq!(cfg.store.snapshot_copies(0).await.unwrap().len(), 2);
     let cache = private_dir();
     let seeds = BTreeMap::from([(1, cache.path().to_path_buf())]);
     assert!(
@@ -458,6 +557,17 @@ async fn guarded_rebuild_writer_renews_real_primary_state_and_reuses_durable_arc
         .await
         .unwrap();
     assert_eq!(node.shared.state.read().incarnation, 2);
+    assert!(node.shared.state.read().parts.is_empty());
+    let producer = node.wal.custody().unwrap().producer(
+        cfg.store.clone(),
+        node.raft.clone(),
+        node.raft_threads.handle(),
+    );
+    assert!(
+        producer.write(frames[1].clone()).await.is_err(),
+        "closed-scope multipart cannot return"
+    );
+    drop(producer);
     assert!(node.raft.metrics().borrow().current_term > plan.log.leader_id.term);
     let response = crate::api::router(node.clone())
         .oneshot(
@@ -500,6 +610,54 @@ async fn guarded_rebuild_writer_renews_real_primary_state_and_reuses_durable_arc
     .unwrap();
     assert_eq!(replayed.state.feed.acked, (91, 0));
     assert_eq!(replayed.state.sessions[&session].segments, [segment]);
+    assert!(replayed.state.parts.is_empty());
+    let window = Duration::from_secs(7 * 86400);
+    super::super::collector::bases(&active.catalog, &cfg.store, window, now + 6 * 86_400_000)
+        .await
+        .unwrap();
+    let swept =
+        super::super::collector::packs(&active.catalog, &cfg.store, window, now + 6 * 86_400_000)
+            .await
+            .unwrap();
+    assert_eq!(
+        swept.deleted, 1,
+        "only actual orphan is reclaimable inside the closed restore window"
+    );
+    let historical = crate::restore::state_at(&view, 0, Some(old_clock))
+        .await
+        .unwrap();
+    assert!(historical.state.parts.contains_key(&pending_id));
+    assert!(!historical.state.sessions.contains_key(&pending_session));
+    super::super::collector::bases(&active.catalog, &cfg.store, window, now + 9 * 86_400_000)
+        .await
+        .unwrap();
+    let swept =
+        super::super::collector::packs(&active.catalog, &cfg.store, window, now + 9 * 86_400_000)
+            .await
+            .unwrap();
+    assert_eq!(
+        swept.deleted, 1,
+        "closed multipart pack must eventually be physically reclaimed"
+    );
+    let replayed = crate::restore::state_at_known_tip(
+        &view,
+        0,
+        crate::restore::ShippedTip {
+            incarnation: 2,
+            last_index: admitted.index,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(replayed.state.parts.is_empty());
+    assert_eq!(
+        cfg.store
+            .load(session, &replayed.state.sessions[&session].segments, 1, 1)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
