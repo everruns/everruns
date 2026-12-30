@@ -375,12 +375,13 @@ mod tests {
     #[test]
     fn a_switch_left_out_asks_and_a_switch_on_allows() {
         use everruns_contracts::permissions::{PermissionAccount, PermissionMode};
+        // The permission gate reads the definition, not the tool.
         let declared = |config: serde_json::Value, tool: &str| {
             GitHubCapability
-                .tools_with_config(&config)
+                .tool_definitions_with_config(&config)
                 .iter()
-                .find(|t| t.name() == tool)
-                .and_then(|t| t.hints().permission)
+                .find(|definition| definition.name() == tool)
+                .and_then(|definition| definition.hints().permission.clone())
                 .expect("declared")
         };
         let merge = "merge_github_pull_request";
@@ -404,6 +405,15 @@ mod tests {
         assert_eq!(broken.default, PermissionMode::Ask);
         let on = declared(serde_json::json!({"allow_merge": true}), merge);
         assert_eq!(on.default, PermissionMode::Allow);
+        for tool in ["merge_github_branch", "mark_github_pull_request_ready"] {
+            let on = declared(serde_json::json!({"allow_merge": true}), tool);
+            assert_eq!(on.default, PermissionMode::Allow, "{tool}");
+        }
+        let opens = declared(
+            serde_json::json!({"allow_pull_requests": true}),
+            "create_github_pull_request",
+        );
+        assert_eq!(opens.default, PermissionMode::Allow);
         let own = declared(serde_json::json!({"acts_as": "person"}), merge);
         assert_eq!(own.acts_as, PermissionAccount::Person);
         let ready = declared(serde_json::json!({}), "mark_github_pull_request_ready");
