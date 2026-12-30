@@ -419,8 +419,10 @@ async fn act(
             }
             let url = session.get_url().await.unwrap_or_default();
             let title = session.get_title().await.unwrap_or_default();
+            // Models took the title as proof of the content and answered from
+            // a web search, whose copy of the page was older.
             Ok(Done::text(format!(
-                "Navigated to {} ({})",
+                "Navigated to {} ({}). This does not show what the page says: read it here with read_page or find before you answer from it.",
                 clean_state_text(&url),
                 clean_state_text(&title)
             )))

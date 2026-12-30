@@ -1,0 +1,64 @@
+# Personal agent
+
+One agent, shared by everyone in the workspace. Each person changes their own
+copy by asking for it in chat: what it remembers, how it answers, which MCP
+servers it has, and what it does on a schedule. Its shell is Bashkit, inside the
+server, so it needs no sandbox provider.
+
+## Start it
+
+You need Docker, a model key and a Slack workspace where you may install apps.
+
+```bash
+TS_AUTHKEY=tskey-auth-... everruns docker up --tunnel tailscale
+everruns agents import examples/agents/personal-agent
+```
+
+Without a public address, leave `--tunnel` out and use
+[Socket Mode](https://everruns.com/docs/capabilities/slack/#socket-mode-or-request-url).
+
+In the console:
+
+1. **Models**: enable a model and make it the default. The transcript below is GPT-6.2 Sol.
+2. **Settings > Slack workspaces**: connect your workspace.
+3. The agent's **Channels and triggers > Slack**: **Publish**, then **Add to Slack**.
+
+Then once per person: in Everruns, select **Link a Slack account** in your
+account settings, and send the agent the code it shows as a direct message. Without it the agent
+talks to you and remembers you, but its permission cards cannot be answered.
+
+For your own browser, on the computer where the browser is:
+
+```bash
+everruns login
+everruns browser
+```
+
+## Walk through it
+
+Send these one at a time as a direct message. **Card** means Slack shows a
+permission card and the agent waits for you.
+
+| Say | What happens |
+| --- | --- |
+| I live in Austin and my team embeds Bashkit in a Rust service. Please remember that. | Saved to your memory. |
+| From now on, answer me in two lines at most. | Card. An instruction for you alone. |
+| Add the DeepWiki MCP server for me: https://mcp.deepwiki.com/mcp | Card. Its tools are there from your next message. |
+| Ask DeepWiki how everruns/bashkit isolates files. | Answers with the server you just added. |
+| Every weekday at 8 AM, check https://everruns.com/docs/changelog/ and tell me what is new for Bashkit. | Card. Runs as you, in your time zone. |
+| Open https://docs.rs/bashkit in my browser and tell me the latest version. | Card. Watch it happen in the window `everruns browser` opened. |
+
+Now have a colleague message it: "What do you know about me, and which MCP
+servers do I have?" It knows nothing about them, and has none of your servers.
+
+To start over, ask it to forget what it remembers and to delete the schedule,
+the instruction and the server.
+
+## In your own program
+
+The same idea on the Framework, with no server:
+[examples/personal-agent](../../personal-agent).
+
+How it works: [Self-Setup](https://everruns.com/docs/capabilities/self-setup/),
+[User MCP Servers](https://everruns.com/docs/capabilities/user-mcp-servers/) and
+[Personal Browser](https://everruns.com/docs/capabilities/personal-browser/).

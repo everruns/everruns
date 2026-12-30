@@ -10,7 +10,8 @@ instructions_file = "instructions.md"
 capabilities = [
   # What each person changes for themselves; the agent stays the shared base.
   { ref = "self_setup", config = { capabilities = ["spawn_agents", "parallel_search"] } },
-  { ref = "user_mcp" },
+  # Any public MCP server, not only the catalog; each one is added on a card.
+  { ref = "user_mcp", config = { allow_custom_urls = true } },
   { ref = "personal_browser" },
   # Notes about a person are theirs; the agent's own store is for the craft.
   { ref = "agent_memory", config = { user = "read_write", agent = "read", team = "off", org = "read" } },

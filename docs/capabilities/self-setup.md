@@ -18,6 +18,11 @@ calendar", "always answer me in Ukrainian", "turn on web search". The layer
 belongs to that person. It never changes the agent, and nobody else's
 conversations run with it.
 
+The [personal agent example](https://github.com/everruns/everruns/tree/main/examples/agents/personal-agent)
+puts it together with memory, MCP servers and a browser, ready to import, with a
+conversation to try in Slack. For the same idea in your own program, see the
+[Framework example](/framework/examples/personal-agent/).
+
 ## What each person can add
 
 | What | How it works |
