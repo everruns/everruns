@@ -55,7 +55,15 @@ impl Node {
             // the shard's sessions leaving.
             let before_drain = draining && !drain_snapshot;
             drain_snapshot = draining;
-            if applied > snapshot_at && (due || before_drain) {
+            #[cfg(unix)]
+            let native_refresh = self
+                .shared
+                .custody_checkpoints
+                .get()
+                .is_some_and(|custody| custody.needs_refresh());
+            #[cfg(not(unix))]
+            let native_refresh = false;
+            if (applied > snapshot_at && (due || before_drain)) || native_refresh {
                 let _ = self.raft.trigger().snapshot().await;
             }
             if collected.is_none_or(|at| at.elapsed() >= COLLECT_EVERY) {

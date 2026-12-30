@@ -7,6 +7,12 @@ pub(crate) struct AppendCustody {
     catalog: Catalog,
 }
 impl AppendCustody {
+    pub(crate) fn checkpoints(
+        &self,
+        store: crate::store::Store,
+    ) -> anyhow::Result<super::Checkpoints> {
+        super::Checkpoints::new(self.catalog.clone(), store)
+    }
     pub(crate) fn actor(&self) -> Option<&super::Actor> {
         self.catalog.owner()
     }

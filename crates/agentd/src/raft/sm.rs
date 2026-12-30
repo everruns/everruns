@@ -80,6 +80,8 @@ pub struct Shared {
     /// state was last decoded or built so a new leader needs no read of
     /// the file to name its copy.
     snapshot_stamp: parking_lot::Mutex<Option<SnapshotStamp>>,
+    #[cfg(unix)]
+    pub(crate) custody_checkpoints: std::sync::OnceLock<crate::storage::custody::Checkpoints>,
     /// This replica's snapshot directory, once its state machine opened.
     snapshot_dir: std::sync::OnceLock<PathBuf>,
     /// Called with every applied change (the node's Engine hosting hears
@@ -162,6 +164,8 @@ impl Shared {
             leading: Default::default(),
             archiver: Default::default(),
             snapshot_stamp: Default::default(),
+            #[cfg(unix)]
+            custody_checkpoints: Default::default(),
             snapshot_dir: Default::default(),
             on_change: std::sync::OnceLock::new(),
         })
@@ -916,6 +920,12 @@ impl StateMachine {
 
     /// Write `state` directly to the current snapshot file.
     fn write_current_from(&self, meta: &Meta, state: &ShardState) -> io::Result<()> {
+        #[cfg(unix)]
+        if let Some(custody) = self.shared.custody_checkpoints.get() {
+            return custody
+                .write(self.shared.shard, &self.dir, meta, state)
+                .map_err(io::Error::other);
+        }
         snapshot_format::write_snapshot_from(&self.dir, meta, state)
     }
 

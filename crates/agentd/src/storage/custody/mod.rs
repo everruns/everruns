@@ -26,7 +26,10 @@ mod pins;
 mod producer;
 mod publication;
 pub(crate) use producer::Producer;
+mod checkpoints;
 mod snapshot;
+pub(crate) use checkpoints::Checkpoints;
+pub(crate) use snapshot::Captured as CapturedCheckpoint;
 mod staging;
 pub(crate) use append::AppendCustody;
 

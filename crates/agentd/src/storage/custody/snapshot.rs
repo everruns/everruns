@@ -8,7 +8,7 @@ use super::catalog::Gate;
 use crate::state::ShardState;
 use crate::storage::replay_manifest::{self, Limits, Prepared, retained::LegacySegment};
 
-pub(super) struct Captured {
+pub(crate) struct Captured {
     pub(super) packs: Prepared,
     pub(super) legacy: BTreeSet<LegacySegment>,
     pub(super) parents: std::collections::BTreeMap<uuid::Uuid, [u8; 32]>,

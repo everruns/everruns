@@ -775,3 +775,192 @@ async fn retained_wal_root_expires_only_after_real_replacement_and_repeat_store_
         assert!(!catalog.gate().unwrap().protected(&old_key).unwrap());
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ordinary_snapshot_builder_archives_its_frozen_custody_and_reopens_from_primary_only() {
+    use openraft::{RaftSnapshotBuilder, storage::RaftLogStorage};
+    let primary = tempfile::tempdir().unwrap();
+    let local = tempfile::tempdir().unwrap();
+    let local_path = local.path().to_owned();
+    let mut live = Live::open(local.path(), primary.path()).await;
+    let actor = live.catalog.actor(1).await.unwrap();
+    let owned = super::AppendCustody::new(live.catalog.clone())
+        .with_actor(actor)
+        .unwrap();
+    assert!(
+        owned.checkpoints(live.store.clone()).is_err(),
+        "must not silently enable a codec on a Plain handle"
+    );
+    let compressed = live
+        .store
+        .clone()
+        .with_archive_encoding(crate::storage::archive_write::ArchiveEncoding::Zstd)
+        .unwrap();
+    let (brief_outage, faults) = compressed.with_test_faults("get::503:1").unwrap();
+    let custody = owned.checkpoints(brief_outage).unwrap();
+    assert!(live.shared.custody_checkpoints.set(custody.clone()).is_ok());
+    let session = SessionId::new();
+    let mut pack = crate::packs::PackBuilder::new(crate::packs::PackId::new(0, 0, 1));
+    let segment = pack.add(&[event(session, 1)], 0).unwrap();
+    live.store.put_pack(pack).await.unwrap();
+    let (_, last) = live
+        .write(
+            Command::Import {
+                session,
+                image: Box::new(crate::state::SessionState {
+                    generation: 1,
+                    segments: vec![segment],
+                    definition: Arc::new(serde_json::json!({"synthetic":"checkpoint".repeat(128)})),
+                    ..Default::default()
+                }),
+            },
+            10,
+        )
+        .await;
+    live.shared.set_leading(true);
+    let snapshot = live.checkpoint.build_snapshot().await.unwrap();
+    let through = snapshot.meta.last_log_id.unwrap();
+    assert_eq!(through.index, last);
+    let frozen = custody.image(&snapshot.meta).unwrap();
+    tokio::time::timeout(Duration::from_secs(8), async {
+        while !custody.covered(last).await.unwrap() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        faults.remaining(),
+        0,
+        "the real archiver passed the injected outage"
+    );
+    let before = live.store.snapshot_copies(0).await.unwrap();
+    assert_eq!(before.len(), 1);
+    let mut wrong = snapshot.meta.clone();
+    wrong.snapshot_id.push_str("-unwitnessed");
+    assert!(custody.image(&wrong).is_err());
+    live.shared.archive(
+        &wrong,
+        std::fs::File::open(local.path().join("snapshots/current.snap")).unwrap(),
+        vec![],
+        0,
+        10,
+    );
+    assert_eq!(live.store.snapshot_copies(0).await.unwrap(), before);
+    live.shared.set_leading(false);
+    drop((snapshot, frozen, custody));
+    live.raft.shutdown().await.unwrap();
+    live.wal.clone().purge(through).await.unwrap();
+    drop((owned, live));
+    local.close().unwrap();
+    assert!(!local_path.exists());
+    for _ in 0..2 {
+        let raw = Store::open(
+            url::Url::from_directory_path(primary.path())
+                .unwrap()
+                .as_str(),
+        )
+        .unwrap();
+        let catalog = Catalog::open(&primary.path().join(".custody"))
+            .unwrap()
+            .scoped(0, 0);
+        let selected = super::backend::guarded(&raw, &catalog).unwrap();
+        let restored = crate::restore::state_at_known_tip(
+            &selected,
+            0,
+            crate::restore::ShippedTip {
+                incarnation: 0,
+                last_index: last,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(restored.last, last);
+        assert_eq!(restored.state.sessions[&session].segments, [segment]);
+        assert_eq!(
+            selected
+                .load(session, &[segment], 1, 1)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cold_checkpoint_reopen_requests_fresh_capture_instead_of_unwitnessed_archive() {
+    use openraft::RaftSnapshotBuilder;
+    let primary = tempfile::tempdir().unwrap();
+    let local = tempfile::tempdir().unwrap();
+    let mut live = Live::open(local.path(), primary.path()).await;
+    let actor = live.catalog.actor(1).await.unwrap();
+    let owned = super::AppendCustody::new(live.catalog.clone())
+        .with_actor(actor)
+        .unwrap();
+    let compressed = live
+        .store
+        .clone()
+        .with_archive_encoding(crate::storage::archive_write::ArchiveEncoding::Zstd)
+        .unwrap();
+    let custody = owned.checkpoints(compressed).unwrap();
+    assert!(live.shared.custody_checkpoints.set(custody).is_ok());
+    let (_, last) = live.write(Command::FeedAcked { through: (7, 0) }, 10).await;
+    let old = live.checkpoint.build_snapshot().await.unwrap();
+    assert_eq!(old.meta.last_log_id.unwrap().index, last);
+    assert!(
+        live.store.snapshot_copies(0).await.unwrap().is_empty(),
+        "follower checkpoint is local only"
+    );
+    live.raft.shutdown().await.unwrap();
+    drop((old, owned, live));
+
+    let raw = Store::open(
+        url::Url::from_directory_path(primary.path())
+            .unwrap()
+            .as_str(),
+    )
+    .unwrap();
+    let shared = Shared::new(raw.clone(), 0);
+    let mut machine =
+        crate::sm::StateMachine::open(local.path().join("snapshots"), shared.clone()).unwrap();
+    let catalog = Catalog::open(&primary.path().join(".custody"))
+        .unwrap()
+        .scoped(0, 0);
+    let actor = catalog.actor(1).await.unwrap();
+    let owned = super::AppendCustody::new(catalog)
+        .with_actor(actor)
+        .unwrap();
+    let custody = owned
+        .checkpoints(
+            raw.clone()
+                .with_archive_encoding(crate::storage::archive_write::ArchiveEncoding::Zstd)
+                .unwrap(),
+        )
+        .unwrap();
+    assert!(shared.custody_checkpoints.set(custody.clone()).is_ok());
+    shared.set_leading(true);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !custody.needs_refresh() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(!custody.covered(last).await.unwrap());
+    assert!(raw.snapshot_copies(0).await.unwrap().is_empty());
+    // Same ordinary builder that the bounded upkeep loop requests, even if
+    // applied == snapshot_at: metadata-only reopening cannot fabricate roots.
+    let fresh = machine.build_snapshot().await.unwrap();
+    assert!(!custody.needs_refresh());
+    assert_eq!(fresh.meta.last_log_id.unwrap().index, last);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !custody.covered(last).await.unwrap() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    shared.set_leading(false);
+    assert_eq!(raw.snapshot_copies(0).await.unwrap().len(), 1);
+}
