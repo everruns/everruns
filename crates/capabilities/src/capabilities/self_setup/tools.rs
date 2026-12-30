@@ -30,10 +30,13 @@ pub enum Operation {
     DeleteSkill,
     FindPlugins,
     SetPlugin,
+    ReadScript,
+    SaveScript,
+    DeleteScript,
 }
 
 impl Operation {
-    pub const ALL: [Operation; 10] = [
+    pub const ALL: [Operation; 13] = [
         Self::View,
         Self::SaveSchedule,
         Self::DeleteSchedule,
@@ -44,6 +47,9 @@ impl Operation {
         Self::DeleteSkill,
         Self::FindPlugins,
         Self::SetPlugin,
+        Self::ReadScript,
+        Self::SaveScript,
+        Self::DeleteScript,
     ];
 
     /// The tool's name, which is also the operation's name to a host.
@@ -59,6 +65,9 @@ impl Operation {
             Self::DeleteSkill => "delete_my_skill",
             Self::FindPlugins => "find_my_plugins",
             Self::SetPlugin => "set_my_plugin",
+            Self::ReadScript => "read_my_script",
+            Self::SaveScript => "save_my_script",
+            Self::DeleteScript => "delete_my_script",
         }
     }
 
@@ -68,7 +77,10 @@ impl Operation {
 
     /// Whether it changes something, which only a turn the person started may do.
     pub fn changes(self) -> bool {
-        !matches!(self, Self::View | Self::ReadSkill | Self::FindPlugins)
+        !matches!(
+            self,
+            Self::View | Self::ReadSkill | Self::FindPlugins | Self::ReadScript
+        )
     }
 
     fn display_name(self) -> &'static str {
@@ -83,6 +95,9 @@ impl Operation {
             Self::DeleteSkill => "Delete My Skill",
             Self::FindPlugins => "Find Plugins for Me",
             Self::SetPlugin => "Add or Remove My Plugin",
+            Self::ReadScript => "Read My Script",
+            Self::SaveScript => "Save My Script",
+            Self::DeleteScript => "Delete My Script",
         }
     }
 
@@ -114,6 +129,13 @@ impl Operation {
             Self::SetPlugin => {
                 "Add an approved plugin to your conversations with this person, or remove it. It stays until they remove it."
             }
+            Self::ReadScript => {
+                "Read the shell script behind one of this person's saved scripts, to check or change it. Running one does not need this."
+            }
+            Self::SaveScript => {
+                "Save a shell script this person can run by name in every later conversation with you and in their schedules: `tools scripts <name> '{...}'` in the shell. Try it in the shell first. Its input arrives on stdin as JSON and what it prints is the result; inside it, `tools` calls other tools. The same `name` replaces the script they already have. For a job that needs judgment, save a skill instead."
+            }
+            Self::DeleteScript => "Delete one of the scripts this person saved, by name.",
         }
     }
 
@@ -178,6 +200,19 @@ impl Operation {
                 }),
                 json!(["name", "description", "instructions"]),
             ),
+            Self::ReadScript | Self::DeleteScript => (
+                json!({ "name": { "type": "string", "description": "Its name in get_my_setup." } }),
+                json!(["name"]),
+            ),
+            Self::SaveScript => (
+                json!({
+                    "name": { "type": "string", "description": "Short name: lowercase letters, digits, hyphens." },
+                    "description": { "type": "string", "description": "What it does and what input it takes, in one line." },
+                    "body": { "type": "string", "description": "The whole shell script." },
+                    "input_schema": { "type": "object", "description": "JSON Schema of the input object, when it takes one." }
+                }),
+                json!(["name", "description", "body"]),
+            ),
             Self::DeleteSkill => (
                 json!({ "name": { "type": "string", "description": "Its name in get_my_setup." } }),
                 json!(["name"]),
@@ -210,7 +245,7 @@ impl Operation {
                 .acts_as(PermissionAccount::Person)
         };
         Some(match self {
-            Self::View | Self::ReadSkill | Self::FindPlugins => return None,
+            Self::View | Self::ReadSkill | Self::FindPlugins | Self::ReadScript => return None,
             Self::SaveSchedule => on(
                 "personal.schedule.save",
                 "Run on a schedule for you",
@@ -266,6 +301,24 @@ impl Operation {
             .longest(PermissionScope::Once)
             .field("Use it for", "description")
             .field("What it says", "instructions"),
+            // The same for a script, which also runs without the model reading it.
+            Self::SaveScript => on(
+                "personal.script.save",
+                "Save a script for you",
+                "script",
+                "{name}",
+            )
+            .longest(PermissionScope::Once)
+            .field("What it does", "description")
+            .field("Script", "body"),
+            Self::DeleteScript => on(
+                "personal.script.delete",
+                "Delete your scripts",
+                "script",
+                "{name}",
+            )
+            .default_mode(PermissionMode::Allow)
+            .group(group()),
             Self::DeleteSkill => on(
                 "personal.skill.delete",
                 "Delete your skills",
@@ -327,6 +380,9 @@ impl Operation {
             Self::ReadSkill => pair("Reading", "Read", format!(" your skill{}", named("name"))),
             Self::SaveSkill => pair("Saving", "Saved", format!(" skill{}", named("name"))),
             Self::DeleteSkill => pair("Deleting", "Deleted", format!(" skill{}", named("name"))),
+            Self::ReadScript => pair("Reading", "Read", format!(" your script{}", named("name"))),
+            Self::SaveScript => pair("Saving", "Saved", format!(" script{}", named("name"))),
+            Self::DeleteScript => pair("Deleting", "Deleted", format!(" script{}", named("name"))),
             Self::FindPlugins => pair("Looking for", "Looked for", " plugins".into()),
             Self::SetPlugin => {
                 let what = format!(" plugin{}", named("plugin"));
@@ -340,7 +396,7 @@ impl Operation {
     }
 }
 
-/// Everything here except editing instructions and saving skills.
+/// Everything here except editing instructions and saving skills or scripts.
 fn group() -> PermissionGroup {
     PermissionGroup::new("personal.setup")
         .title("Manage your schedules, plugins and capabilities")
@@ -352,6 +408,7 @@ fn group() -> PermissionGroup {
             "personal.plugin.add",
             "personal.plugin.remove",
             "personal.skill.delete",
+            "personal.script.delete",
         ])
 }
 
@@ -366,6 +423,9 @@ pub(super) fn tools(limits: &SelfSetupLimits) -> Vec<Box<dyn Tool>> {
             // Plugins bring skills too.
             Operation::ReadSkill => limits.skills || limits.plugins,
             Operation::FindPlugins | Operation::SetPlugin => limits.plugins,
+            Operation::ReadScript | Operation::SaveScript | Operation::DeleteScript => {
+                limits.scripts
+            }
             _ => true,
         })
         .map(|operation| -> Box<dyn Tool> {

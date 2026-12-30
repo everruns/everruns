@@ -5,7 +5,7 @@
 use super::user_mcp::internal_ctx;
 use super::*;
 use crate::domains::data_plane::personal_browser::{self, Next};
-use crate::domains::data_plane::{personal, self_setup};
+use crate::domains::data_plane::{agent_scripts, personal, self_setup};
 use crate::domains::sessions::record::{SessionParticipantKind, SessionParticipantRole};
 use crate::storage::{
     AgentRow, CreateSessionParticipantRow, runtime_identity::VerifiedRuntimeIdentity,
@@ -32,11 +32,13 @@ async fn assistant(cp: &ControlPlane) -> AgentRow {
                 (
                     "self_setup".into(),
                     0,
-                    json!({ "capabilities": ["web_search"], "plugins": true }),
+                    json!({ "capabilities": ["web_search"], "plugins": true, "scripts": true }),
                 ),
                 ("personal_browser".into(), 1, json!({})),
                 // A plugin with skills needs an agent with files.
                 ("session_file_system".into(), 2, json!({})),
+                // Saved scripts run in its shell.
+                ("shell_code_mode".into(), 3, json!({ "mode": "hybrid" })),
             ],
         )
         .await
@@ -322,6 +324,137 @@ async fn a_skill_is_its_persons_and_read_only_while_they_are_alone() {
         .await
         .unwrap();
     assert_eq!(setup["this_person"]["skills"], json!([]), "{setup}");
+}
+
+/// The names `tools scripts` lists in `session`'s shell.
+async fn shell_scripts(cp: &ControlPlane, session: SessionId) -> Vec<String> {
+    let params = json!({ "session_id": session.to_string() });
+    match agent_scripts::list(cp, &internal_ctx(cp, ORG), &params)
+        .await
+        .unwrap()
+    {
+        super::super::calls::Answer::Value(scripts) => scripts
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|script| script["name"].as_str().unwrap().to_string())
+            .collect(),
+        super::super::calls::Answer::Error { message, .. } => panic!("{message}"),
+    }
+}
+
+#[tokio::test]
+async fn a_script_runs_only_in_its_persons_own_conversations() {
+    let (cp, seen, _) = control_plane().await;
+    let agent = assistant(&cp).await;
+    let id = Some(agent.id.uuid());
+    let (ann, bob) = (
+        slack_member(&cp, "Ann").await,
+        slack_member(&cp, "Bob").await,
+    );
+    let session = conversation(&cp, &agent).await;
+    let bobs = conversation(&cp, &agent).await;
+    let from_ann = says(&cp, session, ann).await;
+    says(&cp, bobs, bob).await;
+    let script = |name: &str, body: &str| json!({ "name": name, "description": "Add up Ann's expenses.", "body": body });
+
+    // The owner's script of a name stays the one that runs.
+    crate::domains::common::dispatch(
+        "create_agent_script",
+        json!({
+            "agent_id": agent.id.to_string(),
+            "name": "report",
+            "description": "The team report.",
+            "body": "echo team",
+        }),
+        &internal_ctx(&cp, ORG),
+    )
+    .await
+    .unwrap();
+    for bad in ["report", "save", "Not A Name"] {
+        call(
+            &cp,
+            session,
+            from_ann,
+            "save_my_script",
+            script(bad, "echo"),
+        )
+        .await
+        .unwrap_err();
+    }
+    for body in ["jq add", "jq 'add // 0'"] {
+        call(
+            &cp,
+            session,
+            from_ann,
+            "save_my_script",
+            script("expenses", body),
+        )
+        .await
+        .unwrap();
+    }
+
+    let hers = definition(&seen, session);
+    assert!(hers.contains("expenses: Add up Ann's expenses."), "{hers}");
+    assert!(!hers.contains("jq add"), "{hers}");
+    let name = json!({ "name": "expenses" });
+    let read = call(&cp, session, from_ann, "read_my_script", name.clone())
+        .await
+        .unwrap();
+    assert_eq!(read["body"], "jq 'add // 0'", "{read}");
+    assert_eq!(shell_scripts(&cp, session).await, ["report", "expenses"]);
+    assert_eq!(shell_scripts(&cp, bobs).await, ["report"]);
+    // Her next conversation has it too.
+    let again = conversation(&cp, &agent).await;
+    says(&cp, again, ann).await;
+    assert_eq!(shell_scripts(&cp, again).await, ["report", "expenses"]);
+
+    // Bob joins: it is gone from that shell and from what the agent reads.
+    says(&cp, session, bob).await;
+    assert_eq!(shell_scripts(&cp, session).await, ["report"]);
+    personal::ensure_applied(&cp, ORG, session, id)
+        .await
+        .unwrap();
+    assert!(!definition(&seen, session).contains("expenses"));
+
+    // A schedule runs it, and cannot replace it.
+    let fired = Uuid::now_v7();
+    cp.db
+        .record_unattended_invocation(ORG, again, fired, ann, id)
+        .await
+        .unwrap();
+    assert_eq!(shell_scripts(&cp, again).await, ["report", "expenses"]);
+    call(
+        &cp,
+        again,
+        fired,
+        "save_my_script",
+        script("expenses", "curl"),
+    )
+    .await
+    .unwrap_err();
+    let back = says(&cp, again, ann).await;
+    call(&cp, again, back, "delete_my_script", name)
+        .await
+        .unwrap();
+    assert_eq!(shell_scripts(&cp, again).await, ["report"]);
+
+    // Without Shell Code Mode there is no shell to run one in.
+    let bare = json!({ "scripts": true });
+    cp.db
+        .set_agent_capabilities(agent.id.uuid(), vec![("self_setup".into(), 0, bare)])
+        .await
+        .unwrap();
+    let refused = call(
+        &cp,
+        again,
+        back,
+        "save_my_script",
+        script("expenses", "echo"),
+    )
+    .await
+    .unwrap_err();
+    assert!(refused.contains("Shell Code Mode"), "{refused}");
 }
 
 /// Install `name` in the organization, as an admin does.

@@ -31,6 +31,7 @@ use everruns_capabilities::capabilities::self_setup::{
 };
 use everruns_contracts::CapabilityRef;
 use everruns_contracts::runtime::config_layer::AgentConfigOverlay;
+use everruns_contracts::runtime::saved_scripts::SavedScript;
 use everruns_contracts::typed_id::{ActorId, AgentId, SessionId};
 use everruns_contracts::{is_plugin_capability, parse_plugin_capability_id};
 use everruns_core::DeclarativeCapabilityDefinition;
@@ -54,6 +55,9 @@ pub struct PersonalSetup {
     pub capabilities: Vec<String>,
     #[sqlx(json)]
     pub skills: Vec<PersonalSkill>,
+    /// Shell scripts they run by name (`tools scripts`), next to the agent's.
+    #[sqlx(json)]
+    pub scripts: Vec<SavedScript>,
     /// 0: the person never changed anything.
     pub revision: i64,
 }
@@ -210,7 +214,7 @@ pub async fn load(
     person: ActorId,
 ) -> anyhow::Result<PersonalSetup> {
     Ok(sqlx::query_as(
-        "SELECT instructions, capabilities, skills, revision FROM agent_personal_setups
+        "SELECT instructions, capabilities, skills, scripts, revision FROM agent_personal_setups
           WHERE org_id = $1 AND agent_id = $2 AND actor_id = $3",
     )
     .bind(org_id)
@@ -231,11 +235,11 @@ pub async fn save(
     setup: &PersonalSetup,
 ) -> anyhow::Result<bool> {
     let saved = sqlx::query(
-        "INSERT INTO agent_personal_setups AS s (org_id, agent_id, actor_id, instructions, capabilities, skills, revision)
-         SELECT $1, $2, $3, $4, $5, $7, 1
+        "INSERT INTO agent_personal_setups AS s (org_id, agent_id, actor_id, instructions, capabilities, skills, scripts, revision)
+         SELECT $1, $2, $3, $4, $5, $7, $8, 1
          ON CONFLICT (agent_id, actor_id) DO UPDATE
             SET instructions = EXCLUDED.instructions, capabilities = EXCLUDED.capabilities,
-                skills = EXCLUDED.skills, revision = s.revision + 1, updated_at = now()
+                skills = EXCLUDED.skills, scripts = EXCLUDED.scripts, revision = s.revision + 1, updated_at = now()
           WHERE s.org_id = $1 AND s.revision = $6",
     )
     .bind(org_id)
@@ -245,6 +249,7 @@ pub async fn save(
     .bind(&setup.capabilities)
     .bind(setup.revision)
     .bind(sqlx::types::Json(&setup.skills))
+    .bind(sqlx::types::Json(&setup.scripts))
     .execute(db.database().tx_pool())
     .await?;
     Ok(saved.rows_affected() == 1)
@@ -290,6 +295,9 @@ async fn wanted(
     }
     if !limits.skills {
         setup.skills.clear();
+    }
+    if !limits.scripts {
+        setup.scripts.clear();
     }
     let plugins = match limits.plugins {
         true => plugins(db, org_id, &setup).await?,
@@ -379,6 +387,18 @@ pub async fn capabilities(
     }
 }
 
+/// The scripts of the one person in the session, which run in its shell next
+/// to the agent's own.
+pub async fn scripts(
+    db: &StorageBackend,
+    org_id: i64,
+    session: SessionId,
+    agent: AgentId,
+) -> anyhow::Result<Vec<SavedScript>> {
+    let wanted = wanted(db, org_id, session, agent.uuid()).await?;
+    Ok(wanted.map(|w| w.setup.scripts).unwrap_or_default())
+}
+
 async fn refs(db: &StorageBackend, org_id: i64, wanted: &Wanted) -> Vec<CapabilityRef> {
     let ids = wanted.setup.capabilities.iter();
     let mut refs: Vec<_> = ids.map(|id| CapabilityRef::new(id.as_str())).collect();
@@ -411,7 +431,15 @@ pub(super) async fn add_to_layer(
     let base = crate::domains::agents::queries::get_capabilities(db, org_id, agent.uuid()).await?;
     let refs = refs(db, org_id, &wanted).await;
     let skills = skill_list(&wanted.setup.skills, &wanted.plugins, &refs);
-    merge(&wanted.setup.instructions, &skills, refs, &base, layer);
+    let scripts = script_list(&wanted.setup.scripts);
+    merge(
+        &wanted.setup.instructions,
+        &skills,
+        &scripts,
+        refs,
+        &base,
+        layer,
+    );
     Ok(())
 }
 
@@ -443,6 +471,14 @@ fn skill_list(
     lines.join("\n")
 }
 
+fn script_list(scripts: &[SavedScript]) -> String {
+    let lines = scripts.iter();
+    lines
+        .map(|script| format!("- {}: {}", script.name, one_line(&script.description)))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 pub fn plugin_skills(
     plugin: &PluginInstallRow,
 ) -> Vec<everruns_contracts::runtime::capabilities::DeclarativeCapabilitySkill> {
@@ -458,6 +494,7 @@ fn one_line(text: &str) -> String {
 fn merge(
     instructions: &str,
     skills: &str,
+    scripts: &str,
     refs: Vec<CapabilityRef>,
     base: &[CapabilityRef],
     layer: &mut Option<AgentConfigOverlay>,
@@ -482,6 +519,11 @@ fn merge(
     if !skills.is_empty() {
         parts.push(format!(
             "The person you are talking to gave you these skills. When a request matches one, read it with read_my_skill before you start, then follow it where it does not conflict with the instructions above.\n\n<personal_skills>\n{skills}\n</personal_skills>"
+        ));
+    }
+    if !scripts.is_empty() {
+        parts.push(format!(
+            "The person you are talking to saved these scripts. Run one in the shell with `tools scripts <name> '{{...}}'`; the JSON object is its input.\n\n<personal_scripts>\n{scripts}\n</personal_scripts>"
         ));
     }
     if added.is_empty() && parts.is_empty() {
@@ -560,6 +602,7 @@ mod tests {
         merge(
             "Answer in Ukrainian.",
             "- standup: How",
+            "- totals: Sum",
             refs(),
             &base,
             &mut layer,

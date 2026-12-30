@@ -45,6 +45,8 @@ fn the_owner_chooses_which_tools_exist() {
     assert!(!default.contains(&"set_my_capability".to_string()));
     assert!(default.contains(&"save_my_skill".to_string()));
     assert!(!default.contains(&"set_my_plugin".to_string()));
+    assert!(!default.contains(&"save_my_script".to_string()));
+    assert!(names(json!({"scripts": true})).contains(&"save_my_script".to_string()));
     let plugins = names(json!({"skills": false, "plugins": true}));
     assert!(!plugins.contains(&"save_my_skill".to_string()));
     // A plugin's skills are read the same way.
@@ -85,7 +87,7 @@ fn capabilities_that_decide_what_it_may_do_are_never_on_the_list() {
 
 #[test]
 fn adding_asks_and_taking_away_does_not() {
-    let config = json!({"capabilities": ["web_search"], "plugins": true});
+    let config = json!({"capabilities": ["web_search"], "plugins": true, "scripts": true});
     let resolved = |name: &str, arguments: Value| {
         tool(config.clone(), name)
             .hints()
@@ -108,10 +110,14 @@ fn adding_asks_and_taking_away_does_not() {
     let skill = resolved("save_my_skill", json!({"name": "a"}));
     assert_eq!(skill.default, PermissionMode::Ask);
     assert_eq!(skill.longest, PermissionScope::Once);
+    let script = resolved("save_my_script", json!({"name": "a"}));
+    assert_eq!(script.default, PermissionMode::Ask);
+    assert_eq!(script.longest, PermissionScope::Once);
     let plugin = resolved("set_my_plugin", json!({"plugin": "a", "enabled": true}));
     assert_eq!(plugin.default, PermissionMode::Ask);
     for (name, arguments) in [
         ("delete_my_skill", json!({"name": "a"})),
+        ("delete_my_script", json!({"name": "a"})),
         ("set_my_plugin", json!({"plugin": "a", "enabled": false})),
         ("delete_my_schedule", json!({"name": "a"})),
         (

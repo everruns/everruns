@@ -10,7 +10,9 @@ instructions_file = "instructions.md"
 capabilities = [
   # What each person changes for themselves; the agent stays the shared base.
   # Plugins are the ones an organization admin approved.
-  { ref = "self_setup", config = { capabilities = ["spawn_agents", "parallel_search"], plugins = true } },
+  { ref = "self_setup", config = { capabilities = ["spawn_agents", "parallel_search"], plugins = true, scripts = true } },
+  # Runs the scripts people save. Hybrid: the tools stay directly callable too.
+  { ref = "shell_code_mode", config = { mode = "hybrid" } },
   # Any public MCP server, not only the catalog; each one is added on a card.
   { ref = "user_mcp", config = { allow_custom_urls = true } },
   { ref = "personal_browser" },

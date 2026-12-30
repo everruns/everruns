@@ -16,12 +16,14 @@
 
 use super::calls::Answer;
 use super::personal::{self, PersonalSetup, PersonalSkill};
+use crate::domains::agent_scripts::validation;
 use crate::domains::agent_triggers::personal as schedules;
 use crate::domains::agent_triggers::record::ScheduleTriggerTarget;
 use crate::domains::common::{CommandError, Ctx};
 use crate::domains::plugins::session_load;
 use crate::storage::{AgentRow, AgentTriggerRow, SessionRow};
 use everruns_capabilities::capabilities::self_setup::{Operation, SelfSetupLimits};
+use everruns_contracts::runtime::saved_scripts::SavedScript;
 use everruns_contracts::typed_id::{ActorId, SessionId};
 use everruns_internal_protocol::proto::command_error::Kind;
 use serde_json::{Value, json};
@@ -32,6 +34,9 @@ const MAX_INSTRUCTIONS: usize = 8_000;
 const MAX_SKILLS: usize = 20;
 const MAX_SKILL: usize = 16_000;
 const MAX_SKILL_DESCRIPTION: usize = 500;
+/// Scripts one person may save for one agent, and the longest one.
+const MAX_SCRIPTS: usize = 20;
+const MAX_SCRIPT: usize = 16_000;
 /// Plugins one person may add to one agent.
 const MAX_PLUGINS: usize = 10;
 
@@ -157,6 +162,9 @@ impl<'a> Setup<'a> {
             Operation::DeleteSkill => self.delete_skill(person, arguments).await,
             Operation::FindPlugins => self.find_plugins(person, arguments).await,
             Operation::SetPlugin => self.set_plugin(person, arguments).await,
+            Operation::ReadScript => self.read_script(person, arguments).await,
+            Operation::SaveScript => self.save_script(person, arguments).await,
+            Operation::DeleteScript => self.delete_script(person, arguments).await,
         }
     }
 
@@ -224,9 +232,15 @@ impl<'a> Setup<'a> {
                     .iter()
                     .map(|skill| json!({ "name": skill.name, "description": skill.description }))
                     .collect();
+                let scripts: Vec<Value> = setup
+                    .scripts
+                    .iter()
+                    .map(|script| json!({ "name": script.name, "description": script.description }))
+                    .collect();
                 view["this_person"] = json!({
                     "instructions": setup.instructions,
                     "skills": skills,
+                    "scripts": scripts,
                     "plugins": self.plugin_names(&setup).await?,
                     "capabilities": capabilities,
                     "schedules": schedules,
@@ -464,6 +478,115 @@ impl<'a> Setup<'a> {
         Ok(json!({ "deleted": name }))
     }
 
+    async fn read_script(&self, person: ActorId, arguments: &Value) -> Result<Value, CommandError> {
+        let name = required(arguments, "name")?;
+        let setup = self.setup(person).await?;
+        let script = setup.scripts.iter().find(|script| script.name == name);
+        Ok(json!(script.ok_or_else(|| no_script(name))?))
+    }
+
+    async fn save_script(&self, person: ActorId, arguments: &Value) -> Result<Value, CommandError> {
+        if !self.limits.scripts {
+            return Err(CommandError::forbidden(
+                "People cannot save scripts for this agent",
+            ));
+        }
+        let script = SavedScript {
+            name: required(arguments, "name")?.to_string(),
+            description: required(arguments, "description")?.to_string(),
+            input_schema: arguments
+                .get("input_schema")
+                .filter(|schema| !schema.is_null())
+                .cloned(),
+            body: required(arguments, "body")?.to_string(),
+        };
+        validation::validate_name(&script.name)?;
+        validation::validate_description(&script.description)?;
+        validation::validate_body(&script.body)?;
+        if script.body.chars().count() > MAX_SCRIPT {
+            return Err(CommandError::bad_request(format!(
+                "`body` is longer than {MAX_SCRIPT} characters. Shorten it."
+            )));
+        }
+        // `tools scripts save` is a command of its own.
+        if script.name == "save" {
+            return Err(CommandError::bad_request(
+                "A script cannot be named `save`. Pick another name.",
+            ));
+        }
+        if let Some(schema) = &script.input_schema {
+            validation::validate_input_schema(schema)?;
+        }
+        if !self.runs_scripts().await? {
+            return Err(CommandError::bad_request(
+                "This agent's shell runs no saved scripts: its owner has to add Shell Code Mode.",
+            ));
+        }
+        let name = script.name.clone();
+        if super::agent_scripts::of_agent(self.ctx, self.agent.id)
+            .await?
+            .iter()
+            .any(|have| have["name"] == name.as_str())
+        {
+            return Err(CommandError::conflict(format!(
+                "The agent has a script named `{name}` for everyone. Pick another name."
+            )));
+        }
+        let mut setup = self.setup(person).await?;
+        match setup.scripts.iter().position(|have| have.name == name) {
+            Some(at) => setup.scripts[at] = script,
+            None if setup.scripts.len() >= MAX_SCRIPTS => {
+                return Err(CommandError::bad_request(format!(
+                    "This person already has {MAX_SCRIPTS} scripts. Delete one first."
+                )));
+            }
+            None => setup.scripts.push(script),
+        }
+        self.save(person, &setup).await?;
+        Ok(json!({
+            "saved": name,
+            "run_with": format!("tools scripts {name} '{{...}}'"),
+            "applies_from": "your next turn",
+        }))
+    }
+
+    async fn delete_script(
+        &self,
+        person: ActorId,
+        arguments: &Value,
+    ) -> Result<Value, CommandError> {
+        let name = required(arguments, "name")?;
+        let mut setup = self.setup(person).await?;
+        let before = setup.scripts.len();
+        setup.scripts.retain(|script| script.name != name);
+        if setup.scripts.len() == before {
+            return Err(no_script(name));
+        }
+        self.save(person, &setup).await?;
+        Ok(json!({ "deleted": name }))
+    }
+
+    /// Whether the agent has the `tools scripts` command.
+    async fn runs_scripts(&self) -> Result<bool, CommandError> {
+        let resolved = crate::worker_link::platform_command_surface::session_capabilities(
+            &self.ctx.db,
+            self.ctx.capability_service.registry(),
+            self.ctx.org_id(),
+            &crate::domains::sessions::SessionService::new(self.ctx.db.clone())
+                .get(&self.ctx.caller, self.session.id.uuid(), None)
+                .await
+                .map_err(CommandError::internal)?
+                .ok_or_else(|| CommandError::not_found("Session"))?,
+        )
+        .await
+        .map_err(CommandError::internal)?;
+        Ok(resolved.iter().any(|capability| {
+            everruns_integrations::bashkit::shell_code_mode::is_shell_code_mode_id(
+                capability.capability_id(),
+            )
+        }))
+    }
+
     fn plugins_allowed(&self) -> Result<(), CommandError> {
         match self.limits.plugins {
             true => Ok(()),
@@ -567,6 +690,12 @@ impl<'a> Setup<'a> {
             "note": "If a server's only tool is sign_in_required, the person signs in first: in Everruns (Settings, Connections), or with the Connect button under your reply.",
         }))
     }
+}
+
+fn no_script(name: &str) -> CommandError {
+    CommandError::not_found_msg(format!(
+        "This person saved no script named `{name}`. get_my_setup lists theirs."
+    ))
 }
 
 /// `current` with `replace` swapped for `text`, or `text` added at its end.
