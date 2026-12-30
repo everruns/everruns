@@ -189,10 +189,8 @@ async fn process(
             host.enqueue(false).await?;
         }
         if !page.more {
-            let marker:Option<String>=sqlx::query_scalar("SELECT imported_turn FROM dp_dreaming_work WHERE session_id=$1 AND org_id=$2 AND lease_token=$3")
-                .bind(session.uuid()).bind(org).bind(token).fetch_one(cp.db.background_pool()).await?;
             anyhow::ensure!(
-                marker.is_none(),
+                import::settle_marker(cp, org, session, token).await?,
                 "retained completed-turn marker is missing from the canonical log"
             );
             let host = RuntimeDreamingHost::new(
