@@ -67,7 +67,14 @@ pub(crate) fn descriptor(name: &str, bytes: &[u8]) -> anyhow::Result<Source> {
                 .first()
                 .ok_or_else(|| anyhow::anyhow!("empty native index"))?
                 .branch;
-            segments(&index.segments, index.from, index.to, branch, &mut packs)?;
+            segments(
+                &index.segments,
+                index.from,
+                index.to,
+                branch,
+                super::index::SEGMENTS_PER_INDEX,
+                &mut packs,
+            )?;
             if let Some(previous) = &index.previous {
                 anyhow::ensure!(valid_hash(previous), "invalid native index predecessor");
             }
@@ -149,6 +156,7 @@ pub(crate) fn descriptor(name: &str, bytes: &[u8]) -> anyhow::Result<Source> {
                         entry.from,
                         entry.to,
                         entry.branch,
+                        65_536,
                         &mut packs,
                     )?,
                 }
@@ -163,6 +171,10 @@ pub(crate) fn descriptor(name: &str, bytes: &[u8]) -> anyhow::Result<Source> {
         }
         _ => anyhow::bail!("unknown native feed metadata family"),
     };
+    anyhow::ensure!(
+        packs.len() <= 65_536,
+        "native feed pack closure exceeds bound"
+    );
     Ok(Source { packs, data })
 }
 fn segments(
@@ -170,13 +182,11 @@ fn segments(
     from: i32,
     to: i32,
     branch: u64,
+    limit: usize,
     packs: &mut BTreeSet<PackId>,
 ) -> anyhow::Result<()> {
     anyhow::ensure!(
-        !refs.is_empty()
-            && refs.len() <= super::index::SEGMENTS_PER_INDEX
-            && from > 0
-            && to >= from,
+        !refs.is_empty() && refs.len() <= limit && from > 0 && to >= from,
         "native event segments exceed bounds"
     );
     let mut next = Some(from);

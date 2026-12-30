@@ -164,6 +164,25 @@ async fn three_inductive_pages_keep_over_256_real_pack_roots_and_reclaim_a_real_
         .put_event_manifest(manifest(session, 300, index.unwrap()))
         .await
         .unwrap();
+    // Legacy manifests can carry a large direct closure rather than index
+    // pages. The page-size limit must not reject this valid old wire shape.
+    let mut legacy = manifest(session, 300, String::new());
+    legacy.entries[0].segment_index = None;
+    legacy.entries[0].segments = refs.clone();
+    let legacy_digest = store.put_event_manifest(legacy).await.unwrap();
+    let legacy_read = store.event_manifest(&legacy_digest).await.unwrap();
+    assert_eq!(
+        store
+            .custody_segment_window(&legacy_read.entries[0], 1)
+            .await
+            .unwrap()
+            .len(),
+        300
+    );
+    PreparedCommand::encode(&claim(legacy_digest), 10, 1000, 1 << 20, 100)
+        .unwrap()
+        .framed(&raw, &mut catalog.gate().unwrap(), 10, 1000, 32 << 10, 100)
+        .unwrap();
     let command = claim(digest.clone());
     let stream = PreparedCommand::encode(&command, 10, 1000, 1 << 20, 100)
         .unwrap()
