@@ -1409,19 +1409,7 @@ fn finish_exec_output_delta(state: &mut ExecDeltaParserState) -> ParsedExecDelta
 pub(crate) mod urlencoding {
     /// Percent-encode a string for use in query parameters.
     pub fn encode(input: &str) -> String {
-        let mut result = String::with_capacity(input.len() * 2);
-        for byte in input.bytes() {
-            match byte {
-                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                    result.push(byte as char);
-                }
-                _ => {
-                    result.push('%');
-                    result.push_str(&format!("{byte:02X}"));
-                }
-            }
-        }
-        result
+        crate::percent_encode(input)
     }
 }
 
