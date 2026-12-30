@@ -25,6 +25,7 @@ use crate::storage::{AgentRow, AgentTriggerRow, SessionRow};
 use everruns_capabilities::capabilities::self_setup::{Operation, SelfSetupLimits};
 use everruns_contracts::runtime::saved_scripts::SavedScript;
 use everruns_contracts::typed_id::{ActorId, SessionId};
+use everruns_integrations::github::{REPOSITORIES_CAPABILITY_ID, RepositoryEntry};
 use everruns_internal_protocol::proto::command_error::Kind;
 use serde_json::{Value, json};
 
@@ -37,6 +38,8 @@ const MAX_SKILL_DESCRIPTION: usize = 500;
 /// Scripts one person may save for one agent, and the longest one.
 const MAX_SCRIPTS: usize = 20;
 const MAX_SCRIPT: usize = 16_000;
+/// Repositories one person may add to one agent.
+const MAX_REPOSITORIES: usize = 10;
 /// Plugins one person may add to one agent.
 const MAX_PLUGINS: usize = 10;
 
@@ -165,6 +168,7 @@ impl<'a> Setup<'a> {
             Operation::ReadScript => self.read_script(person, arguments).await,
             Operation::SaveScript => self.save_script(person, arguments).await,
             Operation::DeleteScript => self.delete_script(person, arguments).await,
+            Operation::SetRepository => self.set_repository(person, arguments).await,
         }
     }
 
@@ -241,6 +245,7 @@ impl<'a> Setup<'a> {
                     "instructions": setup.instructions,
                     "skills": skills,
                     "scripts": scripts,
+                    "repositories": setup.repositories,
                     "plugins": self.plugin_names(&setup).await?,
                     "capabilities": capabilities,
                     "schedules": schedules,
@@ -564,6 +569,72 @@ impl<'a> Setup<'a> {
         }
         self.save(person, &setup).await?;
         Ok(json!({ "deleted": name }))
+    }
+
+    async fn set_repository(
+        &self,
+        person: ActorId,
+        arguments: &Value,
+    ) -> Result<Value, CommandError> {
+        let repo = required(arguments, "repo")?;
+        let mut setup = self.setup(person).await?;
+        let at = setup
+            .repositories
+            .iter()
+            .position(|have| have.repo.eq_ignore_ascii_case(repo));
+        if required(arguments, "access")? == "none" {
+            let Some(at) = at else {
+                return Err(CommandError::not_found_msg(format!(
+                    "This person added no repository `{repo}`"
+                )));
+            };
+            setup.repositories.remove(at);
+            self.save(person, &setup).await?;
+            return Ok(json!({ "removed": repo, "applies_from": "your next turn" }));
+        }
+        if !self.limits.repositories {
+            return Err(CommandError::forbidden(
+                "People cannot add repositories to this agent",
+            ));
+        }
+        if self
+            .base()
+            .await?
+            .iter()
+            .any(|have| have == REPOSITORIES_CAPABILITY_ID)
+        {
+            return Err(CommandError::conflict(
+                "This agent works on the repositories its owner chose",
+            ));
+        }
+        let entry: RepositoryEntry = serde_json::from_value(json!({
+            "repo": repo,
+            "access": arguments["access"],
+            "ref": arguments["ref"].as_str().map(str::trim).filter(|name| !name.is_empty()),
+        }))
+        .map_err(|error| CommandError::bad_request(error.to_string()))?;
+        match at {
+            Some(at) => setup.repositories[at] = entry.clone(),
+            None if setup.repositories.len() >= MAX_REPOSITORIES => {
+                return Err(CommandError::bad_request(format!(
+                    "This person already has {MAX_REPOSITORIES} repositories. Remove one first."
+                )));
+            }
+            None => setup.repositories.push(entry.clone()),
+        }
+        // Checks the name and the branch, and that both capabilities may be used here.
+        crate::domains::capabilities::validation::validate_capability_refs(
+            &self.ctx.db,
+            self.ctx.org_id(),
+            &personal::repository_refs(&setup.repositories),
+        )
+        .await?;
+        self.save(person, &setup).await?;
+        Ok(json!({
+            "added": entry,
+            "applies_from": "your next turn",
+            "note": "You reach it with the person's own GitHub sign-in. If they have not connected GitHub yet, the first use asks them to.",
+        }))
     }
 
     /// Whether the agent has the `tools scripts` command.

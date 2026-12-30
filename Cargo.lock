@@ -4439,6 +4439,7 @@ dependencies = [
  "serde",
  "serde-saphyr",
  "serde_json",
+ "sha1 0.11.0",
  "sha2 0.11.3",
  "similar 3.3.0",
  "tar",

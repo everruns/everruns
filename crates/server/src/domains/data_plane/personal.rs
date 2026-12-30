@@ -35,6 +35,9 @@ use everruns_contracts::runtime::saved_scripts::SavedScript;
 use everruns_contracts::typed_id::{ActorId, AgentId, SessionId};
 use everruns_contracts::{is_plugin_capability, parse_plugin_capability_id};
 use everruns_core::DeclarativeCapabilityDefinition;
+use everruns_integrations::github::{
+    GITHUB_CAPABILITY_ID, REPOSITORIES_CAPABILITY_ID, RepositoryEntry,
+};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -48,7 +51,7 @@ pub struct PersonalSkill {
 }
 
 /// A person's additions to one agent.
-#[derive(Debug, Clone, Default, PartialEq, Eq, sqlx::FromRow)]
+#[derive(Debug, Clone, Default, PartialEq, sqlx::FromRow)]
 pub struct PersonalSetup {
     pub instructions: String,
     /// Capability ids and, for the plugins they added, plugin refs.
@@ -58,6 +61,9 @@ pub struct PersonalSetup {
     /// Shell scripts they run by name (`tools scripts`), next to the agent's.
     #[sqlx(json)]
     pub scripts: Vec<SavedScript>,
+    /// GitHub repositories the agent works on for them, with their sign-in.
+    #[sqlx(json)]
+    pub repositories: Vec<RepositoryEntry>,
     /// 0: the person never changed anything.
     pub revision: i64,
 }
@@ -214,7 +220,7 @@ pub async fn load(
     person: ActorId,
 ) -> anyhow::Result<PersonalSetup> {
     Ok(sqlx::query_as(
-        "SELECT instructions, capabilities, skills, scripts, revision FROM agent_personal_setups
+        "SELECT instructions, capabilities, skills, scripts, repositories, revision FROM agent_personal_setups
           WHERE org_id = $1 AND agent_id = $2 AND actor_id = $3",
     )
     .bind(org_id)
@@ -235,11 +241,12 @@ pub async fn save(
     setup: &PersonalSetup,
 ) -> anyhow::Result<bool> {
     let saved = sqlx::query(
-        "INSERT INTO agent_personal_setups AS s (org_id, agent_id, actor_id, instructions, capabilities, skills, scripts, revision)
-         SELECT $1, $2, $3, $4, $5, $7, $8, 1
+        "INSERT INTO agent_personal_setups AS s (org_id, agent_id, actor_id, instructions, capabilities, skills, scripts, repositories, revision)
+         SELECT $1, $2, $3, $4, $5, $7, $8, $9, 1
          ON CONFLICT (agent_id, actor_id) DO UPDATE
             SET instructions = EXCLUDED.instructions, capabilities = EXCLUDED.capabilities,
-                skills = EXCLUDED.skills, scripts = EXCLUDED.scripts, revision = s.revision + 1, updated_at = now()
+                skills = EXCLUDED.skills, scripts = EXCLUDED.scripts,
+                repositories = EXCLUDED.repositories, revision = s.revision + 1, updated_at = now()
           WHERE s.org_id = $1 AND s.revision = $6",
     )
     .bind(org_id)
@@ -250,6 +257,7 @@ pub async fn save(
     .bind(setup.revision)
     .bind(sqlx::types::Json(&setup.skills))
     .bind(sqlx::types::Json(&setup.scripts))
+    .bind(sqlx::types::Json(&setup.repositories))
     .execute(db.database().tx_pool())
     .await?;
     Ok(saved.rows_affected() == 1)
@@ -298,6 +306,9 @@ async fn wanted(
     }
     if !limits.scripts {
         setup.scripts.clear();
+    }
+    if !limits.repositories {
+        setup.repositories.clear();
     }
     let plugins = match limits.plugins {
         true => plugins(db, org_id, &setup).await?,
@@ -399,9 +410,33 @@ pub async fn scripts(
     Ok(wanted.map(|w| w.setup.scripts).unwrap_or_default())
 }
 
+/// What works on `repositories`: the files, and the pull requests around them.
+/// Both act as the person, so an agent whose owner gave it either one of its
+/// own keeps that (`merge`).
+pub fn repository_refs(repositories: &[RepositoryEntry]) -> Vec<CapabilityRef> {
+    if repositories.is_empty() {
+        return Vec::new();
+    }
+    vec![
+        CapabilityRef::with_config(
+            REPOSITORIES_CAPABILITY_ID,
+            serde_json::json!({
+                "acts_as": "person",
+                "repositories": repositories,
+                "add_repositories": "off",
+            }),
+        ),
+        CapabilityRef::with_config(
+            GITHUB_CAPABILITY_ID,
+            serde_json::json!({ "acts_as": "person" }),
+        ),
+    ]
+}
+
 async fn refs(db: &StorageBackend, org_id: i64, wanted: &Wanted) -> Vec<CapabilityRef> {
     let ids = wanted.setup.capabilities.iter();
     let mut refs: Vec<_> = ids.map(|id| CapabilityRef::new(id.as_str())).collect();
+    refs.extend(repository_refs(&wanted.setup.repositories));
     for plugin in &wanted.plugins {
         match plugin_ref(db, org_id, plugin).await {
             Ok(plugin) => refs.push(plugin),
@@ -617,13 +652,13 @@ mod tests {
             system_prompt: Some("Current channel: email.".into()),
             ..Default::default()
         });
-        merge("Be brief.", "", refs(), &base, &mut layer);
+        merge("Be brief.", "", "", refs(), &base, &mut layer);
         let prompt = layer.unwrap().system_prompt.unwrap();
         assert!(prompt.ends_with("Current channel: email."), "{prompt}");
         assert!(!prompt.contains("personal_skills"), "{prompt}");
 
         let mut layer = None;
-        merge("", "", vec![], &base, &mut layer);
+        merge("", "", "", vec![], &base, &mut layer);
         assert!(layer.is_none());
     }
 }

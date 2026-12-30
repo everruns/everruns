@@ -1,7 +1,7 @@
 ---
 type: Decision
 title: "Personal agents: a shared base with one layer per person"
-description: "An agent people shape in chat keeps its definition; each person's schedules, instructions, skills, scripts, plugins, capabilities and MCP servers belong to that person and apply only to conversations they are alone in."
+description: "An agent people shape in chat keeps its definition; each person's schedules, instructions, skills, scripts, repositories, plugins, capabilities and MCP servers belong to that person and apply only to conversations they are alone in."
 tags:
   - everruns
   - agents
@@ -29,6 +29,7 @@ needed) and to that agent. The `self_setup` tools never write the agent.
 | What | Where it lives | Runs as |
 |---|---|---|
 | Instructions, capabilities, skills, scripts | `agent_personal_setups` | n/a, a config layer over the agent |
+| Repositories | the same row | the person, with their GitHub sign-in |
 | Plugins | a ref in the same row; the install stays the organization's | n/a, the same layer |
 | Schedules | `agent_triggers` with `owner_actor_id` | the person, unattended |
 | MCP servers | the person's own list ([user MCP servers](../integrations/user-mcp-servers.md)) | the person |
@@ -57,6 +58,16 @@ decide cost and what the agent may do.
   while they are alone. Making them agent scripts would show them to everyone who
   manages the agent and need the right to manage it. The agent's own script wins
   on a name, and calls made from one pass the same checks as any other call.
+- **A person's repositories need no sandbox.** Reading, editing and pushing code
+  works on session files with the token kept in the control plane, which is also
+  the only place a person's own GitHub sign-in may be used (TM-GITHUB-009). The
+  row becomes the ordinary `repositories` and `github` capabilities acting as the
+  person; the agent's own ones win. Nothing is copied until the work needs it.
+- **A sandbox is started for a job, never for the agent.** Bashkit stays the
+  shell. An owner who lists `sandbox_fleet` lets a person turn on sandboxes that
+  the agent creates, copies session files into and deletes. Code goes in as files
+  (`sandbox_copy_in`), so the GitHub sign-in stays out of it, and the edits that
+  get pushed are the ones in the session, not whatever ran in the sandbox.
 - **A person picks from approved plugins, never installs one.** What an
   organization runs stays an admin's decision. A plugin that turns on a protected
   capability is refused, and one that was disabled or no longer builds is left

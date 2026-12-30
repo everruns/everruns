@@ -57,7 +57,7 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use tools::{
-    DAYTONA_OPENAPI_MOUNT_PATH, DaytonaApiCallTool, DaytonaCreateSandboxTool,
+    DAYTONA_OPENAPI_MOUNT_PATH, DaytonaApiCallTool, DaytonaCopyInTool, DaytonaCreateSandboxTool,
     DaytonaDownloadWorkspaceTool, DaytonaExecTool, DaytonaGitCloneTool, DaytonaGitCredentialsTool,
     DaytonaListSandboxesTool, DaytonaListSnapshotsTool, DaytonaManageSandboxTool,
     DaytonaReadFileTool, DaytonaWriteFileTool,
@@ -162,6 +162,7 @@ enum FleetOperation {
     Exec,
     Read,
     Write,
+    CopyIn,
     List,
     Inspect,
     Checkpoint,
@@ -318,6 +319,9 @@ impl Tool for SandboxFleetTool {
             FleetOperation::Exec => "Execute a command in the explicitly named resource Sandbox.",
             FleetOperation::Read => "Read a file from the explicitly named resource Sandbox.",
             FleetOperation::Write => "Write a file in the explicitly named resource Sandbox.",
+            FleetOperation::CopyIn => {
+                "Copy a folder of this Session's files into the explicitly named resource Sandbox, to build or test it there. Copy again after more edits: files of the same name are replaced, the rest stay."
+            }
             FleetOperation::List => "List resource Sandboxes owned by this Session.",
             FleetOperation::Inspect => "Inspect one resource Sandbox owned by this Session.",
             FleetOperation::Checkpoint => {
@@ -551,7 +555,7 @@ impl Capability for SandboxFleetCapability {
     }
     fn system_prompt_addition(&self) -> Option<&str> {
         Some(
-            "Resource Sandboxes are explicitly addressed by sandbox_id. They never change where ordinary bash or file tools run. Delete them when finished.",
+            "Resource Sandboxes are explicitly addressed by sandbox_id. They never change where ordinary bash or file tools run. Create one only for work that needs a real machine, such as building or testing code. To test code you have as files, copy its folder in, keep editing the files here, and copy again. Delete them when finished.",
         )
     }
     fn tools(&self) -> Vec<Box<dyn Tool>> {
@@ -575,6 +579,11 @@ impl Capability for SandboxFleetCapability {
                 "sandbox_write_file",
                 FleetOperation::Write,
                 Box::new(DaytonaWriteFileTool),
+            )),
+            Box::new(SandboxFleetTool::delegated(
+                "sandbox_copy_in",
+                FleetOperation::CopyIn,
+                Box::new(DaytonaCopyInTool),
             )),
             Box::new(SandboxFleetTool::list()),
             Box::new(SandboxFleetTool::inspect()),

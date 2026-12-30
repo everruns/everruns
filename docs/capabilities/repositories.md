@@ -1,6 +1,6 @@
 ---
 title: Repositories
-description: Work on several GitHub repositories in one sandbox, with one work branch per session and no GitHub credential kept in the sandbox.
+description: Work on several GitHub repositories in one session, with one work branch per session, in a sandbox or as plain files without one.
 appliesTo: [platform]
 ---
 
@@ -16,7 +16,8 @@ work on. Each one is checked out in its own directory under `/workspace`, so a
 change that touches a service and the library it uses is one session, not two.
 One repository is just a set with one entry.
 
-It needs a full sandbox (an Agent sandbox policy naming a container or managed provider).
+To build and test, it needs a full sandbox (an Agent sandbox policy naming a container or managed provider).
+Without one it works on [plain files](#without-a-sandbox).
 The built-in [Coding](/built-ins/harnesses/coding/) harness includes it.
 
 ## Tools
@@ -110,6 +111,25 @@ from branches with the same name.
 The first time a repository is checked out, its `AGENTS.md` comes back with the
 result, so the agent reads each repository's own rules before changing it.
 
+## Without a sandbox
+
+An agent with files but no sandbox, such as one whose shell is
+[Bashkit](/capabilities/bashkit-shell/), uses the same tools on plain files. It
+can read, search and edit code, and push the result. It cannot build or run it.
+
+- `repo_sync` copies a repository to `/workspace/<name>`. After that it brings
+  in new commits, as long as nothing was changed in the copy. `repo_status`
+  copies nothing by itself.
+- Binary files and files over 1 MiB are left out of the copy. They stay as
+  they are in the repository.
+- There is no git. `repo_push` takes a commit `message` and commits every file
+  that was added or edited, up to 300. Files the agent deleted are named in
+  `deleted`; a file that is only missing from the copy is never removed.
+- Files under `.github/workflows/` cannot be pushed, because a workflow runs
+  with the repository's secrets as soon as it arrives.
+- `acts_as: person` works here. The token stays in Everruns and never reaches
+  the shell, so a person's own sign-in can be used.
+
 ## Authentication
 
 The sandbox never keeps a GitHub credential. Each checkout, fetch and push gets
@@ -126,8 +146,8 @@ the repositories the configuration allows.
 
 This works with a GitHub App: the agent's own, or the shared Everruns app an org
 admin linked. A person's own GitHub sign-in cannot be narrowed to a repository
-set, so it is never handed to a sandbox; with `acts_as: person` the tools report
-that an App installation is needed.
+set, so it is never handed to a sandbox; with `acts_as: person` in a
+sandbox the tools report that an App installation is needed.
 
 Pushing needs the App's **Contents: write** permission. An agent's own App asks
 for it when the agent is connected to GitHub after `repositories` was given a

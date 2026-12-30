@@ -46,6 +46,7 @@ pub use framework::{GitHub, GitHubTokenProvider, GitHubTokenRequest};
 mod pull_requests;
 mod repositories;
 mod repository_changes;
+mod repository_files;
 mod reviews;
 mod tools;
 

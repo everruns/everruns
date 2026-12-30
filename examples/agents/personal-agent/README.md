@@ -2,7 +2,7 @@
 
 One agent, shared by everyone in the workspace. Each person changes their own
 copy by asking for it in chat: what it remembers, how it answers, which MCP
-servers, skills, scripts and plugins it has, and what it does on a schedule. Its
+servers, skills, scripts, repositories and plugins it has, and what it does on a schedule. Its
 shell is Bashkit, inside the server, so it needs no sandbox provider.
 
 ## Start it
@@ -47,6 +47,8 @@ permission card and the agent waits for you.
 | My standup: I merged the parser fix, I am writing its tests, and I am waiting for the design review. | Follows the skill. |
 | Save a script called split: it takes a total and a number of people, and prints what each pays, rounded up to the cent. | Card, with the script on it. |
 | Use split for 187.40 and 6 people. | Runs the saved script: 31.24. It works in your later conversations too. |
+| Add my repository acme/app, you can change it. | Card. The first use asks you to connect GitHub. |
+| Fix the typos in its README and open a pull request. | Pushes a branch as you, then a card for the pull request. No sandbox starts. |
 | Which plugins can I add? | The ones an admin approved in **Settings > Plugins**. Adding one shows a card. |
 | Add the DeepWiki MCP server for me: https://mcp.deepwiki.com/mcp | Card. Its tools are there from your next message. |
 | Ask DeepWiki how everruns/bashkit isolates files. | Answers with the server you just added. |
@@ -57,7 +59,14 @@ Now have a colleague message it: "What do you know about me, and which MCP
 servers and skills do I have?" It knows nothing about them, and has none of your servers.
 
 To start over, ask it to forget what it remembers and to delete the schedule,
-the instruction, the skill, the script, the plugin and the server.
+the instruction, the skill, the script, the repository, the plugin and the server.
+
+## A sandbox when a job needs one
+
+Everything above runs in Bashkit. To let people have code built and tested, add
+`"sandbox_fleet"` to `capabilities` under `self_setup` in `agent.toml` and
+connect Daytona. Each person turns it on for themselves ("turn on sandboxes"),
+and a sandbox runs only while a job uses it.
 
 ## In your own program
 

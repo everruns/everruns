@@ -219,6 +219,7 @@ async-nats = { version = "0.53", default-features = false, features = [
 # Authentication
 argon2 = "0.6"
 jsonwebtoken = { version = "12", features = ["aws_lc_rs"] }
+sha1 = "0.11"
 sha2 = "0.11"
 hmac = "0.13"
 hex = "0.4"

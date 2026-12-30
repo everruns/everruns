@@ -33,6 +33,8 @@ pub mod openrouter;
 pub mod parallel;
 #[cfg(feature = "sandbox-guest")]
 pub mod sandbox_guest;
+#[cfg(any(feature = "github", feature = "daytona"))]
+mod session_tree;
 #[cfg(feature = "slack-channel")]
 pub mod slack_channel;
 #[cfg(feature = "typesafe")]

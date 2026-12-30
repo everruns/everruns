@@ -303,6 +303,30 @@ pub struct GitHubClient {
     api_base: String,
 }
 
+/// One file of a commit's tree.
+#[derive(Debug, Clone, Deserialize)]
+pub struct TreeEntry {
+    pub path: String,
+    pub mode: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub sha: String,
+    #[serde(default)]
+    pub size: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct Tree {
+    tree: Vec<TreeEntry>,
+    #[serde(default)]
+    truncated: bool,
+}
+
+#[derive(Deserialize)]
+struct Commit {
+    tree: GitObject,
+}
+
 impl GitHubClient {
     pub fn new(token: String) -> Self {
         Self::with_base_url(token, crate::github::GITHUB_API_BASE.to_string())
@@ -739,6 +763,104 @@ impl GitHubClient {
             self.api_base
         ))
         .await
+    }
+
+    /// Every file of a commit, by path.
+    pub async fn files_at(
+        &self,
+        repo: &str,
+        sha: &str,
+    ) -> Result<std::collections::BTreeMap<String, TreeEntry>, String> {
+        let tree: Tree = self
+            .get_json(&format!(
+                "{}/repos/{repo}/git/trees/{sha}?recursive=1",
+                self.api_base
+            ))
+            .await?;
+        if tree.truncated {
+            return Err("the repository has more files than GitHub lists at once".to_string());
+        }
+        let files = tree.tree.into_iter().filter(|entry| entry.kind == "blob");
+        Ok(files.map(|entry| (entry.path.clone(), entry)).collect())
+    }
+
+    async fn post_for_sha(
+        &self,
+        repo: &str,
+        what: &str,
+        body: &serde_json::Value,
+    ) -> Result<String, String> {
+        let url = format!("{}/repos/{repo}/git/{what}", self.api_base);
+        let text = self
+            .send(
+                self.http.post(&url).json(body),
+                "application/vnd.github+json",
+            )
+            .await?;
+        let created: GitObject = parse_json(&text)?;
+        Ok(created.sha)
+    }
+
+    pub async fn create_blob(&self, repo: &str, content: &[u8]) -> Result<String, String> {
+        use base64::Engine;
+        let content = base64::engine::general_purpose::STANDARD.encode(content);
+        self.post_for_sha(
+            repo,
+            "blobs",
+            &serde_json::json!({ "encoding": "base64", "content": content }),
+        )
+        .await
+    }
+
+    /// A commit on top of `parent` with these tree entries changed. No branch
+    /// moves.
+    pub async fn commit_files(
+        &self,
+        repo: &str,
+        parent: &str,
+        entries: Vec<serde_json::Value>,
+        message: &str,
+        name: &str,
+        email: &str,
+    ) -> Result<String, String> {
+        let base: Commit = self
+            .get_json(&format!(
+                "{}/repos/{repo}/git/commits/{parent}",
+                self.api_base
+            ))
+            .await?;
+        let tree = self
+            .post_for_sha(
+                repo,
+                "trees",
+                &serde_json::json!({ "base_tree": base.tree.sha, "tree": entries }),
+            )
+            .await?;
+        self.post_for_sha(
+            repo,
+            "commits",
+            &serde_json::json!({
+                "message": message,
+                "tree": tree,
+                "parents": [parent],
+                "author": { "name": name, "email": email },
+            }),
+        )
+        .await
+    }
+
+    /// A new branch at `sha`. GitHub refuses it when the branch exists.
+    pub async fn create_branch(&self, repo: &str, branch: &str, sha: &str) -> Result<(), String> {
+        let url = format!("{}/repos/{repo}/git/refs", self.api_base);
+        self.send(
+            self.http.post(&url).json(&serde_json::json!({
+                "ref": format!("refs/heads/{branch}"),
+                "sha": sha,
+            })),
+            "application/vnd.github+json",
+        )
+        .await
+        .map(|_| ())
     }
 
     /// Move a branch forward to `sha`. Never forces, so GitHub refuses it when

@@ -32,7 +32,7 @@ async fn assistant(cp: &ControlPlane) -> AgentRow {
                 (
                     "self_setup".into(),
                     0,
-                    json!({ "capabilities": ["web_search"], "plugins": true, "scripts": true }),
+                    json!({ "capabilities": ["web_search"], "plugins": true, "scripts": true, "repositories": true }),
                 ),
                 ("personal_browser".into(), 1, json!({})),
                 // A plugin with skills needs an agent with files.
@@ -457,6 +457,78 @@ async fn a_script_runs_only_in_its_persons_own_conversations() {
     assert!(refused.contains("Shell Code Mode"), "{refused}");
 }
 
+#[tokio::test]
+async fn a_repository_is_added_for_one_person_and_reached_as_them() {
+    let (cp, seen, _) = control_plane().await;
+    let agent = assistant(&cp).await;
+    let (ann, bob) = (
+        slack_member(&cp, "Ann").await,
+        slack_member(&cp, "Bob").await,
+    );
+    let session = conversation(&cp, &agent).await;
+    let bobs = conversation(&cp, &agent).await;
+    let from_ann = says(&cp, session, ann).await;
+    says(&cp, bobs, bob).await;
+    let set = async |repo: &str, access: &str| {
+        let arguments = json!({ "repo": repo, "access": access });
+        call(&cp, session, from_ann, "set_my_repository", arguments).await
+    };
+
+    for (repo, access) in [
+        ("acme", "read"),
+        ("acme/app", "admin"),
+        ("acme/app", "none"),
+    ] {
+        set(repo, access).await.unwrap_err();
+    }
+    set("acme/app", "read").await.unwrap();
+    // The same one again changes it.
+    set("Acme/App", "write").await.unwrap();
+
+    let added = personal::capabilities(&cp.db, ORG, session, Some(agent.id))
+        .await
+        .unwrap();
+    let ids: Vec<&str> = added.iter().map(|c| c.capability_id()).collect();
+    assert_eq!(ids, ["repositories", "github"]);
+    for capability in &added {
+        assert_eq!(capability.config_value()["acts_as"], "person");
+    }
+    assert_eq!(
+        added[0].config_value()["repositories"],
+        json!([{ "repo": "Acme/App", "access": "write" }])
+    );
+    assert_eq!(added[0].config_value()["add_repositories"], "off");
+    assert!(definition(&seen, session).contains("Acme/App"));
+    assert!(!definition(&seen, bobs).contains("Acme/App"));
+
+    // Bob joins: the conversation has none of it.
+    says(&cp, session, bob).await;
+    let shared = personal::capabilities(&cp.db, ORG, session, Some(agent.id))
+        .await
+        .unwrap();
+    assert!(shared.is_empty(), "{shared:?}");
+
+    // The owner takes the setting away, and then has repositories of their own.
+    let again = conversation(&cp, &agent).await;
+    let back = says(&cp, again, ann).await;
+    for own in [
+        vec![("self_setup".into(), 0, json!({}))],
+        vec![
+            ("self_setup".into(), 0, json!({ "repositories": true })),
+            ("repositories".into(), 1, json!({})),
+        ],
+    ] {
+        cp.db
+            .set_agent_capabilities(agent.id.uuid(), own)
+            .await
+            .unwrap();
+        let arguments = json!({ "repo": "acme/other", "access": "read" });
+        call(&cp, again, back, "set_my_repository", arguments)
+            .await
+            .unwrap_err();
+    }
+}
+
 /// Install `name` in the organization, as an admin does.
 async fn approve(cp: &ControlPlane, name: &str, extra: Value) -> crate::storage::PluginInstallRow {
     let mut definition = json!({
@@ -468,7 +540,13 @@ async fn approve(cp: &ControlPlane, name: &str, extra: Value) -> crate::storage:
             "instructions": "Group by feature.",
             "files": [{ "path": "template.md", "content": "# Changes" }],
         }],
-        "mcp_servers": { "tracker": { "url": "https://tracker.example.com/mcp", "actsAs": "user" } },
+        // As the plugin compiler writes one.
+        "mcp_servers": { "tracker": {
+            "type": "http",
+            "url": "https://tracker.example.com/mcp",
+            "auth_mode": "oauth",
+            "actsAs": "user",
+        } },
     });
     for (key, value) in extra.as_object().unwrap() {
         definition[key] = value.clone();
@@ -540,6 +618,8 @@ async fn a_person_adds_only_approved_plugins_and_only_for_themselves() {
     call(&cp, anns, from_ann, "set_my_plugin", set("shipping", true))
         .await
         .unwrap();
+    // Saving applies it too, but only logs why when that fails.
+    personal::ensure_applied(&cp, ORG, anns, id).await.unwrap();
     let hers = definition(&seen, anns);
     assert!(hers.contains("tracker.example.com"), "{hers}");
     assert!(
