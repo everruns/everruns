@@ -1023,10 +1023,10 @@ async fn pending_legacy_approval_resolves_under_the_authority() {
         .submit_approvals(
             uuid::Uuid::new_v4(),
             turn_id,
-            vec![everruns_contracts::execution_api::ToolApprovalAnswer {
-                tool_call_id: request.id,
-                decision: everruns::hosting::ToolApprovalDecision::Allow,
-            }],
+            vec![everruns_contracts::execution_api::ToolApprovalAnswer::new(
+                request.id,
+                everruns::hosting::ToolApprovalDecision::Allow,
+            )],
         )
         .await
         .unwrap();

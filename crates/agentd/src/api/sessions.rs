@@ -13,7 +13,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use everruns::hosting::SessionHosting as _;
-use everruns_contracts::execution_api::ToolApprovalAnswer;
+use everruns_contracts::execution_api::{SubmitToolApprovalsRequest, ToolApprovalAnswer};
 use everruns_contracts::typed_id::{MessageId, SessionId, TurnId};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -66,6 +66,7 @@ pub(crate) async fn prepare_initial_model(
 pub fn router(node: Arc<Node>) -> Router {
     Router::new()
         .route("/shard/sessions/{session}/approvals", post(approvals))
+        .merge(permissions::router())
         .route("/shard/sessions/{session}/tool-results", post(tool_results))
         .route("/shard/sessions/{session}/cancel-turn", post(cancel_turn))
         .route("/shard/sessions/{session}/seed", post(seed))
@@ -136,6 +137,9 @@ async fn open_turn(node: &Node, id: SessionId) -> Result<TurnId, ShardReply> {
 struct Approvals {
     command: uuid::Uuid,
     decisions: Vec<ToolApprovalAnswer>,
+    /// Leave requests that are not named open.
+    #[serde(default)]
+    partial: bool,
     /// The answering person from the caller's verified org token, set by the
     /// gateway (never by the public body).
     #[serde(default)]
@@ -152,8 +156,13 @@ async fn approvals(
     let reply = async {
         let handle = resume(&node, id).await?;
         let turn = open_turn(&node, id).await?;
+        let mut request = SubmitToolApprovalsRequest {
+            decisions: body.decisions,
+            partial: body.partial,
+        };
+        permissions::spell_out(&handle, &mut request.decisions).await?;
         let response = handle
-            .submit_approvals_as(body.command, turn, body.decisions, body.authorizer)
+            .answer_approvals(body.command, turn, request, body.authorizer)
             .await
             .map_err(reply_of)?;
         Ok::<_, ShardReply>(ShardReply::Ok {
@@ -910,6 +919,7 @@ async fn sender(
     }))
 }
 
+mod permissions;
 mod retained_state;
 
 mod external_tasks;

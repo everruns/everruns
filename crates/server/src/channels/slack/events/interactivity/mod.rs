@@ -17,6 +17,8 @@
 //! the Slack identity; a model-authored approval cannot supply that identity.
 //! See [`crate::channels::slack::approvals`].
 
+mod permission_answers;
+
 use crate::domains::agent_channels::record::slack_channel::SlackChannelConfig;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
@@ -431,6 +433,18 @@ async fn handle_block_action(
             slack_config,
             &payload,
             request_id,
+        )
+        .await;
+    }
+    if action
+        .action_id
+        .starts_with(super::super::permission_cards::PERMISSION_ACTION_PREFIX)
+    {
+        return permission_answers::handle_permission_action(
+            state,
+            ingress,
+            slack_channel,
+            &payload,
         )
         .await;
     }

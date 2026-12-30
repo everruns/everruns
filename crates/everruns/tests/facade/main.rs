@@ -30,6 +30,7 @@ mod harness;
 mod host_services;
 mod lifecycle_hooks;
 mod model_catalog;
+mod permissions;
 mod request_metadata;
 mod session_completions;
 mod session_controls;

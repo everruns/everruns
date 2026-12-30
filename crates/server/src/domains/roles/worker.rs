@@ -4,7 +4,8 @@
 // THREAT[TM-AUTHZ]: the person is always the turn's own, read from the
 // invocation the control plane recorded when the message arrived, never named
 // by the runtime. A change made in conversation needs a role whose
-// `can_assign` names the changed role; org admin rights do not apply here,
+// `can_assign` names the changed role, held by the turn's person or by someone
+// who said yes to that one change; org admin rights do not apply here,
 // since the console is where admins manage roles.
 
 use super::store::{self, ChangedBy, Holder};
@@ -12,7 +13,7 @@ use crate::domains::common::*;
 use crate::domains::sessions::SESSION_VIEW;
 use crate::domains::user_connections::commands::worker::owned_session;
 use everruns_contracts::roles::{RolesQuery, RolesRequest, RolesResponse, holds_any};
-use everruns_contracts::typed_id::{ActorId, MessageId};
+use everruns_contracts::typed_id::{ActorId, MessageId, SessionId};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -84,6 +85,7 @@ impl Command for WorkerRoles {
             RolesRequest::Assign { role, user, reason } => {
                 change(
                     ctx,
+                    session,
                     &role_set,
                     actor,
                     &authority.can_assign,
@@ -97,6 +99,7 @@ impl Command for WorkerRoles {
             RolesRequest::Remove { role, user, reason } => {
                 change(
                     ctx,
+                    session,
                     &role_set,
                     actor,
                     &authority.can_assign,
@@ -114,6 +117,7 @@ impl Command for WorkerRoles {
 #[allow(clippy::too_many_arguments)]
 async fn change(
     ctx: &Ctx,
+    session: SessionId,
     role_set: &str,
     actor: Option<Holder>,
     can_assign: &[String],
@@ -127,7 +131,19 @@ async fn change(
     let Some(actor) = actor else {
         return Ok(refused("This turn acts for nobody who could change roles"));
     };
-    if !holds_any(can_assign, std::slice::from_ref(&role)) {
+    // Someone who may give the role said yes to exactly this from the chat.
+    let mut allowed_by = None;
+    if assign && !holds_any(can_assign, std::slice::from_ref(&role)) {
+        allowed_by = crate::domains::permissions::worker::take_assignment(
+            ctx,
+            session,
+            Some(actor),
+            &role,
+            &user,
+        )
+        .await?;
+    }
+    if allowed_by.is_none() && !holds_any(can_assign, std::slice::from_ref(&role)) {
         return Ok(refused(format!(
             "The person this turn acts for holds no role that may assign or remove `{role}`"
         )));
@@ -147,9 +163,10 @@ async fn change(
             )));
         }
     };
-    let by = match actor {
-        Holder::Actor(id) => ChangedBy::Actor(id),
-        Holder::Agent(_) => ChangedBy::Agent,
+    let by = match (allowed_by, actor) {
+        (Some(user), _) => ChangedBy::User(user),
+        (None, Holder::Actor(id)) => ChangedBy::Actor(id),
+        (None, Holder::Agent(_)) => ChangedBy::Agent,
     };
     let changed = if assign {
         store::assign(pool, org, role_row.id, target, by, reason.as_deref()).await?
@@ -176,7 +193,7 @@ async fn change(
 }
 
 /// A member's own identity; `None` for anyone who is not a member now.
-async fn approver_identity(ctx: &Ctx, user: uuid::Uuid) -> Option<ActorId> {
+pub(crate) async fn approver_identity(ctx: &Ctx, user: uuid::Uuid) -> Option<ActorId> {
     match ctx.db.is_org_member(ctx.org_id(), user).await {
         Ok(true) => {}
         _ => return None,

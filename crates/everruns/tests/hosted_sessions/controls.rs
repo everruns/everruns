@@ -386,10 +386,10 @@ async fn approval_survives_frontend_loss(profile: impl SessionHosting + Clone) {
     assert_eq!(session.pending_tools().await.unwrap().len(), 1);
     assert_eq!(effects.load(Ordering::SeqCst), 0);
     let command = uuid::Uuid::new_v4();
-    let decisions = vec![everruns_contracts::execution_api::ToolApprovalAnswer {
-        tool_call_id: request.id.clone(),
-        decision: everruns::hosting::ToolApprovalDecision::Allow,
-    }];
+    let decisions = vec![everruns_contracts::execution_api::ToolApprovalAnswer::new(
+        request.id.clone(),
+        everruns::hosting::ToolApprovalDecision::Allow,
+    )];
     let receipt = session
         .submit_approvals(command, turn_id, decisions.clone())
         .await
@@ -407,10 +407,10 @@ async fn approval_survives_frontend_loss(profile: impl SessionHosting + Clone) {
             .submit_approvals(
                 command,
                 turn_id,
-                vec![everruns_contracts::execution_api::ToolApprovalAnswer {
-                    tool_call_id: request.id.clone(),
-                    decision: everruns::hosting::ToolApprovalDecision::Reject
-                }]
+                vec![everruns_contracts::execution_api::ToolApprovalAnswer::new(
+                    request.id.clone(),
+                    everruns::hosting::ToolApprovalDecision::Reject,
+                )]
             )
             .await
             .is_err()

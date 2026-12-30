@@ -5,7 +5,6 @@
 //! Lifecycle events provide canonical history and observability.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
 use std::sync::Arc;
 use web_time::Instant;
 
@@ -360,12 +359,7 @@ where
         // Track act phase timing for Braintrust observability
         let act_start = Instant::now();
 
-        let visible_tool_names = Arc::new(
-            tool_definitions
-                .iter()
-                .map(|def| def.name().to_string())
-                .collect::<HashSet<_>>(),
-        );
+        let visible_tools = client_policy::VisibleTools::new(&tool_definitions);
 
         // Build tool name to definition map
         let tool_map: std::collections::HashMap<&str, &ToolDefinition> = tool_definitions
@@ -449,7 +443,7 @@ where
                 &act_span_id,
                 locale.as_deref(),
                 network_access.as_ref(),
-                visible_tool_names.clone(),
+                visible_tools.clone(),
                 client_tool_calls.is_empty() && client_policy_results.is_empty(),
             ))
         };
@@ -605,7 +599,7 @@ where
         act_span_id: &str,
         locale: Option<&str>,
         network_access: Option<&crate::engine::network_access::NetworkAccessList>,
-        visible_tool_names: Arc<HashSet<String>>,
+        visible_tools: client_policy::VisibleTools,
         server_only_batch: bool,
     ) -> Result<ToolCallResult> {
         tracing::debug!(
@@ -1131,7 +1125,7 @@ where
             &event_context,
             &tool_call.id,
             network_access,
-            &visible_tool_names,
+            &visible_tools,
         );
 
         // Run pre-tool-use hooks (capability-contributed). They can mutate the

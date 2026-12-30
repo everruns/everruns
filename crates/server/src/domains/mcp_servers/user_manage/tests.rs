@@ -166,7 +166,11 @@ fn catalog_call(cursor: Option<&str>) -> UserMcpStoreCall {
 
 #[tokio::test]
 async fn catalog_discovery_keeps_the_verified_person_and_manage_guards() {
-    for capability in [MANAGE, Some(json!({})), Some(json!({"connect": true}))] {
+    for capability in [
+        MANAGE,
+        Some(json!({"manage": false})),
+        Some(json!({"manage": false, "connect": true})),
+    ] {
         let fixture = Fixture::new(capability).await;
         assert!(matches!(
             fixture.call(catalog_call(None)).await,
@@ -547,8 +551,8 @@ async fn list_reports_servers_skipped_for_a_name_clash() {
 
 #[tokio::test]
 async fn refuses_without_manage_a_person_or_in_shared_sessions() {
-    // `use` only: the store refuses even if a worker forwards a call.
-    let fixture = Fixture::new(Some(json!({}))).await;
+    // Switched off: the store refuses even if a worker forwards a call.
+    let fixture = Fixture::new(Some(json!({"manage": false}))).await;
     let refused = fixture.call(UserMcpStoreCall::List).await.unwrap_err();
     assert!(matches!(refused, UserMcpStoreError::Unavailable(_)));
     let fixture = Fixture::new(MANAGE).await;
@@ -1141,4 +1145,60 @@ async fn a_provider_retry_can_register_personal_mcp_and_offer_the_sign_in_card()
     assert!(matches!(error, UserMcpStoreError::Unavailable(_)));
     assert!(error.to_string().contains("No person is chatting"));
     assert_eq!(fixture.servers().list().await.unwrap().len(), 1);
+}
+
+/// THREAT[TM-TOOL-066]: with `manage` unset the agent asks, and this side adds
+/// nothing the person did not allow, whatever the runtime says.
+#[tokio::test]
+async fn an_agent_that_has_to_ask_adds_only_what_the_person_allowed() {
+    use crate::domains::permissions::store::{NewGrant, insert};
+    use everruns_contracts::permissions::{PermissionAccount, PermissionScope};
+
+    let fixture = Fixture::new(Some(json!({}))).await;
+    fixture.catalog_preset("linear", "none").await;
+    fixture.catalog_preset("notion", "none").await;
+    assert!(fixture.list().await.is_empty(), "looking needs no yes");
+    let add = |name: &str| upsert(name, catalog_entry(name));
+    let refused = fixture.call(add("linear")).await.unwrap_err();
+    assert!(
+        matches!(&refused, UserMcpStoreError::Unavailable(m) if m == NOT_ALLOWED),
+        "{refused:?}"
+    );
+
+    let target = PermissionTarget::new("mcp_server", "linear");
+    let includes = [ADD_PERMISSION.to_string()];
+    insert(
+        fixture.db.pool(),
+        NewGrant {
+            org_id: DEFAULT_ORG_ID,
+            agent_id: None,
+            session_id: fixture.session.id.uuid(),
+            granted_for: Some(everruns_contracts::typed_id::ActorId::from_uuid(
+                fixture.person,
+            )),
+            permission: ADD_PERMISSION,
+            title: "Add MCP servers",
+            includes: &includes,
+            target: Some(&target),
+            acts_as: PermissionAccount::Person,
+            scope: PermissionScope::Chat,
+            request_id: "r1",
+            fingerprint: "sha256:ab",
+            reason: None,
+            approved_by: None,
+        },
+    )
+    .await
+    .unwrap();
+    fixture.call(add("linear")).await.unwrap();
+    assert!(
+        fixture.call(add("notion")).await.is_err(),
+        "a yes for one server is not one for another"
+    );
+    fixture
+        .call(UserMcpStoreCall::Remove {
+            name: "linear".into(),
+        })
+        .await
+        .unwrap();
 }

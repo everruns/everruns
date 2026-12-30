@@ -534,23 +534,25 @@ import type {
   ToolApprovalDecision,
 } from "./schema-types";
 
-export type { ToolApprovalDecision };
+export type { ToolApprovalAnswer, ToolApprovalDecision };
 
 /**
  * Answer the tool calls an agent's `tool_approval` gate held back.
  *
  * Only the decisions travel: which tool and which exact call they apply to
  * come from the `approve_tool_call` requests the backend itself emitted. A
- * request in the same batch that is left out is resolved as not approved.
+ * request in the same batch that is left out is resolved as not approved,
+ * unless `partial` keeps it open.
  */
 export async function submitToolApprovals(
   sessionId: string,
   decisions: ToolApprovalAnswer[],
+  partial = false,
 ): Promise<SubmitToolApprovalsResponse> {
   return withSessionActivity(sessionId, async () => {
     const response = await api.post<SubmitToolApprovalsResponse>(
       `/v1/platform/sessions/${sessionId}/tool-approvals`,
-      { decisions },
+      partial ? { decisions, partial } : { decisions },
     );
     return response.data;
   });

@@ -46,6 +46,8 @@ mod approval;
 #[cfg(feature = "builtins")]
 mod ask_user;
 mod capability_implementation;
+#[cfg(feature = "builtins")]
+mod permissions;
 use capability_implementation::CapabilityImplementation;
 
 /// A model selected for an [`Agent`].
@@ -1254,6 +1256,8 @@ pub struct AgentBuilder {
     ask_user: Option<everruns_core::builtins::AskUserCapability>,
     #[cfg(feature = "builtins")]
     approver: Option<Arc<dyn everruns_core::builtins::ToolApprover>>,
+    #[cfg(feature = "builtins")]
+    permissions: permissions::PermissionsParts,
     #[cfg(feature = "local")]
     local: Option<crate::LocalConfig>,
     lifecycle_hooks: crate::hooks::LifecycleHooks,

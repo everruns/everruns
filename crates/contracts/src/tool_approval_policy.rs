@@ -16,6 +16,7 @@
 //!   `tool_approval/` prefix, written only by the server's session API, so a
 //!   model can neither read nor write them through `kv_store`.
 
+use crate::permissions::PermissionSettings;
 use serde::{Deserialize, Serialize};
 
 /// Approval modes, from least to most human involvement.
@@ -125,6 +126,11 @@ pub struct OrgToolApprovalPolicy {
     /// which systems count as production.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trust_notes: Vec<String>,
+    /// Permission settings for every agent in the organization. They only add
+    /// caution to an agent's own.
+    #[serde(default, skip_serializing_if = "PermissionSettings::is_empty")]
+    #[cfg_attr(feature = "openapi", schema(value_type = Object))]
+    pub permissions: PermissionSettings,
 }
 
 impl OrgToolApprovalPolicy {
@@ -138,6 +144,7 @@ impl OrgToolApprovalPolicy {
             }
         }
         validate_rules(&self.rules)?;
+        self.permissions.validate()?;
         validate_notes(&self.trust_notes, MAX_TRUST_NOTES, "trust_notes")
     }
 

@@ -48,8 +48,8 @@ use super::question_answers::{
     question_answers_response, resolve_error_response, resolve_question_answers,
 };
 use super::tool_approvals::{
-    ApprovalOutcome, ApprovalServices, approval_error_response, pending_tool_approvals,
-    resolve_tool_approvals, validate_decisions,
+    ApprovalOutcome, ApprovalServices, approval_error_response, channel_approver,
+    pending_tool_approvals, resolve_tool_approvals, validate_decisions,
 };
 use crate::auth::rate_limit::extract_client_ip_from_parts;
 use crate::domains::agent_channels::api_sessions::{
@@ -1271,12 +1271,27 @@ pub async fn agent_api_submit_tool_approvals(
         Ok(outcomes) => outcomes,
         Err(err) => return approval_error_response(err).into_response(),
     };
+    let approver = match channel_approver(
+        &state.db,
+        auth.context.org_id,
+        target,
+        &pending,
+        &request.decisions,
+    )
+    .await
+    {
+        Ok(approver) => approver,
+        Err(err) => return approval_error_response(err).into_response(),
+    };
     match resolve_tool_approvals(
         &ApprovalServices {
             db: &state.db,
             event_service: &state.event_service,
             runner: state.message_service.runner(),
             credential_authorizer: None,
+            approver,
+            answers: &request.decisions,
+            partial: request.partial,
         },
         auth.context.org_id,
         target,

@@ -21,6 +21,7 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { TagInput } from "@/components/ui/tag-input";
+import { RoleApprovalsField } from "./role-approvals-field";
 import type { RoleDefinition, RoleSetInput } from "@/lib/api/roles";
 
 const EMPTY_ROLE: RoleDefinition = {
@@ -28,6 +29,7 @@ const EMPTY_ROLE: RoleDefinition = {
   description: null,
   can_steer: true,
   can_assign: [],
+  can_approve: [],
   rules: [],
 };
 
@@ -96,6 +98,9 @@ export function RoleSetEditor({
         name: role.name.trim(),
         description: role.description?.trim() || null,
         can_assign: (role.can_assign ?? []).filter((n) => names.includes(n)),
+        can_approve: (role.can_approve ?? [])
+          .map((entry) => ({ ...entry, permission: entry.permission.trim() }))
+          .filter((entry) => entry.permission),
         rules: parseRules(rules[i] ?? ""),
       })),
     });
@@ -194,6 +199,11 @@ export function RoleSetEditor({
                     {ui("Holders may give agents work")}
                   </label>
                 </div>
+                <RoleApprovalsField
+                  idPrefix={`role-${index}-approve`}
+                  value={role.can_approve ?? []}
+                  onChange={(can_approve) => setRole(index, { can_approve })}
+                />
                 <Field
                   id={`role-${index}-assign`}
                   label={ui("Holders may assign")}

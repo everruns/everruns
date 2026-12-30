@@ -432,7 +432,7 @@ When the Agent asks a question with [`ask_user`](/capabilities/ask-user/), or it
 }
 ```
 
-`decision` is `allow`, `allow_always` (this call and later calls of the same tool in this session), `reject` or `reject_always`. A pending request of the same batch that is left out is settled as not approved; silence never approves. The response lists how each request was settled in `resolved` (`tool_call_id`, `tool`, `outcome`) with the session `status`. A request that expired or was already answered answers `409`.
+`decision` is `allow`, `allow_always` (this call and later calls of the same tool in this session), `reject` or `reject_always`. A pending request of the same batch that is left out is settled as not approved, unless you send `"partial": true` to keep it open; silence never approves. A request with a `permission` object asks for a [permission](/capabilities/permissions/): name one of its `options` in `permission` and how long in `scope`. When it uses the agent's own account, `always` can only be given in the console. The response lists how each request was settled in `resolved` (`tool_call_id`, `tool`, `outcome`) with the session `status`. A request that expired or was already answered answers `409`.
 
 ## Safe retries
 

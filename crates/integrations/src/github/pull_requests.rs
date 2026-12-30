@@ -157,6 +157,7 @@ impl Tool for GetGitHubPullRequestTool {
             &super::operation::HostedGitHubApi {
                 context,
                 acts_as: self.acts_as,
+                permission: None,
             },
             arguments,
         )
@@ -242,6 +243,7 @@ impl Tool for GetGitHubPullRequestDiffTool {
             &super::operation::HostedGitHubApi {
                 context,
                 acts_as: self.acts_as,
+                permission: None,
             },
             arguments,
         )
@@ -335,6 +337,7 @@ impl Tool for UpsertGitHubCommentTool {
             &super::operation::HostedGitHubApi {
                 context,
                 acts_as: self.acts_as,
+                permission: None,
             },
             arguments,
         )

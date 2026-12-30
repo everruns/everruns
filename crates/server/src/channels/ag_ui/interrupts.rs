@@ -43,7 +43,7 @@ use crate::api::question_answers::{
 };
 use crate::api::tool_approvals::{
     ApprovalOutcome, ApprovalResolveError, ApprovalServices, PendingApproval, ToolApprovalAnswer,
-    ToolApprovalDecision, resolve_tool_approvals, validate_decisions,
+    ToolApprovalDecision, channel_approver, resolve_tool_approvals, validate_decisions,
 };
 use crate::channels::a2a::ask_user::{ask_user_answer_schema, pending_ask_user_from_request};
 use crate::storage::StorageBackend;
@@ -78,6 +78,7 @@ impl ParkedCalls {
                     request_call_id: call.id.clone(),
                     request,
                     expires_at,
+                    input_message: None,
                 })
             })
             .collect();
@@ -157,6 +158,9 @@ fn approval_interrupt(approval: &PendingApproval, config: &AgUiChannelConfig) ->
             ..Interrupt::new(approval.request_call_id.clone(), OPERATOR_APPROVAL_REASON)
         };
     }
+    if let Some(permission) = &request.permission {
+        return permission_interrupt(approval, permission);
+    }
     Interrupt {
         message: Some(format!("Allow the agent to run {tool}?")),
         tool_call_id: Some(request.tool_call_id.clone()),
@@ -177,6 +181,67 @@ fn approval_interrupt(approval: &PendingApproval, config: &AgUiChannelConfig) ->
             "arguments": request.arguments,
             "arguments_truncated": request.arguments_truncated,
             "risk": request.risk,
+        }))),
+        ..Interrupt::new(approval.request_call_id.clone(), TOOL_APPROVAL_REASON)
+    }
+}
+
+/// A permission as an interrupt: the request as every surface carries it, and
+/// what an answer may choose.
+fn permission_interrupt(
+    approval: &PendingApproval,
+    permission: &everruns_contracts::permissions::PermissionRequest,
+) -> Interrupt {
+    let request = &approval.request;
+    let mut scopes: Vec<_> = permission
+        .options
+        .iter()
+        .flat_map(|option| option.scopes.iter().copied())
+        .collect();
+    scopes.sort_unstable();
+    scopes.dedup();
+    let mut shown = permission.clone();
+    // Whose Everruns login it takes is not the client's to know.
+    shown.approvers.people.clear();
+    let names: Vec<&str> = permission
+        .options
+        .iter()
+        .map(|option| option.permission.as_str())
+        .collect();
+    let on = permission
+        .target
+        .as_ref()
+        .map(|target| format!(" on {}", target.id))
+        .unwrap_or_default();
+    Interrupt {
+        message: Some(format!("The agent asks to: {}{on}", permission.title)),
+        tool_call_id: Some(request.tool_call_id.clone()),
+        expires_at: Some(request.expires_at.clone()),
+        response_schema: as_object(json!({
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["decision"],
+            "properties": {
+                "decision": { "enum": ["allow", "reject"] },
+                "permission": {
+                    "enum": names,
+                    "description": "Which of the request's options to allow; the first when absent.",
+                },
+                "scope": {
+                    "enum": scopes,
+                    "description": "How long it is allowed for; the option's shortest when absent.",
+                },
+                "note": {
+                    "type": "string",
+                    "description": "What to tell the agent with a no.",
+                },
+            },
+        })),
+        metadata: Some(everruns_metadata(json!({
+            "tool": request.tool,
+            "arguments": request.arguments,
+            "arguments_truncated": request.arguments_truncated,
+            "permission": shown,
         }))),
         ..Interrupt::new(approval.request_call_id.clone(), TOOL_APPROVAL_REASON)
     }
@@ -260,7 +325,16 @@ pub(crate) async fn resume(
     };
     let requested: ToolCallRequestedData = serde_json::from_value(row.data.clone())
         .map_err(|error| ResumeError::Internal(error.into()))?;
-    let parked = ParkedCalls::from_request(&requested);
+    let mut parked = ParkedCalls::from_request(&requested);
+    let input_message = row
+        .context
+        .get("input_message_id")
+        .and_then(Value::as_str)
+        .and_then(|id| id.parse::<everruns_contracts::typed_id::MessageId>().ok())
+        .map(|id| id.uuid());
+    for approval in &mut parked.approvals {
+        approval.input_message = input_message;
+    }
     let interrupts = parked.interrupts(config);
     if interrupts.is_empty() {
         warn_unrecognised(session.id, entries.iter());
@@ -310,7 +384,11 @@ pub(crate) async fn resume(
             .collect::<Result<Vec<_>, _>>()?;
         let outcomes = validate_decisions(&parked.approvals, &answers, chrono::Utc::now())
             .map_err(approval_error)?;
-        Some(outcomes)
+        let approver =
+            channel_approver(services.db, org_id, session.id, &parked.approvals, &answers)
+                .await
+                .map_err(approval_error)?;
+        Some((outcomes, answers, approver))
     };
 
     let caller = everruns_core::Caller::internal(org_id);
@@ -332,13 +410,16 @@ pub(crate) async fn resume(
         .await
         .map_err(question_error)?;
     }
-    if let Some(outcomes) = approvals {
+    if let Some((outcomes, answers, approver)) = approvals {
         resolve_tool_approvals(
             &ApprovalServices {
                 db: services.db,
                 event_service: services.event_service,
                 runner: &services.runner,
                 credential_authorizer: None,
+                approver,
+                answers: &answers,
+                partial: false,
             },
             org_id,
             session.id,
@@ -421,29 +502,45 @@ fn approval_answer(
     entry: &ResumeEntry,
     config: &AgUiChannelConfig,
 ) -> Result<ToolApprovalAnswer, ResumeError> {
-    let decision = if entry.status == ResumeStatus::Cancelled {
+    let mut answer = ToolApprovalAnswer::new(
+        approval.request_call_id.clone(),
         // Abandoning never runs the held-back call.
-        ToolApprovalDecision::Reject
-    } else if !config.tool_approval_interrupts {
+        ToolApprovalDecision::Reject,
+    );
+    if entry.status == ResumeStatus::Cancelled {
+        return Ok(answer);
+    }
+    if !config.tool_approval_interrupts {
         // THREAT[TM-TOOL-052]: on an endpoint that did not opt in, the client
         // is not who approves; only an operator can let the call run.
         return Err(ResumeError::Invalid(
             "this endpoint does not accept tool approvals; an operator decides".to_string(),
         ));
-    } else {
-        let decision = entry
+    }
+    let field = |name: &str| {
+        entry
             .payload
             .as_ref()
-            .and_then(|payload| payload.get("decision"))
+            .and_then(|payload| payload.get(name))
+            .filter(|value| !value.is_null())
             .cloned()
-            .ok_or_else(|| ResumeError::Invalid("a tool approval needs a decision".to_string()))?;
-        serde_json::from_value(decision)
-            .map_err(|error| ResumeError::Invalid(format!("invalid decision: {error}")))?
     };
-    Ok(ToolApprovalAnswer {
-        tool_call_id: approval.request_call_id.clone(),
-        decision,
-    })
+    fn read<T: serde::de::DeserializeOwned>(name: &str, value: Value) -> Result<T, ResumeError> {
+        serde_json::from_value(value)
+            .map_err(|error| ResumeError::Invalid(format!("invalid {name}: {error}")))
+    }
+    answer.decision = field("decision")
+        .ok_or_else(|| ResumeError::Invalid("a tool approval needs a decision".to_string()))
+        .and_then(|value| read("decision", value))?;
+    // What a yes to a permission covers, and the word that goes with a no.
+    answer.permission = field("permission")
+        .map(|value| read("permission", value))
+        .transpose()?;
+    answer.scope = field("scope")
+        .map(|value| read("scope", value))
+        .transpose()?;
+    answer.note = field("note").map(|value| read("note", value)).transpose()?;
+    Ok(answer)
 }
 
 fn question_error(error: ResolveError) -> ResumeError {

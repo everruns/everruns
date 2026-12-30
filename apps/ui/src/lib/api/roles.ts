@@ -6,6 +6,7 @@ import type { components } from "./generated/openapi";
 
 export type RoleSet = components["schemas"]["RoleSet"];
 export type RoleDefinition = components["schemas"]["RoleDefinition"];
+export type RoleApproval = NonNullable<RoleDefinition["can_approve"]>[number];
 export type RoleRule = components["schemas"]["RoleRule"];
 export type HeldRole = components["schemas"]["HeldRole"];
 export type RoleHolders = components["schemas"]["RoleHoldersView"];
@@ -63,6 +64,7 @@ export function roleSetInput(set: RoleSet): RoleSetInput {
       description: role.description ?? null,
       can_steer: role.can_steer ?? true,
       can_assign: role.can_assign ?? [],
+      can_approve: role.can_approve ?? [],
       rules: role.rules ?? [],
     })),
   };

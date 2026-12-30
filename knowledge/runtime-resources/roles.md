@@ -36,7 +36,7 @@ mechanism.
 | Concept | Meaning |
 |---|---|
 | Role set | Named, org-scoped list of roles plus `everyone_steers` |
-| Role | Name, `can_steer`, `can_assign` (roles in the same set) |
+| Role | Name, `can_steer`, `can_assign` (roles in the same set), `can_approve` ([permissions](../execution/permissions.md) and the longest they may be allowed for) |
 | Assignment | One role held by one actor or one agent; revoking keeps the row |
 | Rule | Role held by anyone with an active binding for a provider and realm (for example a Slack workspace) |
 
@@ -58,9 +58,18 @@ and revoked assignments stay as history (DATA RULE).
   from a person who holds one of those roles releases it. "Always" answers are
   refused for these calls and earlier "always" answers do not count, so a
   standing approval cannot bypass a role.
+- **Approve permissions**: when the agent asks for a
+  [permission](../execution/permissions.md) on its own account and a role lists
+  it in `can_approve`, only holders of such a role may allow it, up to the
+  longest any of their roles names (default once). When no role lists it, any
+  member who uses the agent may, once or for the chat. A yes covers the person
+  who asked, never their role. Roles never let anyone answer for another
+  person's account, and an agent holding a role approves nothing.
 - **Assign roles**: `roles_assign` / `roles_remove` (model tools) and the
   management API, limited to roles the actor's held roles list in
-  `can_assign`. Org admins manage role sets and assignments in the API.
+  `can_assign`. `roles_assign` is itself a permission (`roles.assign`, once
+  only): when the turn's person may not give the role, someone who may is asked.
+  Org admins manage role sets and assignments in the API.
 
 ## Request path
 
@@ -78,15 +87,17 @@ approvals take the verified org-token subject, sent to the shard with the
 
 ## Known limits
 
-- Slack approval cards and AG-UI / agent API approvals carry no verified
-  approver, so they cannot release a role-held call.
+- Slack, AG-UI and agent API answers count for the Everruns user linked to the
+  person who answered; an unlinked person can only refuse.
+- Losing a role leaves the grants that person gave; they stay until revoked.
 - The steer gate reads the agent's own capability config, not session-level
   overrides.
 - Agent-to-agent delegation has no role setting yet: a child session answers
   from its own turn records. A configurable inherit-or-own setting is a
   follow-up.
 - Console: Identities (route `/identities`, tabs Actors and Roles) and the
-  agent page's Access tab, which writes the `roles` capability config. Actor
+  agent page's Access tab, which writes the `roles` and `permissions`
+  capability config and lists what people allowed. Actor
   cards show assigned roles only; a rule-given role shows where the actor's
   bindings are known (`list_holder_roles`). `list_role_holders` backs the
   per-set holder lists.

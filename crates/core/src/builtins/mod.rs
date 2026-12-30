@@ -64,6 +64,7 @@ pub mod artifact_inspection;
 mod claude_message_threads;
 pub mod completion_requirements;
 pub mod gemini_stateless;
+pub mod permissions;
 pub mod progress_guard;
 pub mod prompt_caching;
 pub mod prompt_canary_guardrail;
@@ -193,6 +194,7 @@ pub use parallel_tool_calls::{
     PARALLEL_TOOL_CALLS_CAPABILITY_ID, ParallelToolCallsCapability, ParallelToolCallsMode,
     parallel_tool_calls_from_config,
 };
+pub use permissions::{Answer, Approver, GrantStore, PermissionsCapability, session_grants};
 pub use progress_guard::{PROGRESS_GUARD_CAPABILITY_ID, ProgressGuardCapability};
 pub use prompt_caching::{PROMPT_CACHING_CAPABILITY_ID, PromptCachingCapability};
 pub use prompt_canary_guardrail::{
@@ -341,6 +343,7 @@ fn capabilities_with_ask_user(ask_user: AskUserCapability) -> Vec<Arc<dyn Capabi
         Arc::new(ask_user),
         Arc::new(InfinityContextCapability),
         Arc::new(SkillsCapability),
+        Arc::new(permissions::PermissionsCapability::new()),
         Arc::new(AgentInstructionsCapability),
         Arc::new(ChannelContextCapability),
         Arc::new(CurrentTimeCapability),
@@ -382,7 +385,7 @@ fn capabilities_with_ask_user(ask_user: AskUserCapability) -> Vec<Arc<dyn Capabi
 mod bundle_tests {
     use super::*;
 
-    const RUNTIME_IDS: [&str; 38] = [
+    const RUNTIME_IDS: [&str; 39] = [
         "human_intent",
         "ask_user",
         "infinity_context",
@@ -420,6 +423,7 @@ mod bundle_tests {
         "guardrails",
         "roles",
         "soft_approval",
+        "permissions",
         "dry_run",
     ];
 

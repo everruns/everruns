@@ -63,8 +63,9 @@ const ACK_AGENT_REACTED: &str = "ack:agent";
 use everruns_contracts::runtime::events::{
     CONVERSATION_MESSAGE, MESSAGE_REACTION_ADDED, MESSAGE_REACTION_REMOVED,
     OUTPUT_MESSAGE_COMPLETED, OUTPUT_MESSAGE_DELTA, OUTPUT_MESSAGE_REPLACED,
-    OUTPUT_MESSAGE_STARTED, SESSION_TITLE_UPDATED, TASK_CREATED, TASK_UPDATED, TOOL_COMPLETED,
-    TOOL_STARTED, TURN_CANCELLED, TURN_COMPLETED, TURN_FAILED, TURN_SEALED, TURN_STARTED,
+    OUTPUT_MESSAGE_STARTED, SESSION_TITLE_UPDATED, TASK_CREATED, TASK_UPDATED, TOOL_CALL_REQUESTED,
+    TOOL_COMPLETED, TOOL_STARTED, TURN_CANCELLED, TURN_COMPLETED, TURN_FAILED, TURN_SEALED,
+    TURN_STARTED,
 };
 
 /// Every event type [`TurnDelivery`] reads; it ignores all others. Stored
@@ -82,6 +83,7 @@ pub const DELIVERY_EVENT_TYPES: &[&str] = &[
     SESSION_TITLE_UPDATED,
     TASK_CREATED,
     TASK_UPDATED,
+    TOOL_CALL_REQUESTED,
     TOOL_COMPLETED,
     TOOL_STARTED,
     TURN_CANCELLED,
@@ -178,6 +180,8 @@ mod checkpoint_state;
 mod connection_prompt;
 #[path = "delivery_events.rs"]
 mod events;
+#[path = "delivery_permission.rs"]
+mod permission;
 use events::*;
 pub use events::{is_setup_error_code, response_text};
 
@@ -530,6 +534,7 @@ impl TurnDelivery {
                 self.show_app_view(&event.data).await;
                 self.set_status(self.current_status()).await;
             }
+            TOOL_CALL_REQUESTED => self.prompt_permissions(&event.data).await,
             TASK_CREATED | TASK_UPDATED => self.on_task(&event.data),
             TURN_STARTED => {
                 if let Some(carrier) = &event.turn_traceparent {

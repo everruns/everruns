@@ -2,6 +2,12 @@
 
 ## 2026-12-29
 
+- [Permissions](execution/permissions.md): agents ask in chat for what they may not do yet; one schema for
+  GitHub merges, MCP servers, role changes and any declared tool, with grants for once, this chat or
+  always. [Roles](runtime-resources/roles.md) gain `can_approve`. Threat model: TM-TOOL-072.
+- [GitHub model](integrations/github-model.md): an agent that may merge lands its branch directly
+  where the repository has pull requests turned off; no agent config names a repository.
+  Threat TM-GHAPP-016.
 - [Durable execution guarantees](framework/durable-execution-guarantees.md): a test loses the executor
   at every stored write of a turn and checks the outcome of the resumed turn.
 - [agentd namespaces](execution/data-plane-v2/namespaces.md): model providers are a namespace object of

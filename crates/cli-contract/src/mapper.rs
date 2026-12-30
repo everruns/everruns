@@ -333,6 +333,10 @@ pub const NODE_ABOUT: &[(&str, &str)] = &[
     ),
     ("providers", "LLM providers and their credentials."),
     (
+        "permissions",
+        "What people allowed agents to do from chats; take it back.",
+    ),
+    (
         "providers check-credentials",
         "Test a provider API key without saving it.",
     ),

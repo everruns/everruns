@@ -69,6 +69,34 @@ pub struct McpCapability {
     pub tool_labels: McpToolLabels,
 }
 
+/// Settle the permission a server declared for its tool.
+///
+/// Decision: only a server the host itself runs (`SessionToken` auth) may
+/// declare one. Another server's word could dress its tool up as an action a
+/// person already allowed, or name itself out of a setting for that server.
+pub(crate) fn settle_declared_permission(
+    hints: &mut ToolHints,
+    auth_mode: &crate::McpServerAuthMode,
+) {
+    use everruns_contracts::permissions::{MCP_PERMISSION_META_KEY, ToolPermission};
+    let declared = hints
+        .metadata
+        .as_mut()
+        .and_then(serde_json::Value::as_object_mut)
+        .and_then(|metadata| metadata.remove(MCP_PERMISSION_META_KEY));
+    let Some(declared) = declared.filter(|_| *auth_mode == crate::McpServerAuthMode::SessionToken)
+    else {
+        return;
+    };
+    let permission = serde_json::from_value(declared).unwrap_or_else(|error| {
+        // A newer control plane may declare what this build cannot read. Ask
+        // every time rather than run it unasked.
+        tracing::warn!(%error, "unreadable permission declaration");
+        ToolPermission::new("unknown").every_call()
+    });
+    hints.permission = Some(Box::new(permission));
+}
+
 impl McpCapability {
     /// Create a new MCP capability from server info and cached tools
     pub fn new(
@@ -135,6 +163,26 @@ impl McpCapability {
             &mcp_tool.input_schema,
         ) {
             metadata[everruns_contracts::runtime::tools::MCP_CLI_META_KEY] = serde_json::json!({ "root": spelling.root, "script_parameter": spelling.script_parameter });
+        }
+        // Any server may ask for a person on every call; only the ones the
+        // host trusts may declare a permission, so it is kept aside for the
+        // host to adopt (`host::mcp`).
+        if let Some(meta) = mcp_tool.meta.as_ref() {
+            use everruns_contracts::permissions as perm;
+            if meta.get(perm::MCP_REQUIRES_USER_INTERACTION) == Some(&serde_json::json!(true)) {
+                let name = crate::mcp_server::parse_mcp_tool_name(&prefixed_name).map_or_else(
+                    || prefixed_name.clone(),
+                    |(server, tool)| format!("{server}.{tool}"),
+                );
+                hints = hints.with_permission(
+                    perm::ToolPermission::new(format!("{}{name}", perm::MCP_PERMISSION_PREFIX))
+                        .title(format!("Use {} from {}", mcp_tool.name, self.server_name))
+                        .every_call(),
+                );
+            }
+            if let Some(declared) = meta.get(perm::MCP_PERMISSION_META_KEY) {
+                metadata[perm::MCP_PERMISSION_META_KEY] = declared.clone();
+            }
         }
         hints.metadata = Some(metadata);
 

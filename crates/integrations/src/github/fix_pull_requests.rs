@@ -1,9 +1,10 @@
 //! `create_github_pull_request`: open a pull request from a pushed branch.
 //!
 //! Decisions:
-//! - Offered only when the `github` capability's `allow_pull_requests`
-//!   setting is on (off by default). The tool is absent otherwise, so no
-//!   prompt, diff or scanned file can make an agent open one.
+//! - A person allows it: ahead of time with the `github` capability's
+//!   `allow_pull_requests` setting, or in the chat when the setting is left
+//!   out. With the setting off the tool is absent, so no prompt, diff or
+//!   scanned file can make an agent open one.
 //! - Same-repository branches only: the head is a branch of `repo`, never a
 //!   fork, so the pull request carries exactly what the agent pushed there.
 //! - Draft by default, so a person decides when it is ready.
@@ -15,6 +16,7 @@
 //!   and no pull request can be opened.
 
 use async_trait::async_trait;
+use everruns_contracts::permissions::PermissionMode;
 use everruns_contracts::runtime::tool_context::ToolContext;
 use everruns_contracts::runtime::tools::{Tool, ToolExecutionResult};
 use everruns_contracts::tool_types::ToolHints;
@@ -88,6 +90,18 @@ pub(crate) fn parse_pull(arguments: &Value) -> Result<PullDraft, String> {
     })
 }
 
+/// A repository with its Pull requests feature off refuses with a bare status;
+/// say so, and name the way that works there.
+async fn why_not_created(client: &GitHubClient, repo: &str, error: String) -> String {
+    match client.repository(repo).await {
+        Ok(repository) if repository.has_pull_requests == Some(false) => {
+            "This repository has pull requests turned off. Land the pushed branch with merge_github_branch, or report the branch if you do not have that tool."
+                .into()
+        }
+        _ => error,
+    }
+}
+
 pub(crate) async fn open(client: &GitHubClient, pull: PullDraft) -> Result<Value, String> {
     let owner = pull.repo.split('/').next().unwrap_or_default();
     let existing = client
@@ -111,7 +125,11 @@ pub(crate) async fn open(client: &GitHubClient, pull: PullDraft) -> Result<Value
                 "draft": pull.draft,
             }),
         )
-        .await?;
+        .await;
+    let created = match created {
+        Ok(created) => created,
+        Err(error) => return Err(why_not_created(client, &pull.repo, error).await),
+    };
     Ok(json!({
         "action": "created",
         "number": created.number,
@@ -123,6 +141,7 @@ pub(crate) async fn open(client: &GitHubClient, pull: PullDraft) -> Result<Value
 #[derive(Default)]
 pub struct CreateGitHubPullRequestTool {
     pub(crate) acts_as: GitHubActsAs,
+    pub(crate) mode: PermissionMode,
 }
 
 #[async_trait]
@@ -184,6 +203,7 @@ impl Tool for CreateGitHubPullRequestTool {
             .with_idempotent(true)
             .with_open_world(true)
             .with_requires_secrets(true)
+            .with_permission(super::permissions::create(self.acts_as, self.mode))
     }
 
     async fn execute(&self, _arguments: Value) -> ToolExecutionResult {
@@ -199,6 +219,7 @@ impl Tool for CreateGitHubPullRequestTool {
             &super::operation::HostedGitHubApi {
                 context,
                 acts_as: self.acts_as,
+                permission: None,
             },
             arguments,
         )
@@ -317,5 +338,29 @@ mod tests {
             (result["action"].as_str(), result["number"].as_u64()),
             (Some("existing"), Some(8))
         );
+    }
+
+    #[tokio::test]
+    async fn a_repository_without_pull_requests_names_the_other_way() {
+        for (pull_requests, expected) in [(false, "merge_github_branch"), (true, "404")] {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/repos/acme/app/pulls"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+                .mount(&server)
+                .await;
+            Mock::given(method("GET"))
+                .and(path("/repos/acme/app"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(
+                    json!({ "full_name": "acme/app", "has_pull_requests": pull_requests }),
+                ))
+                .mount(&server)
+                .await;
+            let client = GitHubClient::with_base_url("token".into(), server.uri());
+            let error = open(&client, parse_pull(&arguments()).unwrap())
+                .await
+                .unwrap_err();
+            assert!(error.contains(expected), "{pull_requests}: {error}");
+        }
     }
 }

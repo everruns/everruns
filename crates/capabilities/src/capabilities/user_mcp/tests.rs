@@ -181,11 +181,17 @@ fn settings_default_and_validate() {
     assert!(user_mcp_use_enabled(&json!({})));
     assert!(user_mcp_use_enabled(&Value::Null));
     assert!(!user_mcp_use_enabled(&json!({"use": false})));
-    assert!(!user_mcp_manage_enabled(&json!({})));
+    // Left out, the agent may manage them but asks first.
+    assert_eq!(user_mcp_manage_mode(&json!({})), Some(PermissionMode::Ask));
+    assert_eq!(
+        user_mcp_manage_mode(&json!({"manage": true})),
+        Some(PermissionMode::Allow)
+    );
+    assert!(!user_mcp_manage_enabled(&json!({"manage": false})));
     assert!(user_mcp_manage_enabled(&json!({"manage": true})));
-    // Custom URLs mean nothing without manage.
+    // Custom URLs mean nothing with manage off.
     assert!(!user_mcp_custom_urls_allowed(
-        &json!({"allow_custom_urls": true})
+        &json!({"manage": false, "allow_custom_urls": true})
     ));
     assert!(user_mcp_custom_urls_allowed(
         &json!({"manage": true, "allow_custom_urls": true})
@@ -209,7 +215,6 @@ fn settings_default_and_validate() {
 
 #[test]
 fn manage_tools_only_with_manage_and_add_enable_need_approval() {
-    assert!(UserMcpCapability.tools_with_config(&json!({})).is_empty());
     assert!(
         UserMcpCapability
             .tools_with_config(&json!({"manage": false}))
@@ -247,12 +252,61 @@ fn manage_tools_only_with_manage_and_add_enable_need_approval() {
     }
 }
 
+/// What each setting means to the permission check.
+#[test]
+fn changing_servers_is_declared_as_the_persons_permission() {
+    use everruns_contracts::permissions::{PermissionAccount, PermissionScope};
+    let declared = |config: Value, name: &str| {
+        tool(config, name)
+            .hints()
+            .permission
+            .unwrap_or_else(|| panic!("{name} declares no permission"))
+    };
+    let catalog = json!({"catalog": "linear"});
+    let custom = json!({"name": "x", "url": "https://x.example/mcp"});
+
+    let add = declared(json!({}), "add_user_mcp_server");
+    let listed = add.for_call(&catalog);
+    assert_eq!(listed.name, ADD_PERMISSION);
+    assert_eq!(listed.default, PermissionMode::Ask);
+    assert_eq!(listed.acts_as, PermissionAccount::Person);
+    assert_eq!(listed.target_of(&catalog).unwrap().id, "linear");
+    assert_eq!(listed.groups[0].name, MANAGE_GROUP);
+    let by_url = add.for_call(&custom);
+    assert_eq!(by_url.name, ADD_CUSTOM_PERMISSION);
+    assert_eq!(by_url.default, PermissionMode::Never);
+    assert!(by_url.groups.is_empty(), "no group covers an address");
+    assert!(!listed.groups[0].includes.contains(&by_url.name));
+
+    let open = declared(json!({"allow_custom_urls": true}), "add_user_mcp_server");
+    let by_url = open.for_call(&custom);
+    assert_eq!(by_url.default, PermissionMode::Ask);
+    assert_eq!(by_url.longest, PermissionScope::Chat);
+
+    for (name, asks) in [
+        ("enable_user_mcp_server", PermissionMode::Ask),
+        ("disable_user_mcp_server", PermissionMode::Allow),
+        ("remove_user_mcp_server", PermissionMode::Allow),
+    ] {
+        assert_eq!(declared(json!({}), name).default, asks, "{name}");
+        let allowed = declared(json!({"manage": true}), name);
+        assert_eq!(allowed.default, PermissionMode::Allow, "{name}");
+    }
+    for name in [
+        "list_user_mcp_servers",
+        "list_mcp_catalog",
+        "connect_mcp_server",
+    ] {
+        assert!(tool(json!({}), name).hints().permission.is_none(), "{name}");
+    }
+}
+
 #[test]
 fn model_definitions_follow_management_and_url_configuration() {
     for config in [
         json!({}),
         json!({"manage": false}),
-        json!({"connect": true}),
+        json!({"manage": false, "connect": true}),
         json!({"manage": true}),
         json!({"manage": true, "allow_custom_urls": true}),
     ] {
@@ -490,9 +544,9 @@ async fn remove_disable_and_missing_names() {
 
 #[test]
 fn connect_setting_offers_only_the_connect_tool() {
-    let config = json!({"use": false, "connect": true});
+    let config = json!({"use": false, "manage": false, "connect": true});
     assert!(user_mcp_connect_enabled(&config));
-    assert!(!user_mcp_connect_enabled(&json!({})));
+    assert!(!user_mcp_connect_enabled(&json!({"manage": false})));
     let names: Vec<_> = UserMcpCapability
         .tools_with_config(&config)
         .iter()

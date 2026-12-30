@@ -215,6 +215,7 @@ fn hints_to_core(hints: &Hints) -> ToolHints {
         long_running: hints.long_running,
         concurrency_class: hints.concurrency_class.clone(),
         metadata: hints.metadata.clone(),
+        permission: hints.permission.clone(),
         ..ToolHints::default()
     }
 }

@@ -1,6 +1,6 @@
 "use client";
 
-// Agent > Access: which role set the agent follows, the roles the agent
+// Agent > Access: what the agent may do and what people allowed, which role set the agent follows, the roles the agent
 // itself holds (used when nobody spoke, such as schedules and triggers), and
 // the tools only some roles may use. Writes the `roles` capability config
 // (docs/capabilities/roles.md).
@@ -38,6 +38,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { AgentPermissionsSection } from "@/components/permissions/agent-permissions-section";
+import { PermissionGrantsSection } from "@/components/permissions/permission-grants-section";
 import type { Agent } from "@/lib/api/types";
 
 const NONE = "__none__";
@@ -114,6 +116,8 @@ export function AgentAccessTab({ agent, canEdit }: { agent: Agent; canEdit: bool
 
   return (
     <div className="space-y-5">
+      <AgentPermissionsSection agent={agent} canEdit={canEdit} />
+      <PermissionGrantsSection agentId={agent.id} />
       <section className="space-y-4 border bg-card px-5 py-5">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <Field
@@ -176,7 +180,7 @@ export function AgentAccessTab({ agent, canEdit }: { agent: Agent; canEdit: bool
               <h2 className="font-semibold">{ui("Restricted to")}</h2>
               <p className="text-sm text-muted-foreground">
                 {ui(
-                  "Tools only some roles may use. Use * as a wildcard in tool names. Tools not listed follow the normal approval settings.",
+                  "Tools or permissions only some roles may use. Use * as a wildcard. Anything not listed follows the settings above.",
                 )}
               </p>
             </div>
@@ -371,7 +375,7 @@ export function AgentAccessTab({ agent, canEdit }: { agent: Agent; canEdit: bool
       {!config && (
         <p className="text-sm text-muted-foreground">
           {ui(
-            "Without a role set, anyone who can reach this agent may give it work, and tool approvals follow the normal settings.",
+            "Without a role set, anyone in the organization who uses this agent may give it work and allow what it asks for, once or for the chat.",
           )}
         </p>
       )}

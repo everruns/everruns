@@ -56,12 +56,16 @@ assert_eq!(GitHubScoutCapability.id(), "github_scout");
 - `upsert_github_issue`: files a finding as an issue keyed by a fingerprint.
   An open issue for the same fingerprint is updated, a closed one is left
   closed.
-- `create_github_pull_request` (only with `allow_pull_requests: true`): opens a
+- `create_github_pull_request` (unless `allow_pull_requests` is `false`): opens a
   draft pull request from a branch already pushed to the same repository.
 
-Capability config (`GitHubConfig`), both off by default:
+Capability config (`GitHubConfig`). On runs without asking, off removes the
+tools, and left out a person is asked first:
 
-- `allow_pull_requests`: offer `create_github_pull_request`.
+- `allow_pull_requests`: `create_github_pull_request`.
+- `allow_merge`: `mark_github_pull_request_ready`,
+  `merge_github_pull_request` and `merge_github_branch`. The last lands a pushed
+  branch where the repository has pull requests turned off on GitHub.
 - `private_issues_only`: `upsert_github_issue` refuses public repositories.
 
 All of them authenticate as the session's `github` connection. For an agent with

@@ -782,6 +782,12 @@ pub fn declared(name: &str) -> Change {
         "worker_roles" => Change::Exempt(
             "a turn's role lookup; a change made in conversation keeps who made it on the assignment row",
         ),
+        "worker_permissions" => Change::Exempt(
+            "a turn's permission lookup; a yes it records is its own row with who gave it",
+        ),
+        "revoke_permission_grant" => {
+            Change::Exempt("a grant is its own history: who gave it, who took it back and when")
+        }
         "worker_create_session_schedule" | "worker_cancel_session_schedule" => {
             Change::Exempt("the agent's own schedules are the session's working state")
         }

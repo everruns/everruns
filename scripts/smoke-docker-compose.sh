@@ -108,7 +108,13 @@ echo "ok"
 step "Reach the file service through the proxy"
 # A call without a mount token is refused by fsd (401), not passed to the UI
 # (200) or missing (404).
-fsd_status="$(curl -sS -o /dev/null -w '%{http_code}' "$BASE/v1/fsd/tree")"
+# fsd exits and is restarted until the server serves its runtime catalog, so it
+# can come up a moment after /health does; the proxy answers 502 until then.
+for _ in $(seq 1 30); do
+  fsd_status="$(curl -sS -o /dev/null -w '%{http_code}' "$BASE/v1/fsd/tree" || true)"
+  [ "$fsd_status" = 502 ] || break
+  sleep 2
+done
 [ "$fsd_status" = 401 ] || fail "GET $BASE/v1/fsd/tree: HTTP $fsd_status, want 401 from fsd"
 echo "ok"
 

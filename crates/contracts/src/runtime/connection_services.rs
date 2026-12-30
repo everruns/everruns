@@ -113,6 +113,12 @@ pub struct GitHubAccess {
     /// GitHub App permission name to level (`read` or `write`).
     #[serde(default)]
     pub permissions: std::collections::BTreeMap<String, String>,
+    /// The agent permission (`github.pull_request.merge`) this use was allowed
+    /// under. Set by the tool that was checked for it, never by a model. The
+    /// controller looks up that it holds before it hands out more than the
+    /// agent may do without asking.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub under_permission: Option<String>,
 }
 
 impl GitHubAccess {
@@ -128,7 +134,14 @@ impl GitHubAccess {
                 .iter()
                 .map(|(name, level)| ((*name).to_string(), (*level).to_string()))
                 .collect(),
+            under_permission: None,
         }
+    }
+
+    /// The same access, for a call allowed under `permission`.
+    pub fn under_permission(mut self, permission: impl Into<String>) -> Self {
+        self.under_permission = Some(permission.into());
+        self
     }
 
     /// The same access, limited to one repository.
@@ -413,6 +426,19 @@ pub trait UserConnectionResolver: Send + Sync {
         _session_id: SessionId,
         _request: crate::roles::RolesQuery,
     ) -> Result<Option<crate::roles::RolesResponse>> {
+        Ok(None)
+    }
+
+    /// Ask whoever keeps grants and knows people about one permission, as the
+    /// person the bound input acts for.
+    ///
+    /// `Ok(None)` means nobody keeps them here: the session then keeps its
+    /// own, for this chat at most. An error refuses the call.
+    async fn permissions(
+        &self,
+        _session_id: SessionId,
+        _query: crate::permissions::PermissionsQuery,
+    ) -> Result<Option<crate::permissions::PermissionsAnswer>> {
         Ok(None)
     }
 

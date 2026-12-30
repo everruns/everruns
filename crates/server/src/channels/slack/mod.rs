@@ -24,6 +24,7 @@ pub(crate) mod host;
 pub(crate) mod host_tests;
 pub mod install;
 mod manager_connect;
+pub(crate) mod permission_cards;
 mod provider;
 pub mod provisioning;
 pub(crate) mod scheduled;
