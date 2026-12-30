@@ -2,6 +2,7 @@
 //! do not enable it; complete activation/selection qualification is separate.
 use super::catalog::Catalog;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PrimaryWitness {
     pub log: crate::types::LogId,
     pub hash: Option<[u8; 32]>,

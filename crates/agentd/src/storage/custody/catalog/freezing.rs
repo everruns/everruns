@@ -60,6 +60,49 @@ pub(in crate::storage::custody) struct Frozen {
     catalog: Catalog,
 }
 impl Frozen {
+    /// Read the exact independently witnessed primary prefix while every live
+    /// owner is fenced. This does not renew epochs, change membership, seed a
+    /// node or resolve an ambiguous command. In particular its result is not a
+    /// capability to activate the restored image as the old incarnation.
+    pub(in crate::storage::custody) async fn restore_prefix(
+        &self,
+        raw: &crate::store::Store,
+    ) -> anyhow::Result<crate::restore::Restored> {
+        self.catalog.require_store(raw)?;
+        let append = super::super::AppendCustody::new(self.catalog.clone());
+        let before = append
+            .primary_witness()
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("native recovery has no qualified primary boundary"))?;
+        let scope = self
+            .catalog
+            .scope
+            .ok_or_else(|| anyhow::anyhow!("native recovery scope absent"))?;
+        let shard = u32::from_le_bytes(scope[..4].try_into()?);
+        let incarnation = u64::from_le_bytes(scope[4..].try_into()?);
+        // Owned backend/worker clones keep the native recovery mutex if this
+        // caller is cancelled while a real read is still in progress.
+        let store = super::super::backend::guarded(raw, &self.catalog)?;
+        let restored = crate::restore::state_at_known_tip(
+            &store,
+            shard,
+            crate::restore::ShippedTip {
+                incarnation,
+                last_index: before.log.index,
+            },
+        )
+        .await?;
+        anyhow::ensure!(
+            restored.state.last_applied == Some(before.log),
+            "native recovery boundary differs from independent primary witness"
+        );
+        anyhow::ensure!(
+            append.primary_witness().await? == Some(before),
+            "native recovery primary changed during replay"
+        );
+        Ok(restored)
+    }
+
     pub(in crate::storage::custody) async fn abort(self) -> anyhow::Result<()> {
         let gate = self.catalog.acquire().await?;
         tokio::task::spawn_blocking(move || {

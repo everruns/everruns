@@ -153,7 +153,6 @@ async fn actual_node_api_archives_and_restores_without_any_original_local_files(
         .unwrap();
     node.shared.set_leading(false);
     node.raft.shutdown().await.unwrap();
-    let view = node.shared.store.clone();
     drop(node);
     assert!(
         Node::start(cfg.clone(), Arc::new(crate::StandardHost::new()))
@@ -162,21 +161,30 @@ async fn actual_node_api_archives_and_restores_without_any_original_local_files(
         "the ordinary legacy path cannot silently open a native cache"
     );
     data.close().unwrap();
+    let frozen = catalog.freeze().await.unwrap();
+    let view = backend::guarded(
+        &cfg.store,
+        &Catalog::open(&primary.path().join(".custody")).unwrap(),
+    )
+    .unwrap();
     for _ in 0..2 {
-        let restored = crate::restore::state_at_known_tip(
-            &view,
-            0,
-            crate::restore::ShippedTip {
-                incarnation: 0,
-                last_index: last,
-            },
-        )
-        .await
-        .unwrap();
+        let restored = frozen.restore_prefix(&cfg.store).await.unwrap();
+        assert_eq!(restored.last, last);
         assert_eq!(restored.state.feed.acked, (73, 0));
         assert_eq!(restored.state.sessions[&session].segments, [segment]);
         assert_eq!(view.load(session, &[segment], 1, 1).await.unwrap().len(), 1);
     }
+    // A missing FINAL range is not a quiet shard: the independent catalogue
+    // still witnesses its successful publication. Preserve and put back only
+    // this disposable fixture's WAL, then prove repeat recovery.
+    let log = primary.path().join("shards/0/log");
+    let preserved = primary.path().join("fixture-preserved-log");
+    std::fs::rename(&log, &preserved).unwrap();
+    assert!(frozen.restore_prefix(&cfg.store).await.is_err());
+    std::fs::rename(preserved, log).unwrap();
+    assert_eq!(frozen.restore_prefix(&cfg.store).await.unwrap().last, last);
+    assert!(catalog.actor(1).await.is_err());
+    frozen.abort().await.unwrap();
     drop(view);
     let replacement = private_dir();
     let fresh_cfg = config(
