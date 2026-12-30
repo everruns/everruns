@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { ChatWorkspace } from "@/components/chat/chat-workspace";
+import { ChatWorkspaceContext } from "@/components/chat/chat-workspace-context";
+import { RunCard } from "@/components/chat/run-card";
 import type { Session, SessionTask } from "@/lib/api/types";
 import type { PublishedAgentView } from "@everruns/generative-ui";
 
@@ -428,4 +430,38 @@ it("shows a new side chat draft beside the page with the pane's header actions",
   fireEvent.click(screen.getByRole("button", { name: "Send first message" }));
   expect(onNewChatCreated).toHaveBeenCalledWith("side_new");
   expect(mockPush).not.toHaveBeenCalled();
+});
+
+describe("RunCard", () => {
+  const runCardTask = {
+    id: "task_one",
+    session_id: "session_main",
+    display_name: "Work",
+    kind: "external_agent",
+    state: "running",
+  } as SessionTask;
+
+  it("opens the chat's work in its Threads panel", () => {
+    const openTask = jest.fn();
+    render(
+      <ChatWorkspaceContext.Provider value={{ sessionId: "session_main", openTask }}>
+        <RunCard run={{ task: runCardTask, subagentCount: 0 }} now={0} />
+      </ChatWorkspaceContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "View thread" }));
+    expect(openTask).toHaveBeenCalledWith(runCardTask);
+  });
+
+  it("keeps recording navigation outside the adopted permanent conversation", () => {
+    render(
+      <ChatWorkspaceContext.Provider value={{ sessionId: "session_other", openTask: jest.fn() }}>
+        <RunCard run={{ task: runCardTask, subagentCount: 0 }} now={0} />
+      </ChatWorkspaceContext.Provider>,
+    );
+    expect(screen.getByRole("link", { name: "Open session" })).toHaveAttribute(
+      "href",
+      "/sessions/session_main/resources",
+    );
+    expect(screen.queryByRole("button", { name: "View thread" })).not.toBeInTheDocument();
+  });
 });
