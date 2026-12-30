@@ -216,3 +216,34 @@ async fn actor_slot_replacement_and_symlinks_cannot_preserve_live_ownership() {
     assert!(catalog.actor(3).await.is_err());
     assert_eq!(std::fs::read(external).unwrap(), b"preserve");
 }
+
+#[tokio::test]
+async fn guarded_wal_owner_cannot_silently_change_its_native_stream() {
+    let root = tempfile::tempdir().unwrap();
+    let catalog = Catalog::create(&root.path().join(".custody"))
+        .unwrap()
+        .scoped(0, 0);
+    let actor = catalog.actor(1).await.unwrap();
+    let token = actor.token();
+    let owned = crate::storage::custody::AppendCustody::new(catalog.clone())
+        .with_actor(actor.clone())
+        .unwrap();
+    assert_eq!(owned.actor().unwrap().token(), token);
+    assert!(
+        catalog
+            .clone()
+            .scoped(0, 1)
+            .with_actor(actor.clone())
+            .is_err()
+    );
+    let bound = catalog.clone().with_actor(actor.clone()).unwrap();
+    assert!(bound.clone().scoped(1, 0).gate().is_err());
+    drop(actor);
+    assert!(
+        catalog.actor(1).await.is_err(),
+        "WAL custody retains the actual owner lease"
+    );
+    drop(owned);
+    drop(bound);
+    assert_ne!(catalog.actor(1).await.unwrap().token(), token);
+}

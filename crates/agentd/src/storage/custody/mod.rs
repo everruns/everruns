@@ -34,3 +34,14 @@ pub(crate) use append::AppendCustody;
 mod lifecycle_tests;
 #[cfg(test)]
 mod purge_tests;
+
+#[cfg(test)]
+pub(crate) async fn transport_test_actors(root: &std::path::Path) -> (Actor, Actor) {
+    let catalog = catalog::Catalog::create(&root.join(".custody"))
+        .unwrap()
+        .scoped(0, 0);
+    (
+        catalog.actor(1).await.unwrap(),
+        catalog.actor(2).await.unwrap(),
+    )
+}

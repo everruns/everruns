@@ -82,7 +82,10 @@ async fn admit_weak<O: Send + Sync + 'static>(
     mut request: Request,
     next: Next,
 ) -> Response {
-    let weight = if request.uri().path() == "/raft/snapshot" {
+    let weight = if matches!(
+        request.uri().path(),
+        "/raft/snapshot" | "/raft/custody-v1/snapshot"
+    ) {
         2
     } else {
         1

@@ -34,6 +34,7 @@ pub(super) struct Catalog {
     waiters: std::sync::Arc<tokio::sync::Semaphore>,
     scope: Option<[u8; 12]>,
     archive_scan: std::sync::Arc<std::sync::Mutex<super::staging::Scan>>,
+    owner: Option<Actor>,
 }
 
 /// Process-shared gate, retained across durable queued registration and the
@@ -49,6 +50,7 @@ pub(super) struct Gate {
     scope: Option<[u8; 12]>,
     pub(in crate::storage::custody) archive_scan:
         std::sync::Arc<std::sync::Mutex<super::staging::Scan>>,
+    owner: Option<Actor>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,6 +102,7 @@ impl Catalog {
             waiters: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
             scope: None,
             archive_scan: Default::default(),
+            owner: None,
         };
         for name in ["gate", "catalog.db"] {
             OpenOptions::new()
@@ -173,6 +176,7 @@ impl Catalog {
             waiters: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
             scope: None,
             archive_scan: Default::default(),
+            owner: None,
         };
         let gate = catalog.gate()?;
         catalog.binding = Some(gate.identity()?);
@@ -264,6 +268,7 @@ impl Catalog {
             _permit: None,
             scope: self.scope,
             archive_scan: self.archive_scan.clone(),
+            owner: self.owner.clone(),
         };
         if validate {
             gate.identity()?;
@@ -289,6 +294,14 @@ impl Gate {
         Ok(())
     }
     fn identity(&self) -> anyhow::Result<([u8; 16], i64)> {
+        if let Some(owner) = &self.owner {
+            owner.check_owned()?;
+            anyhow::ensure!(
+                self.scope
+                    .is_some_and(|scope| owner.token().matches_scope(scope)),
+                "native actor stream changed"
+            );
+        }
         self.anchors.check(&self.directory)?;
         let (store, epoch): (Vec<u8>, i64) =
             self.db

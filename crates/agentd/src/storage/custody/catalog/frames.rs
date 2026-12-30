@@ -83,12 +83,10 @@ impl Gate {
         &self,
     ) -> anyhow::Result<([u8; 16], i64, [u8; 12])> {
         let (store, epoch) = self.identity()?;
-        Ok((
-            store,
-            epoch,
-            self.scope
-                .ok_or_else(|| anyhow::anyhow!("custody frame producer has no stream scope"))?,
-        ))
+        let scope = self
+            .scope
+            .ok_or_else(|| anyhow::anyhow!("custody frame producer has no stream scope"))?;
+        Ok((store, epoch, scope))
     }
 
     /// Preparation remains non-admitted if this step fails or is interrupted.

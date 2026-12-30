@@ -269,11 +269,13 @@ impl Node {
         .validate()?;
         let shard_token = crate::node_control::shard_link_token(cfg.control_plane.as_ref());
         let raft_threads = crate::network::Isolation::new(cfg.raft_port_offset)?;
-        let (id, network, log) = (
-            cfg.node_id,
-            Network::new(cfg.raft_port_offset, shard_token.clone()),
-            wal.clone(),
-        );
+        let network = Network::new(cfg.raft_port_offset, shard_token.clone());
+        #[cfg(unix)]
+        let network = match wal.custody().and_then(|custody| custody.actor()).cloned() {
+            Some(actor) => network.with_actor(actor),
+            None => network,
+        };
+        let (id, network, log) = (cfg.node_id, network, wal.clone());
         let raft = raft_threads
             .run(async move { Raft::new(id, Arc::new(config), network, log, sm).await })
             .await??;

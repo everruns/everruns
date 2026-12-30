@@ -57,6 +57,8 @@ fn fixture() -> (
     let bulk = axum::Router::new()
         .route("/raft/append", post(held))
         .route("/raft/snapshot", post(held))
+        .route("/raft/custody-v1/append", post(held))
+        .route("/raft/custody-v1/snapshot", post(held))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             admission,
@@ -370,5 +372,24 @@ async fn parsed_body_cannot_dispatch_after_stop_while_another_owner_keeps_node_a
     assert!(
         received.try_recv().is_err(),
         "closed owner must fence dispatch, even with a live Node"
+    );
+}
+
+#[tokio::test]
+async fn versioned_snapshot_still_owns_both_bulk_slots() {
+    let (app, state, mut received, _owner, _node) = fixture();
+    let snapshot = tokio::spawn(
+        app.clone()
+            .oneshot(request("/raft/custody-v1/snapshot", Body::from("{}"))),
+    );
+    entered(&mut received).await;
+    assert_eq!(state.slots.available_permits(), 0);
+    refused_without_read(&app, "/raft/custody-v1/append").await;
+    refused_without_read(&app, "/raft/custody-v1/snapshot").await;
+    controls_available(&app).await;
+    state.release.add_permits(1);
+    assert_eq!(
+        snapshot.await.unwrap().unwrap().status(),
+        StatusCode::NO_CONTENT
     );
 }

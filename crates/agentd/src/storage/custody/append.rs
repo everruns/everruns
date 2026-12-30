@@ -7,6 +7,16 @@ pub(crate) struct AppendCustody {
     catalog: Catalog,
 }
 impl AppendCustody {
+    pub(crate) fn actor(&self) -> Option<&super::Actor> {
+        self.catalog.owner()
+    }
+    pub(in crate::storage::custody) fn with_actor(
+        mut self,
+        actor: super::Actor,
+    ) -> anyhow::Result<Self> {
+        self.catalog = self.catalog.with_actor(actor)?;
+        Ok(self)
+    }
     pub(super) fn new(catalog: Catalog) -> Self {
         Self { catalog }
     }

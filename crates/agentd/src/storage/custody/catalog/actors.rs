@@ -27,6 +27,7 @@ impl std::fmt::Debug for ActorToken {
     }
 }
 impl ActorToken {
+    pub(crate) const MAX_BYTES: usize = MAX_TOKEN;
     pub(crate) fn encode(self) -> anyhow::Result<String> {
         Ok(serde_json::to_string(&self)?)
     }
@@ -41,6 +42,9 @@ impl ActorToken {
     }
     pub(crate) fn node_id(self) -> u64 {
         self.node
+    }
+    pub(in crate::storage::custody) fn matches_scope(self, scope: [u8; 12]) -> bool {
+        self.scope == scope
     }
     fn slot(self) -> String {
         format!(
@@ -64,6 +68,25 @@ pub(crate) struct Actor {
 }
 
 impl Catalog {
+    pub(in crate::storage::custody) fn with_actor(mut self, actor: Actor) -> anyhow::Result<Self> {
+        {
+            let gate = self.gate()?;
+            let (id, epoch, scope) = gate.frame_identity()?;
+            let token = actor.token();
+            actor.check_owned()?;
+            anyhow::ensure!(
+                token.logical == (id, epoch)
+                    && token.scope == scope
+                    && token.native == gate.anchors.fingerprint(),
+                "native actor belongs to a different catalogue stream"
+            );
+        }
+        self.owner = Some(actor);
+        Ok(self)
+    }
+    pub(in crate::storage::custody) fn owner(&self) -> Option<&Actor> {
+        self.owner.as_ref()
+    }
     pub(in crate::storage::custody) async fn actor(&self, node: u64) -> anyhow::Result<Actor> {
         let gate = self.acquire().await?;
         tokio::task::spawn_blocking(move || gate.actor(node)).await?
@@ -204,6 +227,20 @@ impl Actor {
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
             actor.observe(token)
+        })
+        .await?
+    }
+    pub(crate) async fn try_observe_async(
+        &self,
+        token: ActorToken,
+    ) -> anyhow::Result<Option<bool>> {
+        let Ok(permit) = self.observers.clone().try_acquire_owned() else {
+            return Ok(None);
+        };
+        let actor = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            actor.observe(token).map(Some)
         })
         .await?
     }
