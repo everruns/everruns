@@ -120,7 +120,7 @@ pub(super) async fn put_with_mode(
             }
         }
         gate.stage_pin(&store, &name, &bytes, sha, kind, &packs)?;
-        let stamp = LocalObjects::open(&store)?.publish(&name, &bytes.into(), sha)?;
+        let stamp = LocalObjects::open(&store)?.publish(&gate, &name, &bytes.into(), sha)?;
         gate.pin_live(&name, sha, stamp.modified_ms()?)
     })
     .await?

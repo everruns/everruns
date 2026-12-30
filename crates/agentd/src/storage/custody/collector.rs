@@ -20,6 +20,15 @@ pub(super) async fn packs(
             .archive_scan
             .lock()
             .map_err(|_| anyhow::anyhow!("archive scan poisoned"))?;
+        let scratch = scan.scratch.reap(&gate, 128)?;
+        if scratch.removed > 0 || scratch.unknown > 0 {
+            tracing::info!(
+                removed = scratch.removed,
+                unqualified = scratch.unknown,
+                unlinked_logical_bytes = scratch.unlinked_logical_bytes,
+                "unselected publication scratch cleanup"
+            );
+        }
         let staging = scan.reap(&gate, &local, 128)?;
         if staging.removed > 0 || staging.unknown > 0 {
             tracing::info!(

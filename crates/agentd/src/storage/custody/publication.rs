@@ -91,7 +91,7 @@ pub(super) async fn log(
             entries: &entries,
             entry_hashes: &encoded.entry_hashes,
         })?;
-        let stamp = objects.publish(&key, &encoded.payload, encoded.sha256)?;
+        let stamp = objects.publish(&gate, &key, &encoded.payload, encoded.sha256)?;
         gate.source_live(&key, encoded.sha256, stamp.modified_ms()?)?;
         Ok::<_, anyhow::Error>(())
     })

@@ -12,6 +12,7 @@ pub(super) struct Scan {
     root: Option<(u64, u64)>,
     entries: Option<ReadDir>,
     retirement_after: Option<String>,
+    pub(super) scratch: super::scratch::Scan,
     #[cfg(test)]
     crash_after_unlink: bool,
     #[cfg(test)]

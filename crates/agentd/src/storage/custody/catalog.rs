@@ -20,6 +20,7 @@ mod fences;
 mod frames;
 mod objects;
 mod pins;
+mod scratch;
 mod selection;
 mod sources;
 mod staging;
@@ -90,7 +91,7 @@ impl Catalog {
         // A partially prepared generation must not be mistaken for an active
         // one. Never repair or replace an existing directory during opening.
         std::fs::DirBuilder::new().mode(0o700).create(directory)?;
-        for name in ["dispatch", "actors"] {
+        for name in ["dispatch", "actors", super::scratch::DIRECTORY] {
             std::fs::DirBuilder::new()
                 .mode(0o700)
                 .create(directory.join(name))?;

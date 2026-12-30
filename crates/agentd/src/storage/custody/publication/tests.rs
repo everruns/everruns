@@ -41,7 +41,7 @@ async fn interrupted_publication_survives_reopen_and_conflicting_retry_never_cle
     assert!(gate.transfer(id, 3).is_err(), "pending is not published");
     LocalObjects::open(&store)
         .unwrap()
-        .publish(&key, &encoded.payload, hash)
+        .publish(&gate, &key, &encoded.payload, hash)
         .unwrap();
     // Crash boundary: file is durable but source_live transaction has not run.
     drop(gate);
@@ -128,18 +128,21 @@ async fn native_publication_is_create_only_and_cleans_its_own_staging_on_conflic
     let root = tempfile::tempdir().unwrap();
     let store = Store::open(url::Url::from_directory_path(root.path()).unwrap().as_str()).unwrap();
     let objects = LocalObjects::open(&store).unwrap();
+    let catalog = Catalog::create(&root.path().join(".custody")).unwrap();
+    let gate = catalog.gate().unwrap();
     let first = object_store::PutPayload::from(b"first bytes".to_vec());
     let hash = Sha256::digest(b"first bytes").into();
     objects
-        .publish("shards/0/log/i0/fixture.json", &first, hash)
+        .publish(&gate, "shards/0/log/i0/fixture.json", &first, hash)
         .unwrap();
     objects
-        .publish("shards/0/log/i0/fixture.json", &first, hash)
+        .publish(&gate, "shards/0/log/i0/fixture.json", &first, hash)
         .unwrap();
     let second = object_store::PutPayload::from(b"other bytes".to_vec());
     assert!(
         objects
             .publish(
+                &gate,
                 "shards/0/log/i0/fixture.json",
                 &second,
                 Sha256::digest(b"other bytes").into()

@@ -117,7 +117,7 @@ async fn interrupted_pin_metadata_is_reconciled_from_exact_physical_publication_
         if published {
             LocalObjects::open(&store)
                 .unwrap()
-                .publish(&name, &bytes.into(), sha)
+                .publish(&gate, &name, &bytes.into(), sha)
                 .unwrap();
         }
         drop(gate);

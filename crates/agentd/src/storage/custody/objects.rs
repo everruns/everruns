@@ -180,28 +180,15 @@ impl LocalObjects {
     /// link/fsync/readback finishes even if its async caller was cancelled.
     pub(super) fn publish(
         &self,
+        gate: &Gate,
         key: &str,
         payload: &object_store::PutPayload,
         expected: [u8; 32],
     ) -> anyhow::Result<Stamp> {
+        gate.require_root_file(&self.root)?;
         let (parent, name) = self.parent_inner(key, true)?;
-        let staging = CString::new(format!(".custody-{}.tmp", uuid::Uuid::new_v4()))?;
-        let fd = unsafe {
-            libc::openat(
-                parent.as_raw_fd(),
-                staging.as_ptr(),
-                libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-                0o600,
-            )
-        };
-        if fd == -1 {
-            return Err(std::io::Error::last_os_error().into());
-        }
-        let temp = Temporary {
-            parent: &parent,
-            name: staging,
-        };
-        let mut file = unsafe { File::from_raw_fd(fd) };
+        let temp = super::scratch::Scratch::new(gate)?;
+        let mut file = temp.file();
         let mut hash = Sha256::new();
         for bytes in payload.iter() {
             file.write_all(bytes)?;
@@ -214,8 +201,8 @@ impl LocalObjects {
         file.sync_all()?;
         let linked = unsafe {
             libc::linkat(
-                parent.as_raw_fd(),
-                temp.name.as_ptr(),
+                temp.parent().as_raw_fd(),
+                temp.name().as_ptr(),
                 parent.as_raw_fd(),
                 name.as_ptr(),
                 0,
@@ -228,7 +215,7 @@ impl LocalObjects {
         }
         parent.sync_all()?;
         let before = self.verify(key, payload.content_length() as u64, expected)?;
-        drop(temp);
+        temp.finish()?;
         parent.sync_all()?;
         Ok(before)
     }
@@ -290,18 +277,6 @@ impl LocalObjects {
         }
         parent.sync_all()?;
         Ok(true)
-    }
-}
-
-struct Temporary<'a> {
-    parent: &'a File,
-    name: CString,
-}
-impl Drop for Temporary<'_> {
-    fn drop(&mut self) {
-        // Only this operation's unique, create-new staging name is removed.
-        // Crash leftovers are unselected files, not a reason to clear roots.
-        unsafe { libc::unlinkat(self.parent.as_raw_fd(), self.name.as_ptr(), 0) };
     }
 }
 

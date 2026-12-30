@@ -3,6 +3,7 @@ use crate::packs::PackId;
 use crate::state::SessionState;
 use crate::store::SegRef;
 use everruns_contracts::typed_id::SessionId;
+use std::os::unix::fs::DirBuilderExt;
 
 #[test]
 fn actual_producer_encoding_registers_large_mixed_closure_and_preserves_wire_bytes() {
@@ -130,6 +131,10 @@ fn durable_metadata_uses_logical_keys_after_primary_root_relocation() {
     std::fs::create_dir(&copy).unwrap();
     std::fs::create_dir(copy.join("dispatch")).unwrap();
     std::fs::create_dir(copy.join("actors")).unwrap();
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(copy.join("publications-v1"))
+        .unwrap();
     for name in ["catalog.db", "gate"] {
         std::fs::copy(original.join(name), copy.join(name)).unwrap();
     }

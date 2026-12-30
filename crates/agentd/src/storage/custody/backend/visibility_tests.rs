@@ -29,7 +29,7 @@ async fn linked_but_uncommitted_wal_is_neither_visible_nor_a_resume_receipt() {
     .unwrap();
     LocalObjects::open(&raw)
         .unwrap()
-        .publish(&name, &encoded.payload, encoded.sha256)
+        .publish(&gate, &name, &encoded.payload, encoded.sha256)
         .unwrap();
     drop(gate); // crash after linking and before the live metadata transaction
     assert_eq!(raw.shipped(0, 0).await.unwrap(), [(0, 0)]);

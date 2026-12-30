@@ -30,6 +30,7 @@ mod checkpoints;
 mod snapshot;
 pub(crate) use checkpoints::Checkpoints;
 pub(crate) use snapshot::Captured as CapturedCheckpoint;
+mod scratch;
 mod staging;
 pub(crate) use append::AppendCustody;
 

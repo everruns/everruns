@@ -64,6 +64,7 @@ pub(super) struct Anchors {
     database: Id,
     dispatch: Id,
     actors: Id,
+    scratch: Id,
 }
 impl Anchors {
     pub(super) fn capture(directory: &Path) -> anyhow::Result<Self> {
@@ -79,6 +80,7 @@ impl Anchors {
             database: Id::capture(&directory.join("catalog.db"), false)?,
             dispatch: Id::capture(&directory.join("dispatch"), true)?,
             actors: Id::capture(&directory.join("actors"), true)?,
+            scratch: Id::capture(&directory.join(super::super::scratch::DIRECTORY), true)?,
         };
         anyhow::ensure!(
             [
@@ -86,7 +88,8 @@ impl Anchors {
                 value.gate,
                 value.database,
                 value.dispatch,
-                value.actors
+                value.actors,
+                value.scratch
             ]
             .iter()
             .all(|id| id.device == root.device),
@@ -105,7 +108,17 @@ impl Anchors {
         self.gate.check(&directory.join("gate"), false)?;
         self.database.check(&directory.join("catalog.db"), false)?;
         self.dispatch.check(&directory.join("dispatch"), true)?;
-        self.actors.check(&directory.join("actors"), true)
+        self.actors.check(&directory.join("actors"), true)?;
+        self.scratch
+            .check(&directory.join(super::super::scratch::DIRECTORY), true)
+    }
+
+    pub(super) fn require_root(self, file: &File) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.root == Id::metadata(&file.metadata()?, true)?,
+            "custody object root differs"
+        );
+        Ok(())
     }
 
     pub(super) fn fingerprint(self) -> [u8; 32] {
@@ -119,6 +132,7 @@ impl Anchors {
             self.database,
             self.dispatch,
             self.actors,
+            self.scratch,
         ] {
             hash.update(id.device.to_le_bytes());
             hash.update(id.inode.to_le_bytes());

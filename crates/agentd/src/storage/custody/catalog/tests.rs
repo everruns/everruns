@@ -18,6 +18,7 @@ fn a_live_catalogue_handle_cannot_rebind_to_copied_metadata_or_a_replaced_lock_d
         "catalog.db",
         "dispatch",
         "actors",
+        "publications-v1",
     ] {
         let parent = tempfile::tempdir().unwrap();
         let primary = parent.path().join("primary");
@@ -40,6 +41,10 @@ fn a_live_catalogue_handle_cannot_rebind_to_copied_metadata_or_a_replaced_lock_d
                 .unwrap();
                 std::fs::create_dir_all(metadata.join("dispatch")).unwrap();
                 std::fs::create_dir(metadata.join("actors")).unwrap();
+                std::fs::DirBuilder::new()
+                    .mode(0o700)
+                    .create(metadata.join("publications-v1"))
+                    .unwrap();
                 let origin = if replaced == "root" {
                     saved.join(".custody")
                 } else {
@@ -49,7 +54,7 @@ fn a_live_catalogue_handle_cannot_rebind_to_copied_metadata_or_a_replaced_lock_d
                     std::fs::copy(origin.join(name), metadata.join(name)).unwrap();
                 }
             }
-            "dispatch" | "actors" => {
+            "dispatch" | "actors" | "publications-v1" => {
                 std::fs::rename(metadata.join(replaced), &saved).unwrap();
                 std::fs::create_dir(metadata.join(replaced)).unwrap();
             }

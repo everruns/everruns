@@ -161,7 +161,6 @@ impl ObjectStore for Managed {
             let source = self.source.clone();
             let create = matches!(opts.mode, PutMode::Create);
             tokio::task::spawn_blocking(move || {
-                let _gate = gate;
                 if create {
                     match tokio::runtime::Handle::current()
                         .block_on(source.inner.head(&source.key(&name)))
@@ -181,7 +180,7 @@ impl ObjectStore for Managed {
                     hash.update(bytes);
                 }
                 LocalObjects::open(&source)
-                    .and_then(|local| local.publish(&name, &payload, hash.finalize().into()))
+                    .and_then(|local| local.publish(&gate, &name, &payload, hash.finalize().into()))
                     .map_err(failed)?;
                 Ok(())
             })
