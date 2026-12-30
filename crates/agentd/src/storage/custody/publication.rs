@@ -104,8 +104,9 @@ pub(super) async fn log(
 pub(super) async fn snapshot(
     catalog: &Catalog,
     store: &Store,
-    captured: super::snapshot::Captured,
+    captured: impl Into<std::sync::Arc<super::snapshot::Captured>> + Send,
 ) -> anyhow::Result<crate::restore_points::SnapshotCopy> {
+    let captured = captured.into();
     let shard = u32::from_le_bytes(captured.binding.2[..4].try_into()?);
     let incarnation = u64::from_le_bytes(captured.binding.2[4..].try_into()?);
     let index = captured
@@ -127,7 +128,7 @@ pub(super) async fn snapshot(
     let runtime = tokio::runtime::Handle::current();
     tokio::task::spawn_blocking(move || {
         let mut gate = gate;
-        let ticket = gate.stage_base(&store, &target, captured, 65_536)?;
+        let ticket = gate.stage_base(&store, &target, &captured, 65_536)?;
         let copy = runtime.block_on(store.publish_compressed_snapshot(
             shard,
             &id,

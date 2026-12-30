@@ -153,3 +153,46 @@ async fn native_publication_is_create_only_and_cleans_its_own_staging_on_conflic
         b"first bytes"
     );
 }
+
+#[tokio::test]
+async fn frozen_archive_witness_retries_after_outage_without_reencoding() {
+    let root = tempfile::tempdir().unwrap();
+    let local = tempfile::tempdir().unwrap();
+    let store = Store::open(url::Url::from_directory_path(root.path()).unwrap().as_str()).unwrap();
+    let catalog = Catalog::create(&root.path().join(".custody"))
+        .unwrap()
+        .scoped(0, 0);
+    let state = crate::state::ShardState {
+        last_applied: Some(openraft::LogId::new(
+            openraft::CommittedLeaderId::new(1, 1),
+            9,
+        )),
+        ..Default::default()
+    };
+    let meta = crate::sm::Meta {
+        last_log_id: state.last_applied,
+        last_membership: state.membership.clone(),
+        snapshot_id: "frozen-retry".into(),
+    };
+    let context =
+        super::super::snapshot::prepare(&catalog.gate().unwrap(), 0, &state, 100, 10, 1024)
+            .unwrap();
+    let captured = std::sync::Arc::new(context.write(local.path(), &meta).unwrap());
+    let original = std::fs::read(local.path().join("current.snap")).unwrap();
+    let (faulty, faults) = store.clone().with_test_faults("get::503:100").unwrap();
+    assert!(snapshot(&catalog, &faulty, captured.clone()).await.is_err());
+    assert!(faults.remaining() < 100);
+    assert!(store.snapshot_copies(0).await.unwrap().is_empty());
+    // The local name has disappeared; retry must use its retained exact file
+    // and paged witness, not reopen a name or regenerate mutable state.
+    std::fs::remove_file(local.path().join("current.snap")).unwrap();
+    let published = snapshot(&catalog, &store, captured.clone()).await.unwrap();
+    assert_eq!(
+        snapshot(&catalog, &store, captured).await.unwrap(),
+        published
+    );
+    let bytes = store.get_snapshot(&published).await.unwrap();
+    assert_eq!(bytes.as_ref(), original);
+    let restored = crate::sm::decode_archived_reader(std::io::Cursor::new(bytes)).unwrap();
+    assert_eq!(restored.last_applied, meta.last_log_id);
+}

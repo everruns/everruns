@@ -246,7 +246,7 @@ fn encode_scoped<T: Serialize + ?Sized, W: Write>(
         "legacy segment context differs"
     );
     Ok(Prepared {
-        spool: builder.spool,
+        spool: std::sync::Mutex::new(builder.spool),
         manifest: Manifest {
             version: VERSION,
             source_sha256: output.hash.finalize().into(),

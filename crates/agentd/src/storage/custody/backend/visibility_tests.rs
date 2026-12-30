@@ -130,7 +130,7 @@ async fn pending_archives_and_sidecars_are_hidden_until_verified_base_selection(
     let ticket = catalog
         .gate()
         .unwrap()
-        .stage_base(&raw, &target, captured, 100)
+        .stage_base(&raw, &target, &captured, 100)
         .unwrap();
     let physical = raw
         .publish_compressed_snapshot(0, &meta.snapshot_id, &ticket.packs, prepared)

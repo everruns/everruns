@@ -164,7 +164,7 @@ impl Manifest {
 /// Private unlinked spool; neither the encoded source nor all refs are held.
 /// Dropping it abandons the preparation without publishing a root.
 pub struct Prepared {
-    spool: File,
+    spool: std::sync::Mutex<File>,
     manifest: Manifest,
 }
 
@@ -176,20 +176,31 @@ impl Prepared {
     /// Visit a private preparation without publishing pages. No source bytes or
     /// complete reference vector are buffered. Discard visited refs on error;
     /// this enumeration alone is not custody or authority to collect.
-    pub fn visit(
-        mut self,
+    pub fn visit(self, visit: impl FnMut(PackId) -> anyhow::Result<()>) -> anyhow::Result<()> {
+        self.visit_ref(visit)
+    }
+
+    /// Retry the same frozen encoding without serializing its state again.
+    /// One bounded page at a time; the private cursor cannot race another
+    /// archive attempt sharing this witness.
+    pub(crate) fn visit_ref(
+        &self,
         mut visit: impl FnMut(PackId) -> anyhow::Result<()>,
     ) -> anyhow::Result<()> {
-        self.spool.seek(SeekFrom::Start(0))?;
+        let mut spool = self
+            .spool
+            .lock()
+            .map_err(|_| anyhow::anyhow!("manifest cursor poisoned"))?;
+        spool.seek(SeekFrom::Start(0))?;
         let mut previous = None;
         let mut references = 0;
         for _ in 0..self.manifest.pages {
             let mut length = [0; 4];
-            self.spool.read_exact(&mut length)?;
+            spool.read_exact(&mut length)?;
             let length = u32::from_le_bytes(length) as usize;
             anyhow::ensure!(length <= PAGE_BYTES, "manifest spool page too large");
             let mut bytes = vec![0; length];
-            self.spool.read_exact(&mut bytes)?;
+            spool.read_exact(&mut bytes)?;
             let page: Page = serde_json::from_slice(&bytes)
                 .map_err(|_| anyhow::anyhow!("invalid manifest spool schema"))?;
             anyhow::ensure!(
@@ -205,7 +216,7 @@ impl Prepared {
         }
         let mut extra = [0];
         anyhow::ensure!(
-            self.spool.read(&mut extra)? == 0
+            spool.read(&mut extra)? == 0
                 && previous == self.manifest.tail
                 && references == self.manifest.references,
             "manifest spool length or count differs"
@@ -216,16 +227,20 @@ impl Prepared {
     /// Publish pages create-only, verifying bytes even after an ambiguous
     /// previous write. A root is returned only after every page is readable.
     /// Interrupted writes may leave unselected pages: no TTL or GC is added.
-    pub async fn publish(mut self, store: &Store) -> anyhow::Result<Manifest> {
-        self.spool.seek(SeekFrom::Start(0))?;
+    pub async fn publish(self, store: &Store) -> anyhow::Result<Manifest> {
+        let mut spool = self
+            .spool
+            .into_inner()
+            .map_err(|_| anyhow::anyhow!("manifest cursor poisoned"))?;
+        spool.seek(SeekFrom::Start(0))?;
         let mut previous = None;
         for _ in 0..self.manifest.pages {
             let mut length = [0; 4];
-            self.spool.read_exact(&mut length)?;
+            spool.read_exact(&mut length)?;
             let length = u32::from_le_bytes(length) as usize;
             anyhow::ensure!(length <= PAGE_BYTES, "manifest spool page too large");
             let mut bytes = vec![0; length];
-            self.spool.read_exact(&mut bytes)?;
+            spool.read_exact(&mut bytes)?;
             let page: Page = serde_json::from_slice(&bytes)
                 .map_err(|_| anyhow::anyhow!("invalid manifest spool schema"))?;
             anyhow::ensure!(page.previous == previous, "manifest spool chain differs");
@@ -256,7 +271,7 @@ impl Prepared {
         }
         let mut extra = [0];
         anyhow::ensure!(
-            self.spool.read(&mut extra)? == 0 && previous == self.manifest.tail,
+            spool.read(&mut extra)? == 0 && previous == self.manifest.tail,
             "manifest spool length differs"
         );
         Ok(self.manifest)

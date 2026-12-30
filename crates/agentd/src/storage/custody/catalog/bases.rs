@@ -41,7 +41,7 @@ impl Gate {
         &mut self,
         store: &Store,
         copy: &SnapshotCopy,
-        captured: Captured,
+        captured: &Captured,
         max_objects: usize,
     ) -> anyhow::Result<BaseTicket> {
         self.require_store(store)?;
@@ -55,7 +55,7 @@ impl Gate {
             file: _,
         } = captured;
         anyhow::ensure!(
-            self.frame_identity()? == binding,
+            self.frame_identity()? == *binding,
             "snapshot custody generation changed"
         );
         let log = meta
@@ -64,7 +64,7 @@ impl Gate {
         let shard = u32::from_le_bytes(binding.2[..4].try_into()?);
         let inc = u64::from_le_bytes(binding.2[4..].try_into()?);
         anyhow::ensure!(
-            copy.inc == inc && copy.index == log.index && copy.clock_ms == clock_ms,
+            copy.inc == inc && copy.index == log.index && copy.clock_ms == *clock_ms,
             "archive/base boundary differs"
         );
         let name = super::super::relative(store, &copy.key)?;
@@ -110,7 +110,7 @@ impl Gate {
             remaining: max_objects,
         };
         let mut named = std::collections::BTreeSet::new();
-        packs.visit(|pack| {
+        packs.visit_ref(|pack| {
             refs.object(super::super::relative(store, &store.pack_key(pack))?)?;
             named.insert(pack);
             Ok(())
@@ -126,7 +126,7 @@ impl Gate {
                 matches!(phase, 1 | 2 | 3 | 4),
                 "snapshot parent is not admitted"
             );
-            let terminal = terminal(&tx, id, phase, log)?;
+            let terminal = terminal(&tx, *id, phase, log)?;
             tx.execute(
                 "INSERT OR IGNORE INTO base_parents VALUES(?1,?2,?3,?4,?5)",
                 params![

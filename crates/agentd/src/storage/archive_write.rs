@@ -5,7 +5,7 @@
 //! Only a successful publication permits ordinary thinning. Remote/NFS and
 //! all-writer transitions require separate qualification before activation.
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, Read, Write};
 
 use futures::TryStreamExt;
 use object_store::{CopyMode, CopyOptions, ObjectStore, ObjectStoreExt, PutMode, PutOptions};
@@ -15,6 +15,7 @@ use tokio_util::sync::CancellationToken;
 use crate::packs::PackId;
 use crate::restore_points::{SnapshotCopy, snapshot_name};
 use crate::store::Store;
+mod input;
 mod verification;
 
 /// Fully encoded and read back, but not selected or used for retention yet.
@@ -123,18 +124,17 @@ impl Store {
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("local archive backend unavailable"))?;
         let root = backend.path_to_filesystem(&self.key(""))?;
-        let mut source = source.try_clone()?;
+        let source = input::Positioned::new(source.try_clone()?)?;
         let token = CancellationToken::new();
         let _cancel_on_drop = token.clone().drop_guard();
         let cancel = token.clone();
         let (staging, lease, content) =
             tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-                let length = source.metadata()?.len();
+                let length = source.length;
                 anyhow::ensure!(
                     length <= 16 << 30,
                     "compressed archive input exceeds reader limit"
                 );
-                source.seek(SeekFrom::Start(0))?;
                 let mut builder = tempfile::Builder::new();
                 builder.prefix(".archive-stage-");
                 #[cfg(unix)]
