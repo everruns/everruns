@@ -8,13 +8,14 @@ use crate::connection_services::UserConnectionResolver;
 use crate::host::InMemorySessionStorageStore;
 use crate::session_commands::{
     CommandView, SessionCommand, permission_answer, permission_record, prepare,
+    settle_permission_answer,
 };
 use crate::tool_context::ToolContext;
 use chrono::Utc;
 use everruns_contracts::execution_api::{ToolApprovalAnswer, ToolApprovalDecision};
 use everruns_contracts::permissions::{
-    PermissionApprovers, PermissionCatalog, PermissionGroup, PermissionsAnswer, PermissionsQuery,
-    PermissionsRequest, ToolPermission,
+    PERMISSION_ANSWER_OPENS, PermissionApprovers, PermissionCatalog, PermissionGroup,
+    PermissionsAnswer, PermissionsQuery, PermissionsRequest, ToolPermission,
 };
 use everruns_contracts::runtime::session_services::SessionStorageStore;
 use std::sync::Mutex;
@@ -193,6 +194,28 @@ async fn a_declared_permission_asks_and_one_yes_runs_one_call() {
         gate.before_exec(merge("Everruns/SDK", 7), &def, &chat.context)
             .await,
     );
+}
+
+#[tokio::test]
+async fn an_answer_says_that_it_answers_the_request() {
+    let (chat, gate) = (Chat::new(), gate(Value::Null));
+    let def = tool("merge", Some(merge_permission()));
+    let request = held(
+        gate.before_exec(merge("a/app", 7), &def, &chat.context)
+            .await,
+    );
+    for decision in [ToolApprovalDecision::Allow, ToolApprovalDecision::Reject] {
+        let (_, _, said) = settle_permission_answer(
+            "req_1",
+            &request,
+            &ToolApprovalAnswer::new("req_1", decision),
+            None,
+            chat.turn,
+            Utc::now(),
+        )
+        .unwrap();
+        assert!(said.starts_with(PERMISSION_ANSWER_OPENS), "{said}");
+    }
 }
 
 #[tokio::test]

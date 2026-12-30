@@ -25,15 +25,25 @@ pub enum Operation {
     DeleteSchedule,
     SetCapability,
     EditInstructions,
+    ReadSkill,
+    SaveSkill,
+    DeleteSkill,
+    FindPlugins,
+    SetPlugin,
 }
 
 impl Operation {
-    pub const ALL: [Operation; 5] = [
+    pub const ALL: [Operation; 10] = [
         Self::View,
         Self::SaveSchedule,
         Self::DeleteSchedule,
         Self::SetCapability,
         Self::EditInstructions,
+        Self::ReadSkill,
+        Self::SaveSkill,
+        Self::DeleteSkill,
+        Self::FindPlugins,
+        Self::SetPlugin,
     ];
 
     /// The tool's name, which is also the operation's name to a host.
@@ -44,6 +54,11 @@ impl Operation {
             Self::DeleteSchedule => "delete_my_schedule",
             Self::SetCapability => "set_my_capability",
             Self::EditInstructions => "edit_my_instructions",
+            Self::ReadSkill => "read_my_skill",
+            Self::SaveSkill => "save_my_skill",
+            Self::DeleteSkill => "delete_my_skill",
+            Self::FindPlugins => "find_my_plugins",
+            Self::SetPlugin => "set_my_plugin",
         }
     }
 
@@ -53,7 +68,7 @@ impl Operation {
 
     /// Whether it changes something, which only a turn the person started may do.
     pub fn changes(self) -> bool {
-        self != Self::View
+        !matches!(self, Self::View | Self::ReadSkill | Self::FindPlugins)
     }
 
     fn display_name(self) -> &'static str {
@@ -63,13 +78,18 @@ impl Operation {
             Self::DeleteSchedule => "Delete My Schedule",
             Self::SetCapability => "Turn My Capability On or Off",
             Self::EditInstructions => "Edit My Instructions",
+            Self::ReadSkill => "Read My Skill",
+            Self::SaveSkill => "Save My Skill",
+            Self::DeleteSkill => "Delete My Skill",
+            Self::FindPlugins => "Find Plugins for Me",
+            Self::SetPlugin => "Add or Remove My Plugin",
         }
     }
 
     fn description(self) -> &'static str {
         match self {
             Self::View => {
-                "Read how you are set up for the person you are talking to: your capabilities, the instructions and capabilities they added, their schedules, and `capabilities_you_can_change`. Their MCP servers have tools of their own."
+                "Read how you are set up for the person you are talking to: your capabilities, the instructions, skills, plugins and capabilities they added, their schedules, and `capabilities_you_can_change`. Their MCP servers have tools of their own."
             }
             Self::SaveSchedule => {
                 "Create or change a schedule of this person's. When it fires you get `message` as a new turn that runs as them, in your direct messages with them when they are in Slack. The same `name` replaces the schedule they already have. It keeps running until someone deletes it."
@@ -80,6 +100,19 @@ impl Operation {
             }
             Self::EditInstructions => {
                 "Change the instructions this person added for you, for a lasting rule about how you work with them. With `replace`, that exact text is swapped for `text`; without it, `text` is added at the end. The instructions your owner wrote stay as they are. Facts about the person belong in memory, not here."
+            }
+            Self::ReadSkill => {
+                "Read one of this person's skills in full. Do it before you start a job the skill covers. A skill from a plugin may have more files: read one with `file`."
+            }
+            Self::SaveSkill => {
+                "Save how to do a job as a skill of this person's, for every later conversation with them. Write it so it works with no other context. The same `name` replaces the skill they already have."
+            }
+            Self::DeleteSkill => "Delete one of the skills this person saved, by name.",
+            Self::FindPlugins => {
+                "Find plugins this person can add: bundles of skills, MCP servers and tools. `approved` ones can be added with set_my_plugin; the ones under `needs_approval` need an organization admin first."
+            }
+            Self::SetPlugin => {
+                "Add an approved plugin to your conversations with this person, or remove it. It stays until they remove it."
             }
         }
     }
@@ -130,6 +163,36 @@ impl Operation {
                 }),
                 json!(["text"]),
             ),
+            Self::ReadSkill => (
+                json!({
+                    "name": { "type": "string", "description": "Its name in your list of this person's skills." },
+                    "file": { "type": "string", "description": "One of the skill's `files`, instead of the skill itself." }
+                }),
+                json!(["name"]),
+            ),
+            Self::SaveSkill => (
+                json!({
+                    "name": { "type": "string", "description": "Short name: lowercase letters, digits, hyphens." },
+                    "description": { "type": "string", "description": "What it does and when to use it, in a sentence or two. You choose skills by this." },
+                    "instructions": { "type": "string", "description": "The whole skill in Markdown: the steps, what the result looks like, and what to avoid." }
+                }),
+                json!(["name", "description", "instructions"]),
+            ),
+            Self::DeleteSkill => (
+                json!({ "name": { "type": "string", "description": "Its name in get_my_setup." } }),
+                json!(["name"]),
+            ),
+            Self::FindPlugins => (
+                json!({ "query": { "type": "string", "description": "Words to look for. Empty lists them all." } }),
+                json!([]),
+            ),
+            Self::SetPlugin => (
+                json!({
+                    "plugin": { "type": "string", "description": "Its name in find_my_plugins or get_my_setup." },
+                    "enabled": { "type": "boolean", "description": "true adds it, false removes it." }
+                }),
+                json!(["plugin", "enabled"]),
+            ),
         };
         json!({
             "type": "object",
@@ -147,7 +210,7 @@ impl Operation {
                 .acts_as(PermissionAccount::Person)
         };
         Some(match self {
-            Self::View => return None,
+            Self::View | Self::ReadSkill | Self::FindPlugins => return None,
             Self::SaveSchedule => on(
                 "personal.schedule.save",
                 "Run on a schedule for you",
@@ -193,6 +256,43 @@ impl Operation {
                 .longest(PermissionScope::Once)
                 .field("Take out", "replace")
                 .field("Put in", "text"),
+            // THREAT[TM-AGENT-017]: the same for a skill.
+            Self::SaveSkill => on(
+                "personal.skill.save",
+                "Save a skill for you",
+                "skill",
+                "{name}",
+            )
+            .longest(PermissionScope::Once)
+            .field("Use it for", "description")
+            .field("What it says", "instructions"),
+            Self::DeleteSkill => on(
+                "personal.skill.delete",
+                "Delete your skills",
+                "skill",
+                "{name}",
+            )
+            .default_mode(PermissionMode::Allow)
+            .group(group()),
+            Self::SetPlugin => on(
+                "personal.plugin.add",
+                "Add plugins for you",
+                "plugin",
+                "{plugin}",
+            )
+            .group(group())
+            .when_equals(
+                "enabled",
+                json!(false),
+                on(
+                    "personal.plugin.remove",
+                    "Remove your plugins",
+                    "plugin",
+                    "{plugin}",
+                )
+                .default_mode(PermissionMode::Allow)
+                .group(group()),
+            ),
         })
     }
 
@@ -224,19 +324,34 @@ impl Operation {
                 }
             }
             Self::EditInstructions => pair("Editing", "Edited", " your instructions".into()),
+            Self::ReadSkill => pair("Reading", "Read", format!(" your skill{}", named("name"))),
+            Self::SaveSkill => pair("Saving", "Saved", format!(" skill{}", named("name"))),
+            Self::DeleteSkill => pair("Deleting", "Deleted", format!(" skill{}", named("name"))),
+            Self::FindPlugins => pair("Looking for", "Looked for", " plugins".into()),
+            Self::SetPlugin => {
+                let what = format!(" plugin{}", named("plugin"));
+                if arguments.get("enabled").and_then(Value::as_bool) == Some(false) {
+                    pair("Removing", "Removed", what)
+                } else {
+                    pair("Adding", "Added", what)
+                }
+            }
         }
     }
 }
 
-/// Everything here except editing instructions.
+/// Everything here except editing instructions and saving skills.
 fn group() -> PermissionGroup {
     PermissionGroup::new("personal.setup")
-        .title("Manage your schedules and capabilities")
+        .title("Manage your schedules, plugins and capabilities")
         .includes([
             "personal.schedule.save",
             "personal.schedule.delete",
             "personal.capability.turn_on",
             "personal.capability.turn_off",
+            "personal.plugin.add",
+            "personal.plugin.remove",
+            "personal.skill.delete",
         ])
 }
 
@@ -247,6 +362,10 @@ pub(super) fn tools(limits: &SelfSetupLimits) -> Vec<Box<dyn Tool>> {
         .filter(|operation| match operation {
             Operation::SetCapability => !limits.capabilities.is_empty(),
             Operation::EditInstructions => limits.instructions,
+            Operation::SaveSkill | Operation::DeleteSkill => limits.skills,
+            // Plugins bring skills too.
+            Operation::ReadSkill => limits.skills || limits.plugins,
+            Operation::FindPlugins | Operation::SetPlugin => limits.plugins,
             _ => true,
         })
         .map(|operation| -> Box<dyn Tool> {

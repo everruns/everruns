@@ -9,7 +9,8 @@ communication = "explicit"
 instructions_file = "instructions.md"
 capabilities = [
   # What each person changes for themselves; the agent stays the shared base.
-  { ref = "self_setup", config = { capabilities = ["spawn_agents", "parallel_search"] } },
+  # Plugins are the ones an organization admin approved.
+  { ref = "self_setup", config = { capabilities = ["spawn_agents", "parallel_search"], plugins = true } },
   # Any public MCP server, not only the catalog; each one is added on a card.
   { ref = "user_mcp", config = { allow_custom_urls = true } },
   { ref = "personal_browser" },

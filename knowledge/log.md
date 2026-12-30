@@ -3,7 +3,7 @@
 ## 2026-12-30
 
 - [Personal agents](runtime-resources/personal-agents.md): the agent is a shared base; what a person
-  changes in chat is a layer of their own. [User MCP servers](integrations/user-mcp-servers.md) now
+  changes in chat is a layer of their own, with skills they teach it and approved plugins they add. [User MCP servers](integrations/user-mcp-servers.md) now
   also join the schedules a person made. Threats TM-AGENT-042 and TM-AGENT-043.
 - [Memory](runtime-resources/memory.md): in a channel, `/memory/user` is the store of the only person
   in the conversation, not of the channel's owner. TM-TENANT-013.

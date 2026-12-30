@@ -31,6 +31,8 @@ impl Keyboard {
 #[async_trait]
 impl Approver for Keyboard {
     async fn ask(&self, _: SessionId, request: &PermissionRequest, _: &ToolCall) -> Answer {
+        // The chat prints the call itself; let it finish its lines first.
+        tokio::time::sleep(Duration::from_millis(200)).await;
         println!("\n  The agent asks to: {}", request.title);
         if let Some(target) = &request.target {
             println!("    {}", target.id);
@@ -56,6 +58,7 @@ struct App {
     engine: Engine,
     model: Model,
     people: PathBuf,
+    plugins: PathBuf,
     keyboard: Keyboard,
     chats: BTreeMap<String, Chat>,
 }
@@ -64,9 +67,18 @@ impl App {
     /// Everyone has a chat of their own, on an agent of their own.
     fn chat(&mut self, name: &str) -> Result<&mut Chat, Failure> {
         let key = name.to_lowercase();
+        if self.chats.get(&key).is_some_and(Chat::outdated) {
+            println!("\n  A new chat for {name}, with their plugins.");
+            self.chats.remove(&key);
+        }
         if !self.chats.contains_key(&key) {
             let person = Arc::new(Person::open(&self.people, name)?);
-            let agent = agent_for(&person, self.model.clone(), self.keyboard.clone())?;
+            let agent = agent_for(
+                &person,
+                self.model.clone(),
+                &self.plugins,
+                self.keyboard.clone(),
+            )?;
             self.chats
                 .insert(key.clone(), Chat::start(&self.engine, person, agent));
         }
@@ -94,6 +106,7 @@ async fn main() -> Result<(), Failure> {
         // OPENAI_API_KEY, declared by the OpenAI driver itself.
         model: Model::new(MODEL, OpenAI::from_env()?),
         people: people.into(),
+        plugins: concat!(env!("CARGO_MANIFEST_DIR"), "/plugins").into(),
         keyboard: keyboard.clone(),
         chats: BTreeMap::new(),
     };

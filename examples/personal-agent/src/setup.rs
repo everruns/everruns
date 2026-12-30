@@ -15,6 +15,8 @@ pub struct Setup {
     pub instructions: Vec<String>,
     pub mcp_servers: Vec<Server>,
     pub schedules: Vec<Schedule>,
+    /// Names of folders under `plugins/`.
+    pub plugins: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -69,7 +71,8 @@ impl Schedule {
     }
 }
 
-/// One person's folder: `setup.json`, `notes/` and `files/`.
+/// One person's folder: `setup.json`, `notes/` and `files/`, with their skills
+/// in `files/.agents/skills/`.
 pub struct Person {
     pub name: String,
     folder: PathBuf,
@@ -108,6 +111,25 @@ impl Person {
         self.folder.join("files")
     }
 
+    /// Save a skill where the agent looks for them.
+    pub fn save_skill(&self, name: &str, skill: &str) -> io::Result<()> {
+        let folder = self.skills().join(name);
+        fs::create_dir_all(&folder)?;
+        fs::write(folder.join("SKILL.md"), skill)
+    }
+
+    pub fn remove_skill(&self, name: &str) -> io::Result<()> {
+        fs::remove_dir_all(self.skills().join(name))
+    }
+
+    pub fn skill_names(&self) -> Vec<String> {
+        folder_names(&self.skills())
+    }
+
+    fn skills(&self) -> PathBuf {
+        self.files().join(".agents/skills")
+    }
+
     pub fn setup(&self) -> Setup {
         self.lock().clone()
     }
@@ -135,4 +157,16 @@ impl Person {
     fn lock(&self) -> MutexGuard<'_, Setup> {
         self.setup.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+pub(crate) fn folder_names(folder: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.path().is_dir())
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .collect();
+    names.sort();
+    names
 }

@@ -1,6 +1,6 @@
 ---
 title: Self-Setup
-description: Let each person shape a shared agent for themselves in chat, with their own schedules, extra instructions, and the capabilities you allow.
+description: Let each person shape a shared agent for themselves in chat, with their own schedules, instructions and skills, and the plugins and capabilities you allow.
 appliesTo: [platform]
 ---
 
@@ -29,6 +29,8 @@ conversation to try in Slack. For the same idea in your own program, see the
 |---|---|
 | Schedules | Run as the person who made them, with their MCP servers. In Slack the result arrives in their direct messages with the agent. Up to 20 per person and agent. |
 | Instructions | Added after yours, never in place of them. |
+| Skills | How to do one job, such as their weekly report, in their words. The agent sees what each one is for and reads it when a request matches. Up to 20 per person and agent. |
+| Plugins | Only those an admin [approved](/capabilities/plugins/), and only when you turn `plugins` on. A plugin's skills, MCP servers and tools come with it. Up to 10 per person and agent. |
 | Capabilities | Only the ones you list in `capabilities`. |
 | Memory | With [Memory](/capabilities/memory/), what the agent remembers about them stays theirs. |
 | MCP servers | Add [User MCP Servers](/capabilities/user-mcp-servers/) for these. Each person has one list, with their own sign-ins. |
@@ -43,17 +45,20 @@ their own layer still on top.
 |---|---|---|
 | `capabilities` | none | IDs of the capabilities people may turn on and off for themselves |
 | `instructions` | `true` | Let people add instructions |
+| `skills` | `true` | Let people save skills |
+| `plugins` | `false` | Let people add approved plugins |
 
 ```json
 {
   "ref": "self_setup",
-  "config": { "capabilities": ["web_search", "browser_use"] }
+  "config": { "capabilities": ["web_search", "browser_use"], "plugins": true }
 }
 ```
 
 Capabilities that decide what the agent may do, such as `permissions`,
 `guardrails` and `platform`, cannot be on the list. Taking a capability off the
-list also takes it out of the setups people already saved.
+list also takes it out of the setups people already saved. So does disabling a
+plugin, and a plugin that turns on one of those capabilities cannot be added.
 
 ## Tools
 
@@ -64,12 +69,17 @@ list also takes it out of the setups people already saved.
 | `delete_my_schedule` | Deletes one of their schedules | No |
 | `set_my_capability` | Turns a listed capability on or off | To turn it on |
 | `edit_my_instructions` | Adds to their instructions, or swaps a passage | Yes, every time |
+| `save_my_skill` | Saves a skill, or replaces the one of that name | Yes, every time |
+| `read_my_skill` | Reads one of their skills, or one from their plugins | No |
+| `delete_my_skill` | Deletes one of their skills | No |
+| `find_my_plugins` | Lists approved plugins, and ones an admin could approve | No |
+| `set_my_plugin` | Adds or removes an approved plugin | To add it |
 
 The cards follow [Permissions](/capabilities/permissions/). Only the person
 whose setup it is can answer them.
 
 In Slack, that takes an Everruns account linked to the person's Slack user, so
-schedules, instructions and capabilities need one. Memory and conversation do
+schedules, instructions, skills, plugins and capabilities need one. Memory and conversation do
 not. Someone without a link who clicks the card is told how to link it.
 
 ## Where it applies
@@ -83,6 +93,11 @@ Only people who write count. When someone mentions the agent in a Slack channel
 and nobody else has written in that conversation, it answers with their setup,
 and everyone in the channel can read the answer. Keep private work in direct
 messages.
+
+Asked to install a skill from a link, the agent reads the page and saves what it
+says; the card shows the text before you allow it. A plugin's skill files are
+read through `read_my_skill`, not copied into the workspace, so a script in one
+runs only after the agent writes it there.
 
 A scheduled run can read the setup but not change it, so text the agent reads
 while nobody is there cannot rewrite how it works.

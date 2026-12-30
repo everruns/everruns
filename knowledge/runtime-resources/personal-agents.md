@@ -1,7 +1,7 @@
 ---
 type: Decision
 title: "Personal agents: a shared base with one layer per person"
-description: "An agent people shape in chat keeps its definition; each person's schedules, instructions, capabilities and MCP servers belong to that person and apply only to conversations they are alone in."
+description: "An agent people shape in chat keeps its definition; each person's schedules, instructions, skills, plugins, capabilities and MCP servers belong to that person and apply only to conversations they are alone in."
 tags:
   - everruns
   - agents
@@ -28,7 +28,8 @@ needed) and to that agent. The `self_setup` tools never write the agent.
 
 | What | Where it lives | Runs as |
 |---|---|---|
-| Instructions, capabilities | `agent_personal_setups` | n/a, a config layer over the agent |
+| Instructions, capabilities, skills | `agent_personal_setups` | n/a, a config layer over the agent |
+| Plugins | a ref in the same row; the install stays the organization's | n/a, the same layer |
 | Schedules | `agent_triggers` with `owner_actor_id` | the person, unattended |
 | MCP servers | the person's own list ([user MCP servers](../integrations/user-mcp-servers.md)) | the person |
 | Memory | the `user` store ([memory](memory.md)) | the person |
@@ -48,6 +49,14 @@ decide cost and what the agent may do.
   without knowing, is worse than an error.
 - **Protected capabilities can never be on the owner's list**: those that decide
   what the agent may do (`PROTECTED_CAPABILITIES`).
+- **Skills are read, never copied.** The layer lists what each skill is for and
+  the control plane serves the text on request, so nothing of a person's stays in
+  a workspace someone else can join. Skills from their plugins are read the same way.
+- **A person picks from approved plugins, never installs one.** What an
+  organization runs stays an admin's decision. A plugin that turns on a protected
+  capability is refused, and one that was disabled or no longer builds is left
+  out of the next message's session instead of failing it. This differs from
+  `load_plugin`, which gives a plugin to one chat and keeps nothing.
 - **An unattended turn changes nothing.** A person's schedule runs as them, so
   their MCP servers work, but its text and what it reads cannot change the
   setup or the MCP server list. The run is recorded as unattended. When it fires

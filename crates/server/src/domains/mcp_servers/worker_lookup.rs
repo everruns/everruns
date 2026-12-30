@@ -99,6 +99,19 @@ pub async fn resolve(
         if let Some(store) = lookup.storage {
             super::session_servers::fold_session_records(store, &mut session).await;
         }
+        // The servers of plugins the session's person added for themselves.
+        let personal = crate::domains::data_plane::personal::capabilities(
+            lookup.db,
+            org_id,
+            session.id,
+            session.agent_id,
+        )
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "Failed to read a personal setup for scoped MCP lookup");
+            Internal("Failed to resolve scoped MCP server")
+        })?;
+        session.capabilities.extend(personal);
         let agent = match session.agent_id {
             Some(agent_id) => crate::domains::agents::queries::get_by_public_id(
                 lookup.db,

@@ -15,10 +15,11 @@
 //!   a channel it keeps a session of its own that belongs to them.
 
 use super::calls::Answer;
-use super::personal::{self, PersonalSetup};
+use super::personal::{self, PersonalSetup, PersonalSkill};
 use crate::domains::agent_triggers::personal as schedules;
 use crate::domains::agent_triggers::record::ScheduleTriggerTarget;
 use crate::domains::common::{CommandError, Ctx};
+use crate::domains::plugins::session_load;
 use crate::storage::{AgentRow, AgentTriggerRow, SessionRow};
 use everruns_capabilities::capabilities::self_setup::{Operation, SelfSetupLimits};
 use everruns_contracts::typed_id::{ActorId, SessionId};
@@ -27,6 +28,12 @@ use serde_json::{Value, json};
 
 /// Characters a person's instructions may take.
 const MAX_INSTRUCTIONS: usize = 8_000;
+/// Skills one person may save for one agent, and what one may take.
+const MAX_SKILLS: usize = 20;
+const MAX_SKILL: usize = 16_000;
+const MAX_SKILL_DESCRIPTION: usize = 500;
+/// Plugins one person may add to one agent.
+const MAX_PLUGINS: usize = 10;
 
 fn refused(kind: Kind, message: impl Into<String>) -> Answer {
     Answer::Error {
@@ -126,7 +133,7 @@ impl<'a> Setup<'a> {
             return self.view().await;
         }
         let person = self.person.map_err(CommandError::forbidden)?;
-        if self.unattended {
+        if self.unattended && operation.changes() {
             return Err(CommandError::forbidden(
                 "A schedule started this run or fired during it, so nothing can be changed in it. Tell the person what you would change; they can ask again in a new message.",
             ));
@@ -145,6 +152,11 @@ impl<'a> Setup<'a> {
             }
             Operation::SetCapability => self.set_capability(person, arguments).await,
             Operation::EditInstructions => self.edit_instructions(person, arguments).await,
+            Operation::ReadSkill => self.read_skill(person, arguments).await,
+            Operation::SaveSkill => self.save_skill(person, arguments).await,
+            Operation::DeleteSkill => self.delete_skill(person, arguments).await,
+            Operation::FindPlugins => self.find_plugins(person, arguments).await,
+            Operation::SetPlugin => self.set_plugin(person, arguments).await,
         }
     }
 
@@ -202,9 +214,21 @@ impl<'a> Setup<'a> {
                     .iter()
                     .map(schedule_view)
                     .collect();
+                let capabilities: Vec<&String> = setup
+                    .capabilities
+                    .iter()
+                    .filter(|id| !everruns_contracts::is_plugin_capability(id))
+                    .collect();
+                let skills: Vec<Value> = setup
+                    .skills
+                    .iter()
+                    .map(|skill| json!({ "name": skill.name, "description": skill.description }))
+                    .collect();
                 view["this_person"] = json!({
                     "instructions": setup.instructions,
-                    "capabilities": setup.capabilities,
+                    "skills": skills,
+                    "plugins": self.plugin_names(&setup).await?,
+                    "capabilities": capabilities,
                     "schedules": schedules,
                 });
             }
@@ -336,6 +360,211 @@ impl<'a> Setup<'a> {
         Ok(json!({
             "instructions": setup.instructions,
             "applies_from": "your next turn",
+        }))
+    }
+
+    fn skills_allowed(&self) -> Result<(), CommandError> {
+        match self.limits.skills {
+            true => Ok(()),
+            false => Err(CommandError::forbidden(
+                "People cannot save skills for this agent",
+            )),
+        }
+    }
+
+    /// One of the person's skills, or `<plugin>/<skill>` from a plugin of
+    /// theirs, by the name the agent's instructions list it under.
+    async fn read_skill(&self, person: ActorId, arguments: &Value) -> Result<Value, CommandError> {
+        let name = required(arguments, "name")?;
+        let setup = self.setup(person).await?;
+        let missing = || {
+            CommandError::not_found_msg(format!(
+                "This person has no skill named `{name}`. get_my_setup lists theirs."
+            ))
+        };
+        let Some((plugin, skill)) = name.split_once('/') else {
+            self.skills_allowed()?;
+            let skill = setup.skills.iter().find(|skill| skill.name == name);
+            let skill = skill.ok_or_else(missing)?;
+            return Ok(json!({ "name": skill.name, "instructions": skill.instructions }));
+        };
+        if !self.limits.plugins {
+            return Err(missing());
+        }
+        let plugins = personal::plugins(&self.ctx.db, self.ctx.org_id(), &setup).await?;
+        let skill = plugins
+            .iter()
+            .filter(|install| install.name == plugin)
+            .flat_map(personal::plugin_skills)
+            .find(|have| have.name == skill)
+            .ok_or_else(missing)?;
+        let files: Vec<&str> = skill.files.iter().map(|file| file.path.as_str()).collect();
+        if let Some(path) = arguments["file"].as_str().filter(|path| !path.is_empty()) {
+            let file = skill.files.iter().find(|file| file.path == path);
+            let file = file.ok_or_else(|| {
+                CommandError::not_found_msg(format!(
+                    "`{name}` has no file `{path}`. It has: {}",
+                    files.join(", ")
+                ))
+            })?;
+            return Ok(json!({ "name": name, "file": path, "content": file.content }));
+        }
+        Ok(json!({ "name": name, "instructions": skill.instructions, "files": files }))
+    }
+
+    async fn save_skill(&self, person: ActorId, arguments: &Value) -> Result<Value, CommandError> {
+        self.skills_allowed()?;
+        let skill = PersonalSkill {
+            name: required(arguments, "name")?.to_string(),
+            description: required(arguments, "description")?.to_string(),
+            instructions: required(arguments, "instructions")?.to_string(),
+        };
+        everruns_core::validate_skill_name(&skill.name)
+            .map_err(|errors| CommandError::bad_request(errors.join("; ")))?;
+        for (what, text, limit) in [
+            ("description", &skill.description, MAX_SKILL_DESCRIPTION),
+            ("instructions", &skill.instructions, MAX_SKILL),
+        ] {
+            if text.chars().count() > limit {
+                return Err(CommandError::bad_request(format!(
+                    "`{what}` is longer than {limit} characters. Shorten it."
+                )));
+            }
+        }
+        let mut setup = self.setup(person).await?;
+        let name = skill.name.clone();
+        match setup.skills.iter().position(|have| have.name == name) {
+            Some(at) => setup.skills[at] = skill,
+            None if setup.skills.len() >= MAX_SKILLS => {
+                return Err(CommandError::bad_request(format!(
+                    "This person already has {MAX_SKILLS} skills. Delete one first."
+                )));
+            }
+            None => setup.skills.push(skill),
+        }
+        self.save(person, &setup).await?;
+        Ok(json!({ "saved": name, "applies_from": "your next turn" }))
+    }
+
+    async fn delete_skill(
+        &self,
+        person: ActorId,
+        arguments: &Value,
+    ) -> Result<Value, CommandError> {
+        let name = required(arguments, "name")?;
+        let mut setup = self.setup(person).await?;
+        let before = setup.skills.len();
+        setup.skills.retain(|skill| skill.name != name);
+        if setup.skills.len() == before {
+            return Err(CommandError::not_found_msg(format!(
+                "This person saved no skill named `{name}`"
+            )));
+        }
+        self.save(person, &setup).await?;
+        Ok(json!({ "deleted": name }))
+    }
+
+    fn plugins_allowed(&self) -> Result<(), CommandError> {
+        match self.limits.plugins {
+            true => Ok(()),
+            false => Err(CommandError::forbidden(
+                "People cannot add plugins to this agent",
+            )),
+        }
+    }
+
+    async fn plugin_names(&self, setup: &PersonalSetup) -> Result<Vec<String>, CommandError> {
+        Ok(personal::plugins(&self.ctx.db, self.ctx.org_id(), setup)
+            .await?
+            .into_iter()
+            .map(|plugin| plugin.name)
+            .collect())
+    }
+
+    async fn find_plugins(
+        &self,
+        person: ActorId,
+        arguments: &Value,
+    ) -> Result<Value, CommandError> {
+        self.plugins_allowed()?;
+        let query = arguments["query"].as_str().unwrap_or_default();
+        let mut found = session_load::find(self.ctx, self.session.id, query).await?;
+        let theirs = self.plugin_names(&self.setup(person).await?).await?;
+        found["this_person_has"] = json!(theirs);
+        found["note"] = json!(
+            "Add an approved one with set_my_plugin. For one that needs approval, tell the person which plugin to ask an organization admin to approve in Settings > Plugins."
+        );
+        Ok(found)
+    }
+
+    async fn set_plugin(&self, person: ActorId, arguments: &Value) -> Result<Value, CommandError> {
+        let name = required(arguments, "plugin")?;
+        let enabled = arguments["enabled"]
+            .as_bool()
+            .ok_or_else(|| CommandError::bad_request("`enabled` is required"))?;
+        let (db, org) = (&self.ctx.db, self.ctx.org_id());
+        let mut setup = self.setup(person).await?;
+        if !enabled {
+            let install = db.get_plugin_install_by_name(org, name).await?;
+            let id = install.map(|i| everruns_contracts::plugin_capability_id(&i.public_id));
+            let before = setup.capabilities.len();
+            setup.capabilities.retain(|have| Some(have) != id.as_ref());
+            if setup.capabilities.len() == before {
+                return Err(CommandError::not_found_msg(format!(
+                    "This person has no plugin named `{name}`"
+                )));
+            }
+            self.save(person, &setup).await?;
+            return Ok(json!({ "removed": name, "applies_from": "your next turn" }));
+        }
+        self.plugins_allowed()?;
+        let install = session_load::ready(self.ctx, self.session.id, name).await?;
+        let id = everruns_contracts::plugin_capability_id(&install.public_id);
+        let base = self.base().await?;
+        if base
+            .iter()
+            .any(|have| *have == id || have == everruns_contracts::ALL_APPROVED_PLUGINS_REF)
+        {
+            return Err(CommandError::conflict(format!(
+                "`{name}` is part of the agent for everyone"
+            )));
+        }
+        if setup.capabilities.contains(&id) {
+            return Ok(json!({ "added": name, "changed": false }));
+        }
+        if self.plugin_names(&setup).await?.len() >= MAX_PLUGINS {
+            return Err(CommandError::bad_request(format!(
+                "This person already has {MAX_PLUGINS} plugins. Remove one first."
+            )));
+        }
+        let definition: everruns_core::DeclarativeCapabilityDefinition =
+            serde_json::from_value(install.definition.clone())
+                .map_err(|error| CommandError::internal(error.into()))?;
+        if let Some(part) = personal::protected_part(&definition) {
+            return Err(CommandError::forbidden(format!(
+                "`{name}` turns on `{part}`, which people cannot add for themselves"
+            )));
+        }
+        let skills: Vec<String> = definition
+            .skills
+            .iter()
+            .map(|skill| format!("{name}/{}", skill.name))
+            .collect();
+        let servers: Vec<&String> = definition
+            .mcp_servers
+            .iter()
+            .flatten()
+            .map(|s| s.0)
+            .collect();
+        setup.capabilities.push(id);
+        self.save(person, &setup).await?;
+        Ok(json!({
+            "added": name,
+            "version": install.version,
+            "skills": skills,
+            "mcp_servers": servers,
+            "applies_from": "your next turn",
+            "note": "If a server's only tool is sign_in_required, the person signs in first: in Everruns (Settings, Connections), or with the Connect button under your reply.",
         }))
     }
 }

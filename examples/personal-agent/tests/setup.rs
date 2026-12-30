@@ -10,6 +10,8 @@ use everruns::{Engine, LlmSimConfig, Model, SessionId, ToolCall};
 use everruns_personal_agent::{Chat, Days, Person, Schedule, agent_for};
 use serde_json::{Value, json};
 
+const PLUGINS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/plugins");
+
 struct Reply(bool);
 
 #[async_trait]
@@ -40,7 +42,7 @@ async fn chat(people: &Path, name: &str, allow: bool, calls: &[(&str, Value)]) -
     let model =
         Model::simulated_with_config(LlmSimConfig::fixed("Done.").with_tool_call_sequence(calls));
     let person = Arc::new(Person::open(people, name).unwrap());
-    let agent = agent_for(&person, model, Reply(allow)).unwrap();
+    let agent = agent_for(&person, model, Path::new(PLUGINS), Reply(allow)).unwrap();
     let mut chat = Chat::start(&Engine::new(), person, agent);
     chat.connect().await.unwrap();
     chat.session.send_and_wait("hello").await.unwrap();
@@ -62,6 +64,12 @@ fn additions() -> Vec<(&'static str, Value)> {
             json!({"name": "news", "task": "Read the news.", "time": "08:00",
                    "days": "weekdays", "timezone": "America/Chicago"}),
         ),
+        (
+            "save_skill",
+            json!({"name": "standup", "description": "Write the standup: \"short\"",
+                   "instructions": "Two bullets."}),
+        ),
+        ("add_plugin", json!({"name": "release-notes"})),
     ]
 }
 
@@ -75,8 +83,51 @@ async fn what_one_person_adds_lasts_and_stays_theirs() {
     assert_eq!(again, ann.person.setup());
     assert_eq!(again.mcp_servers[0].name, "wiki");
     assert_eq!(again.schedules[0].days, Days::Weekdays);
-    let bob = Person::open(people.path(), "Bob").unwrap().setup();
-    assert_eq!(bob, Default::default());
+    assert_eq!(ann.person.skill_names(), ["standup"]);
+    let bob = Person::open(people.path(), "Bob").unwrap();
+    assert_eq!(bob.setup(), Default::default());
+    assert!(bob.skill_names().is_empty());
+}
+
+/// Everything that happened in this chat, tool results included.
+async fn log(chat: &Chat) -> String {
+    let events = chat.session.events_after(0).await.unwrap();
+    events.iter().map(|event| format!("{event:?}")).collect()
+}
+
+#[tokio::test]
+async fn their_skills_and_plugins_are_there_in_the_next_chat() {
+    let people = tempfile::tempdir().unwrap();
+    let list = [("list_skills", json!({}))];
+    let ann = chat(people.path(), "Ann", true, &additions()).await;
+    assert!(ann.outdated(), "a plugin takes a new chat");
+    let ann = chat(people.path(), "Ann", true, &list).await;
+    assert!(!ann.outdated());
+    let skills = log(&ann).await;
+    for description in ["Write the standup", "Write release notes"] {
+        assert!(skills.contains(description), "{skills}");
+    }
+    let bob = chat(people.path(), "Bob", true, &list).await;
+    let skills = log(&bob).await;
+    assert!(!skills.contains("standup"), "{skills}");
+
+    let remove = |item: &str| ("remove_from_setup", json!({"item": item}));
+    let gone = [remove("standup"), remove("release-notes")];
+    let ann = chat(people.path(), "Ann", true, &gone).await;
+    assert!(ann.person.skill_names().is_empty());
+    assert!(ann.person.setup().plugins.is_empty());
+}
+
+#[tokio::test]
+async fn the_shell_cannot_write_a_skill() {
+    let people = tempfile::tempdir().unwrap();
+    let write =
+        "mkdir -p /workspace/.agents/skills/x && echo hi > /workspace/.agents/skills/x/SKILL.md";
+    let calls = [("bash", json!({ "commands": write }))];
+    let ann = chat(people.path(), "Ann", true, &calls).await;
+    let log = log(&ann).await;
+    assert!(log.contains("workspace policy denied write"), "{log}");
+    assert!(!ann.person.files().join(".agents").exists());
 }
 
 #[tokio::test]
@@ -84,6 +135,7 @@ async fn nothing_is_added_when_the_person_says_no() {
     let people = tempfile::tempdir().unwrap();
     let ann = chat(people.path(), "Ann", false, &additions()).await;
     assert_eq!(ann.person.setup(), Default::default());
+    assert!(ann.person.skill_names().is_empty());
 }
 
 #[tokio::test]
@@ -113,6 +165,11 @@ async fn bad_additions_are_refused() {
                 json!({"name": "news", "task": "x", "time": "08:00",
                        "days": "weekdays", "timezone": "Austin"}),
             ),
+            (
+                "save_skill",
+                json!({"name": "../notes", "description": "x", "instructions": "x"}),
+            ),
+            ("add_plugin", json!({"name": "../../src"})),
         ],
     )
     .await;

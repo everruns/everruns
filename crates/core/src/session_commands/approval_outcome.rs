@@ -3,7 +3,8 @@ use super::ToolApprovalDecision;
 use chrono::{DateTime, Utc};
 use everruns_contracts::execution_api::ToolApprovalAnswer;
 use everruns_contracts::permissions::{
-    MAX_NOTE_CHARS, PERMISSION_REQUEST_SECONDS, PermissionRequest, PermissionScope, clip,
+    MAX_NOTE_CHARS, PERMISSION_ANSWER_OPENS, PERMISSION_REQUEST_SECONDS, PermissionRequest,
+    PermissionScope, clip,
 };
 use everruns_contracts::tool_approval_types::{
     StoredPermissionAnswer, StoredToolApproval, ToolApprovalRequired, always_decision_storage_key,
@@ -230,7 +231,7 @@ fn permission_spoken(
             PermissionScope::Always => "from now on",
         };
         return format!(
-            "I allowed {what} {how_long}. Call `{}` again now with exactly the same arguments.",
+            "{PERMISSION_ANSWER_OPENS} I allowed {what} {how_long}. It has not run yet: call `{}` again now with exactly the same arguments.",
             required.tool
         );
     }
@@ -240,6 +241,6 @@ fn permission_spoken(
         .map(|note| format!(" {note}"))
         .unwrap_or_default();
     format!(
-        "I said no to {what}, so don't do it, and don't try to get the same result another way.{note}"
+        "{PERMISSION_ANSWER_OPENS} I said no to {what}, so don't do it, and don't try to get the same result another way.{note}"
     )
 }

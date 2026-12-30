@@ -1,12 +1,12 @@
 ---
 title: Personal Agent
-description: An agent each person extends in chat with instructions, MCP servers and schedules, and that asks before every addition.
+description: An agent each person extends in chat with instructions, skills, MCP servers, plugins and schedules, and that asks before every addition.
 ---
 
 [Browse the complete example](https://github.com/everruns/everruns/tree/main/examples/personal-agent).
 
 Everyone who talks to this agent starts from the same one. What they ask it to
-add, such as a rule, an MCP server or a daily task, is saved in their own folder
+add, such as a rule, a skill, an MCP server or a daily task, is saved in their own folder
 and applies only to them. It runs in your terminal, with
 [Bashkit](/capabilities/bashkit-shell/) as its shell and no server.
 
@@ -54,9 +54,9 @@ The shared part is code. A person's part is a folder:
 
 ```text
 people/ann/
-  setup.json   # instructions, MCP servers and schedules
+  setup.json   # instructions, MCP servers, schedules and plugin names
   notes/       # what the agent remembers, mounted at /memory/notes
-  files/       # the shell's workspace
+  files/       # the shell's workspace, with their skills in .agents/skills
 ```
 
 `agent_for` puts the two together:
@@ -70,10 +70,14 @@ let mut agent = Agent::builder()
     .workspace_policy(WorkspacePolicy::read_write())
     .memory(MemoryDirectory::directory("notes", person.notes()))
     .capability(BashkitShell::new())
+    .capability("skills")
     .capability("web_fetch")
     .permission_approver(approver);
 for tool in setup_tools(person) {
     agent = agent.tool(tool);
+}
+for plugin in &setup.plugins {
+    agent = agent.plugin(plugins.join(plugin))?;
 }
 ```
 
@@ -107,6 +111,13 @@ before the next message:
 self.session.add_mcp_server(McpServer::http(&server.name, &server.url)).await?;
 ```
 
+A skill is a file the `skills` capability finds at once. Only `save_skill` writes
+it: the [workspace policy](/framework/workspaces-and-environments/) keeps the
+shell out of `.agents/skills`, so the agent cannot add one without a yes.
+
+Plugins are part of the agent, so adding one starts a new chat with it. People
+choose from the folders in `plugins/`; what may go there is your decision.
+
 Schedules are the program's own job: it looks at the clock every 15 seconds and
 sends the task to that person's chat. Nothing runs while the program is off, and
 missed times are not made up for.
@@ -118,6 +129,7 @@ missed times are not made up for.
 | Where people talk to it | Your program; here, a terminal | Slack and the console |
 | Who someone is | Your program says | Their account, linked to Slack |
 | Schedules | While the program runs | Always |
+| Plugins to choose from | Folders you put in `plugins/` | Those an admin approved |
 | MCP servers with a sign-in | Yours to add with [MCP authentication](/framework/mcp-authentication/) | On a card in chat |
 | The person's own browser | No | [Personal Browser](/capabilities/personal-browser/) |
 

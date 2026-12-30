@@ -7,10 +7,11 @@ use async_trait::async_trait;
 use chrono::Utc;
 use everruns_contracts::permissions::{
     AuthorizePermission, DetailField, EffectiveSetting, MAX_REASON_CHARS, MCP_PERMISSION_PREFIX,
-    PERMISSION_REQUEST_SECONDS, PermissionApprovers, PermissionCatalog, PermissionDetail,
-    PermissionGrant, PermissionMode, PermissionOption, PermissionRequest, PermissionScope,
-    PermissionSettings, PermissionTarget, PermissionsAnswer, PermissionsQuery, PermissionsRequest,
-    REQUEST_PERMISSION_TOOL, TOOL_PERMISSION_PREFIX, ToolPermission, bound_details, clip,
+    PERMISSION_ANSWER_OPENS, PERMISSION_REQUEST_SECONDS, PermissionApprovers, PermissionCatalog,
+    PermissionDetail, PermissionGrant, PermissionMode, PermissionOption, PermissionRequest,
+    PermissionScope, PermissionSettings, PermissionTarget, PermissionsAnswer, PermissionsQuery,
+    PermissionsRequest, REQUEST_PERMISSION_TOOL, TOOL_PERMISSION_PREFIX, ToolPermission,
+    bound_details, clip,
 };
 use everruns_contracts::tool_approval_types::{
     StoredToolApproval, one_off_decision_storage_key, permission_answer_storage_key,
@@ -708,8 +709,9 @@ impl PermissionGate {
             |expires| {
                 format!(
                     "This needs permission `{permission}`, so it did not run. A person has been \
-                     asked and you will be told their answer; after a yes, call `{name}` again \
-                     with exactly the same arguments. If nobody answers by {expires}, treat it as \
+                     asked. Their answer reaches you as a message that starts with \
+                     \"{PERMISSION_ANSWER_OPENS}\"; after a yes, call `{name}` again with exactly the same \
+                     arguments. If nobody answers by {expires}, treat it as \
                      a no. Do not try to reach the same outcome another way."
                 )
             },

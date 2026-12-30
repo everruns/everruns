@@ -3,16 +3,23 @@
 //! Each addition names a permission, so the call is held until the person
 //! allows it. Removing something takes nothing they did not already have.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use everruns::FunctionTool;
 use everruns::permissions::{PermissionScope, ToolPermission};
 use serde_json::{Value, json};
 
-use crate::setup::{Person, Schedule, Server};
+use crate::setup::{Person, Schedule, Server, folder_names};
 
-pub fn setup_tools(person: &Arc<Person>) -> Vec<FunctionTool> {
-    vec![
+/// The plugins you allow people to add: the folders in `plugins`.
+pub fn plugin_names(plugins: &Path) -> Vec<String> {
+    folder_names(plugins)
+}
+
+pub fn setup_tools(person: &Arc<Person>, plugins: &Path) -> Vec<FunctionTool> {
+    let allowed = plugin_names(plugins);
+    let mut tools = vec![
         FunctionTool::new(
             "add_instruction",
             "Add a lasting instruction for how you work for this person.",
@@ -62,14 +69,38 @@ pub fn setup_tools(person: &Arc<Person>) -> Vec<FunctionTool> {
                 .field("Time zone", "timezone"),
         ),
         FunctionTool::new(
+            "save_skill",
+            "Save how to do a job as a skill of this person's, for every later chat. The same name replaces the skill they have.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "Lowercase letters, digits and hyphens"},
+                    "description": {"type": "string", "description": "What it does and when to use it, in one line"},
+                    "instructions": {"type": "string", "description": "The steps in Markdown, complete on their own"}
+                },
+                "required": ["name", "description", "instructions"]
+            }),
+            with(person, save_skill),
+        )
+        .permission(
+            ask("setup.skill", "Save a skill for you")
+                .target("skill", "{name}")
+                .field("Use it for", "description")
+                .field("What it says", "instructions"),
+        ),
+        FunctionTool::new(
             "show_setup",
-            "Read what this person has added: instructions, MCP servers and schedules.",
+            "Read what this person has added: instructions, MCP servers, schedules, skills and plugins.",
             json!({"type": "object", "properties": {}}),
-            with(person, |person, _| Ok(json!(person.setup()))),
+            with(person, |person, _| {
+                let mut setup = json!(person.setup());
+                setup["skills"] = json!(person.skill_names());
+                Ok(setup)
+            }),
         ),
         FunctionTool::new(
             "remove_from_setup",
-            "Remove an MCP server or schedule by name, or an instruction by its exact text.",
+            "Remove an MCP server, schedule, skill or plugin by name, or an instruction by its exact text.",
             json!({
                 "type": "object",
                 "properties": {"item": {"type": "string"}},
@@ -77,7 +108,24 @@ pub fn setup_tools(person: &Arc<Person>) -> Vec<FunctionTool> {
             }),
             with(person, remove),
         ),
-    ]
+    ];
+    if !allowed.is_empty() {
+        let schema = json!({
+            "type": "object",
+            "properties": {"name": {"type": "string", "enum": &allowed}},
+            "required": ["name"]
+        });
+        tools.push(
+            FunctionTool::new(
+                "add_plugin",
+                "Add one of the allowed plugins for this person: skills and tools in one bundle. Their chat starts over with it on their next message.",
+                schema,
+                with(person, move |person, arguments| add_plugin(person, &allowed, arguments)),
+            )
+            .permission(ask("setup.plugin", "Add a plugin for you").target("plugin", "{name}")),
+        );
+    }
+    tools
 }
 
 /// Asked every time: a yes to one server is not a yes to the next.
@@ -89,7 +137,7 @@ fn ask(name: &str, title: &str) -> ToolPermission {
 
 fn with(
     person: &Arc<Person>,
-    run: fn(&Person, Value) -> Result<Value, String>,
+    run: impl Fn(&Person, Value) -> Result<Value, String> + Send + Sync + 'static,
 ) -> impl Fn(Value) -> std::future::Ready<Result<Value, String>> + Send + Sync + 'static {
     let person = person.clone();
     move |arguments| std::future::ready(run(&person, arguments))
@@ -135,13 +183,61 @@ fn add_schedule(person: &Person, arguments: Value) -> Result<Value, String> {
     })
 }
 
+fn save_skill(person: &Person, arguments: Value) -> Result<Value, String> {
+    let text = |key: &str| arguments[key].as_str().unwrap_or_default().trim();
+    let (name, instructions) = (text("name"), text("instructions"));
+    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+    if name.is_empty() || !name.chars().all(plain) || name.starts_with('-') || name.ends_with('-') {
+        return Err("a skill's name is lowercase letters, digits and hyphens".into());
+    }
+    let description = text("description")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if description.is_empty() || instructions.is_empty() {
+        return Err("a skill needs a description and instructions".into());
+    }
+    // A JSON string is a YAML string too.
+    let skill = format!(
+        "---\nname: {name}\ndescription: {}\n---\n\n{instructions}\n",
+        json!(description)
+    );
+    person
+        .save_skill(name, &skill)
+        .map_err(|error| format!("could not save the skill: {error}"))?;
+    Ok(json!({"saved": name, "applies": "from now on"}))
+}
+
+fn add_plugin(person: &Person, allowed: &[String], arguments: Value) -> Result<Value, String> {
+    let name = arguments["name"].as_str().unwrap_or_default();
+    if !allowed.iter().any(|known| known == name) {
+        return Err(format!(
+            "the plugins to choose from are: {}",
+            allowed.join(", ")
+        ));
+    }
+    person.change(|setup| {
+        if !setup.plugins.iter().any(|known| known == name) {
+            setup.plugins.push(name.to_owned());
+        }
+        Ok(json!({"added": name, "applies": "from the next message, in a new chat"}))
+    })
+}
+
 fn remove(person: &Person, arguments: Value) -> Result<Value, String> {
     let item = arguments["item"].as_str().unwrap_or_default();
+    if person.skill_names().iter().any(|known| known == item) {
+        person
+            .remove_skill(item)
+            .map_err(|error| format!("could not remove the skill: {error}"))?;
+        return Ok(json!({"removed": item}));
+    }
     person.change(|setup| {
         let before = setup.clone();
         setup.instructions.retain(|known| known != item);
         setup.mcp_servers.retain(|known| known.name != item);
         setup.schedules.retain(|known| known.name != item);
+        setup.plugins.retain(|known| known != item);
         if *setup == before {
             return Err(format!("nothing in the setup is called {item:?}"));
         }
