@@ -292,9 +292,10 @@ mod tests {
     #[tokio::test]
     async fn a_long_tail_comes_in_pages() {
         let store = Store::open("memory://").unwrap();
-        let held = held(1, 0, 1..=600);
+        let last = PAGE_RECORDS as u64 + 344;
+        let held = held(1, 0, 1..=last);
         assert_eq!(page(&held, None).records.len(), PAGE_RECORDS);
         let (read, _) = follow(&store, &held, Cursor::default()).await;
-        assert_eq!(read, (1..=600).collect::<Vec<_>>());
+        assert_eq!(read, (1..=last).collect::<Vec<_>>());
     }
 }
