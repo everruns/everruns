@@ -557,6 +557,14 @@ impl Store {
                     store_succeeded();
                     return Ok(());
                 }
+                Err(error)
+                    if matches!(
+                        error.downcast_ref::<object_store::Error>(),
+                        Some(object_store::Error::NotSupported { .. })
+                    ) =>
+                {
+                    return Err(error);
+                }
                 Err(error) if attempt == 5 => {
                     store_failed();
                     return Err(error);
@@ -1171,31 +1179,8 @@ pub fn outage() -> bool {
 }
 
 /// Retry transient store failures a few times; a missing object is final.
-pub(crate) async fn retry<T, F, Fut>(op: F) -> anyhow::Result<T>
-where
-    F: Fn() -> Fut,
-    Fut: std::future::Future<Output = object_store::Result<T>>,
-{
-    let mut delay = Duration::from_millis(50);
-    for attempt in 0.. {
-        let result = op().await;
-        match &result {
-            Ok(_) | Err(object_store::Error::NotFound { .. }) => store_succeeded(),
-            Err(_) => store_failed(),
-        }
-        match result {
-            Ok(value) => return Ok(value),
-            Err(error @ object_store::Error::NotFound { .. }) => return Err(error.into()),
-            Err(error) if attempt >= 5 => return Err(error.into()),
-            Err(error) => {
-                tracing::debug!(%error, "object store retry");
-                tokio::time::sleep(delay).await;
-                delay *= 2;
-            }
-        }
-    }
-    unreachable!()
-}
+mod retry;
+pub(crate) use retry::retry;
 
 #[cfg(test)]
 mod tests {

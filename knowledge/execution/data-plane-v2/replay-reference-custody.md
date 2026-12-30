@@ -82,6 +82,22 @@ release contract. Feed pins may precede upload: pin publication is not a receipt
 that the final pack, index, manifest or accepted feed prefix exists. Never infer
 those receipts from the presence of a pin file.
 
+The private [managed backend boundary](../../../crates/agentd/src/storage/custody/backend.rs)
+rejects opaque snapshot/WAL/sidecar writes, raw collectible deletes and multipart
+uploads into source namespaces. Its managed handle does not retain the separate
+ordinary compressed-writer backend, which would otherwise bypass the trait
+wrapper. Generated exports remain outside collector-root authority. Adapter
+refusals are permanent operation errors, not repeated transport failures.
+
+The [namespace fixture](../../../crates/agentd/src/storage/custody/backend/transition_tests.rs)
+shows an isolated new generation outside the original ordinary pack-listing
+prefix. Old data is not an implicit fallback: admission first refuses a missing
+new copy, then accepts durable copied data. Both collectors reclaim their own
+actual garbage, and deletion of the old original leaves the new copy readable.
+This uses small synthetic files and the actual Store/collector APIs; it does not
+run a historical binary or implement an atomic migration/activation inventory.
+The normal all-member capability fence and complete transition remain gates.
+
 These local Unix synthetic fixtures do not establish all ordinary producer,
 rebuild/seed, installed-snapshot or mixed old-writer coverage. Advisory locks
 cannot fence old code that ignores them. Complete source selection, recovery of

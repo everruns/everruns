@@ -52,6 +52,38 @@ pub(super) struct Intent {
 }
 
 impl Catalog {
+    /// A catalogue from another native root cannot authorize this Store. This
+    /// is an inode/device check, not lexical path equality or an S3 inference.
+    pub(in crate::storage::custody) fn require_store(
+        &self,
+        store: &crate::store::Store,
+    ) -> anyhow::Result<()> {
+        use std::os::unix::fs::MetadataExt;
+        let backend = store
+            .local_archives
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("native store required"))?;
+        let root = backend.path_to_filesystem(&store.key(""))?;
+        let expected = std::fs::metadata(
+            self.directory
+                .parent()
+                .ok_or_else(|| anyhow::anyhow!("catalogue parent absent"))?,
+        )?;
+        let actual = std::fs::metadata(root)?;
+        let directory = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(&self.directory)?
+            .metadata()?;
+        anyhow::ensure!(
+            expected.dev() == actual.dev()
+                && expected.ino() == actual.ino()
+                && directory.dev() == actual.dev(),
+            "catalogue belongs to another native root"
+        );
+        self.gate()?.identity()?;
+        Ok(())
+    }
     /// Called only by explicit generation preparation, never default Store::open.
     pub(super) fn create(directory: &Path) -> anyhow::Result<Self> {
         super::filesystem::require_native(&File::open(
