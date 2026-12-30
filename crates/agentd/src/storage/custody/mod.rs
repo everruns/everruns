@@ -26,6 +26,7 @@ mod producer;
 mod publication;
 pub(crate) use producer::Producer;
 mod snapshot;
+mod staging;
 pub(crate) use append::AppendCustody;
 
 #[cfg(test)]

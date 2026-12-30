@@ -22,11 +22,19 @@ mod verification;
 /// atomic publication without holding the writer gate during compression.
 pub(crate) struct StagedArchive {
     staging: tempfile::TempDir,
+    _lease: File,
     staged: SnapshotCopy,
     verified: verification::Verified,
     content: String,
 }
+
+pub(crate) const STAGING_LEASE: &str = "archive-lease-v1";
 impl StagedArchive {
+    #[cfg(test)]
+    pub(crate) fn abandon_for_test(self) -> std::path::PathBuf {
+        let Self { staging, .. } = self;
+        staging.keep()
+    }
     pub(crate) fn meta(&self) -> &crate::sm::Meta {
         &self.verified.meta
     }
@@ -119,36 +127,56 @@ impl Store {
         let token = CancellationToken::new();
         let _cancel_on_drop = token.clone().drop_guard();
         let cancel = token.clone();
-        let (staging, content) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-            let length = source.metadata()?.len();
-            anyhow::ensure!(
-                length <= 16 << 30,
-                "compressed archive input exceeds reader limit"
-            );
-            source.seek(SeekFrom::Start(0))?;
-            let directory = tempfile::Builder::new()
-                .prefix(".archive-stage-")
-                .tempdir_in(&root)?;
-            let file = File::create(directory.path().join("snapshot"))?;
-            let mut input = Cancelled {
-                input: source,
-                token: cancel,
-                hash: sha2::Sha256::new(),
-            };
-            let paced = crate::storage::snapshot_file::Paced::new(file);
-            let mut output = io::BufWriter::with_capacity(64 << 10, paced);
-            crate::storage::archive_codec::encode(&mut input, &mut output, length)?;
-            output.flush()?;
-            let file = output
-                .into_inner()
-                .map_err(|error| error.into_error())?
-                .into_inner();
-            file.sync_all()?;
-            File::open(directory.path())?.sync_all()?;
-            File::open(root)?.sync_all()?;
-            Ok((directory, hex::encode(input.hash.finalize())))
-        })
-        .await??;
+        let (staging, lease, content) =
+            tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+                let length = source.metadata()?.len();
+                anyhow::ensure!(
+                    length <= 16 << 30,
+                    "compressed archive input exceeds reader limit"
+                );
+                source.seek(SeekFrom::Start(0))?;
+                let mut builder = tempfile::Builder::new();
+                builder.prefix(".archive-stage-");
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    builder.permissions(std::fs::Permissions::from_mode(0o700));
+                }
+                let directory = builder.tempdir_in(&root)?;
+                let mut options = std::fs::OpenOptions::new();
+                options.create_new(true).read(true).write(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    options.mode(0o600);
+                }
+                let lease = options.open(directory.path().join(STAGING_LEASE))?;
+                lease.lock()?;
+                // Publish the recognizable liveness marker durably before writing
+                // any archive body. Old/unknown staging is never inferred dead.
+                lease.sync_all()?;
+                File::open(directory.path())?.sync_all()?;
+                File::open(&root)?.sync_all()?;
+                let file = options.open(directory.path().join("snapshot"))?;
+                let mut input = Cancelled {
+                    input: source,
+                    token: cancel,
+                    hash: sha2::Sha256::new(),
+                };
+                let paced = crate::storage::snapshot_file::Paced::new(file);
+                let mut output = io::BufWriter::with_capacity(64 << 10, paced);
+                crate::storage::archive_codec::encode(&mut input, &mut output, length)?;
+                output.flush()?;
+                let file = output
+                    .into_inner()
+                    .map_err(|error| error.into_error())?
+                    .into_inner();
+                file.sync_all()?;
+                File::open(directory.path())?.sync_all()?;
+                File::open(root)?.sync_all()?;
+                Ok((directory, lease, hex::encode(input.hash.finalize())))
+            })
+            .await??;
         let leaf = staging
             .path()
             .file_name()
@@ -175,6 +203,7 @@ impl Store {
 
         Ok(StagedArchive {
             staging,
+            _lease: lease,
             staged,
             verified,
             content,
@@ -194,6 +223,7 @@ impl Store {
         let copy = prepared.target(self, shard, id);
         let StagedArchive {
             staging,
+            _lease,
             staged,
             verified,
             content: _,

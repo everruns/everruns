@@ -5,7 +5,11 @@ use super::*;
 impl Gate {
     pub(in crate::storage::custody) fn public_prefix(&self, name: &str) -> anyhow::Result<bool> {
         self.identity()?;
-        Ok(name.split('/').next() != self.directory.file_name().and_then(|s| s.to_str()))
+        let family = name.split('/').next();
+        Ok(
+            family != self.directory.file_name().and_then(|s| s.to_str())
+                && !family.is_some_and(|s| s.starts_with(".archive-stage-")),
+        )
     }
 
     pub(in crate::storage::custody) fn readable(&self, name: &str) -> anyhow::Result<bool> {

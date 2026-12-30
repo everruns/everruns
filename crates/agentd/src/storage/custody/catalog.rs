@@ -18,6 +18,7 @@ mod objects;
 mod pins;
 mod selection;
 mod sources;
+mod staging;
 mod visibility;
 pub(super) use sources::WalPublication;
 
@@ -27,6 +28,7 @@ pub(super) struct Catalog {
     binding: Option<([u8; 16], i64)>,
     waiters: std::sync::Arc<tokio::sync::Semaphore>,
     scope: Option<[u8; 12]>,
+    archive_scan: std::sync::Arc<std::sync::Mutex<super::staging::Scan>>,
 }
 
 /// Process-shared gate, retained across durable queued registration and the
@@ -39,6 +41,8 @@ pub(super) struct Gate {
     binding: Option<([u8; 16], i64)>,
     _permit: Option<tokio::sync::OwnedSemaphorePermit>,
     scope: Option<[u8; 12]>,
+    pub(in crate::storage::custody) archive_scan:
+        std::sync::Arc<std::sync::Mutex<super::staging::Scan>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,6 +90,7 @@ impl Catalog {
             binding: None,
             waiters: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
             scope: None,
+            archive_scan: Default::default(),
         };
         for name in ["gate", "catalog.db"] {
             OpenOptions::new()
@@ -135,6 +140,7 @@ impl Catalog {
         bases::schema(&tx)?;
         coverage::schema(&tx)?;
         pins::schema(&tx)?;
+        staging::schema(&tx)?;
         let store = *Uuid::new_v4().as_bytes();
         tx.execute("INSERT INTO metadata VALUES(1,?1,1)", params![&store])?;
         tx.commit()?;
@@ -155,6 +161,7 @@ impl Catalog {
             binding: None,
             waiters: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
             scope: None,
+            archive_scan: Default::default(),
         };
         let gate = catalog.gate()?;
         catalog.binding = Some(gate.identity()?);
@@ -231,6 +238,7 @@ impl Catalog {
             bases::validate(&db)?;
             coverage::validate(&db)?;
             pins::validate(&db)?;
+            staging::validate(&db)?;
         }
         let gate = Gate {
             directory: self.directory.clone(),
@@ -239,6 +247,7 @@ impl Catalog {
             binding: self.binding,
             _permit: None,
             scope: self.scope,
+            archive_scan: self.archive_scan.clone(),
         };
         if validate {
             gate.identity()?;

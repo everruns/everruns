@@ -150,6 +150,17 @@ admission accounting limits and small-fixture lifecycle proofs, not a production
 RSS or throughput measurement. Ordinary Node startup still needs its complete
 capability, generation, recovery and source-adapter activation contract.
 
+The real compressed archive writer now keeps private staging permissions and
+a kernel liveness lease from before body creation through publication. Native
+custody collection scans only bounded metadata work units with a retained cursor;
+it never reads a staging body to decide collection. Live, legacy, symlink and
+otherwise unqualified directories are preserved without preventing a different
+proved orphan from being reclaimed. A durable retirement record precedes leaf
+unlink, so losing the final marker or the directory itself is resumable after
+catalogue reopen. A replaced directory inode cannot inherit that deletion
+authority. Counts distinguish removed link bytes from unique physical-block
+reclaim. This does not enable cleanup for the ordinary legacy/default collector.
+
 ## What must be live
 
 The deletion proof is the union of every retained snapshot, the WAL needed from

@@ -16,6 +16,20 @@ pub(super) async fn packs(
     let local = store.clone();
     tokio::task::spawn_blocking(move || {
         let mut gate = gate;
+        let mut scan = gate
+            .archive_scan
+            .lock()
+            .map_err(|_| anyhow::anyhow!("archive scan poisoned"))?;
+        let staging = scan.reap(&gate, &local, 128)?;
+        if staging.removed > 0 || staging.unknown > 0 {
+            tracing::info!(
+                removed = staging.removed,
+                unqualified = staging.unknown,
+                unlinked_logical_bytes = staging.unlinked_logical_bytes,
+                "unselected archive staging cleanup"
+            );
+        }
+        drop(scan);
         gate.reap_pins(&local, window, now)
     })
     .await??;
