@@ -34,23 +34,6 @@ impl StorageBackend {
     }
 
     // ============================================
-    // Knowledge Indexes (see knowledge/runtime-resources/knowledge-indexes.md)
-    // ============================================
-
-    pub async fn get_knowledge_index(
-        &self,
-        org_id: i64,
-        index_id: KnowledgeIndexId,
-    ) -> Result<Option<KnowledgeIndexRow>> {
-        dispatch!(
-            self,
-            get_knowledge_index_by_public_id,
-            org_id,
-            &index_id.to_string()
-        )
-    }
-
-    // ============================================
     // Pinned Sessions
     // ============================================
 

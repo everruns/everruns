@@ -1337,17 +1337,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
         &self,
         _org_id: i64,
     ) -> Option<Arc<dyn everruns_contracts::vector_store::KnowledgeIndexSearch>> {
-        // The service is org-scoped per call via the `org_id` passed to
-        // `search`, so a single instance is reused across orgs.
-        let vector_store = self.vector_store.clone()?;
-        Some(Arc::new(
-            crate::domains::knowledge_indexes::KnowledgeIndexSearchService::new(
-                self.db.clone(),
-                self.provider_resolver.clone(),
-                Arc::new(self.driver_registry.clone()),
-                vector_store,
-            ),
-        ))
+        None
     }
 
     async fn claim_due_leased_resources(

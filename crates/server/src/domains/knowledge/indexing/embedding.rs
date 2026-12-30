@@ -1,9 +1,4 @@
-//! Shared embeddings-driver construction for Knowledge Indexes.
-//!
-//! Both the Syncout pipeline (`source_sync`) and the retrieval slice
-//! (`search`) resolve an index's embedding model → provider → embeddings
-//! service and build a driver from the registry. This module factors that path
-//! so the two callers stay consistent.
+//! Shared embeddings-driver construction for Unified Knowledge indexing.
 
 use std::sync::Arc;
 
@@ -13,7 +8,6 @@ use everruns_contracts::driver_registry::{
 };
 
 use crate::services::ProviderResolverService;
-use crate::storage::KnowledgeIndexRow;
 use crate::storage::StorageBackend;
 
 /// An embeddings driver plus the provider-facing model id to pass to `embed`.
@@ -27,26 +21,6 @@ pub struct ResolvedEmbedder {
     /// Snapshot attribution while resolving the account. Background usage has
     /// no session listener from which to recover the managed-provider identity.
     pub served_by: crate::storage::repositories::GenerationProvider,
-}
-
-/// Resolve and build the embeddings driver for an index's embedding model.
-///
-/// Mirrors the resolution used at sync time: model → provider →
-/// `resolve_service(org, Embeddings, Some(provider))` → registry driver.
-pub async fn build_embeddings_driver(
-    db: &StorageBackend,
-    provider_resolver: &ProviderResolverService,
-    driver_registry: &Arc<DriverRegistry>,
-    index: &KnowledgeIndexRow,
-) -> Result<ResolvedEmbedder> {
-    build_embeddings_driver_for_model(
-        db,
-        provider_resolver,
-        driver_registry,
-        index.org_id,
-        index.embedding_model_id.uuid(),
-    )
-    .await
 }
 
 pub async fn build_embeddings_driver_for_model(

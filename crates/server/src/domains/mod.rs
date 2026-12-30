@@ -30,8 +30,6 @@ pub mod harnesses;
 pub mod health_issues;
 pub mod images;
 pub mod knowledge;
-pub mod knowledge_bases;
-pub mod knowledge_indexes;
 pub mod mcp_servers;
 pub mod memory;
 pub mod messages;

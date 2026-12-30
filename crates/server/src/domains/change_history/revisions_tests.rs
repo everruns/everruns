@@ -504,9 +504,14 @@ fn every_restorable_kind_names_an_update_command_that_takes_its_id() {
             assert!(
                 matches!(
                     kind,
-                    EntityKind::Session | EntityKind::KnowledgeIndexer | EntityKind::Harness
+                    EntityKind::Session
+                        | EntityKind::KnowledgeIndexer
+                        | EntityKind::Harness
+                        | EntityKind::KnowledgeBase
+                        | EntityKind::KnowledgeEntry
+                        | EntityKind::KnowledgeIndex
                 ),
-                "only conversation state, immutable search-account definitions and read-only harness presets have no update command"
+                "only conversation state, immutable search-account definitions, read-only harness presets and retired knowledge kinds have no update command"
             );
             continue;
         };
