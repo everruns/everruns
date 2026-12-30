@@ -7,7 +7,8 @@
  */
 import { authQueryKeys } from "@/lib/auth-query-keys";
 import { dehydrate, hydrate } from "@tanstack/react-query";
-import { createAppQueryClient } from "@/lib/query-client";
+import { ApiError } from "@/lib/api/client";
+import { createAppQueryClient, shouldRetryQuery } from "@/lib/query-client";
 import { setActiveOrgId } from "@/lib/api/active-org";
 import { queryKeys } from "@/lib/query-keys";
 
@@ -78,4 +79,17 @@ test("account identity and public auth config stay stable across organization sw
   expect(client.getQueryData(authQueryKeys.personalAccessTokens())).toBeUndefined();
   client.clear();
   expect(client.getQueryData(authQueryKeys.user())).toBeUndefined();
+});
+
+test("4xx answers are final", () => {
+  for (const status of [400, 401, 403, 404, 409, 429]) {
+    expect(shouldRetryQuery(0, new ApiError(status, "x"))).toBe(false);
+  }
+});
+
+test("server errors and network failures retry once", () => {
+  expect(shouldRetryQuery(0, new ApiError(503, "Service Unavailable"))).toBe(true);
+  expect(shouldRetryQuery(1, new ApiError(503, "Service Unavailable"))).toBe(false);
+  expect(shouldRetryQuery(0, new TypeError("Failed to fetch"))).toBe(true);
+  expect(shouldRetryQuery(1, new TypeError("Failed to fetch"))).toBe(false);
 });

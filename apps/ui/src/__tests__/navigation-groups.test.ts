@@ -1,8 +1,13 @@
+import { Activity } from "lucide-react";
+import { HealthIcon } from "@/components/icons/facet-icons";
 import {
   defaultBuildNavigation,
   defaultNavigationSections,
   navigationGroupForPath,
+  visibleNavigationSections,
 } from "@/lib/navigation";
+import { settingsNavigationSections } from "@/lib/settings-navigation";
+import type { FeatureFlags } from "@/lib/api/types";
 
 // EVE-869: a page's group is decided in exactly one place — the sidebar section
 // table. These pin the derivation the breadcrumb depends on.
@@ -86,5 +91,57 @@ describe("secondary navigation groups", () => {
     expect(defaultNavigationSections.find((section) => section.label === label)).toMatchObject({
       defaultCollapsed: true,
     });
+  });
+});
+
+// Two entries with the same icon in one sidebar section read as the same page
+// at a glance. Lucide's Activity draws the same pulse line as Facet's Health
+// icon, so it counts as Health too (Tracing once used it beside Health).
+const sameDrawing = new Map<unknown, unknown>([[Activity, HealthIcon]]);
+
+describe("sidebar icons", () => {
+  it.each([
+    ...settingsNavigationSections.map((section) => ["Settings", section] as const),
+    ...defaultNavigationSections.map((section) => ["Main", section] as const),
+  ])("%s / %s.label has no repeated icon", (_sidebar, section) => {
+    const seen = new Map<unknown, string>();
+    for (const item of section.items) {
+      const drawing = sameDrawing.get(item.icon) ?? item.icon;
+      const other = seen.get(drawing);
+      expect(other ? `${item.name} repeats ${other}'s icon` : undefined).toBeUndefined();
+      seen.set(drawing, item.name);
+    }
+  });
+});
+
+// knowledge/integrations/user-mcp-servers.md, Plan step 8: the org MCP catalog
+// lives in Settings > Organization, visible only to people who manage it.
+describe("MCP catalog location", () => {
+  const flags = {} as FeatureFlags;
+  const hasRole = () => true;
+
+  it("lists MCP catalog under Settings > Organization for people who manage it", () => {
+    const sections = visibleNavigationSections(
+      settingsNavigationSections,
+      flags,
+      hasRole,
+      false,
+      (policy) => policy === "mcp_server.manage",
+    );
+    const organization = sections.find((section) => section.label === "Organization");
+    expect(organization?.items.find((item) => item.name === "MCP catalog")?.href).toBe(
+      "/settings/mcp-catalog",
+    );
+  });
+
+  it("hides the Settings entry from people who cannot manage the catalog", () => {
+    const visible = (can?: (policy: string) => boolean) =>
+      visibleNavigationSections(settingsNavigationSections, flags, hasRole, false, can)
+        .flatMap((section) => section.items)
+        .some((item) => item.href === "/settings/mcp-catalog");
+    expect(visible((policy) => policy === "mcp_server.view")).toBe(false);
+    expect(visible(() => false)).toBe(false);
+    // No policy checker at all fails closed.
+    expect(visible()).toBe(false);
   });
 });
