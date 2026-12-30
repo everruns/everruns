@@ -169,8 +169,11 @@ async fn a_corrupt_png_is_not_sent_to_the_model() {
     bad_checksum[idat + 6] ^= 0xFF;
     let truncated = good[..good.len() - 12].to_vec();
     let header_only = b"\x89PNG\r\n\x1a\n rest".to_vec();
+    // `length + 4` wraps to zero where `usize` is 32 bits.
+    let mut huge_length = good.clone();
+    huge_length[8..12].copy_from_slice(&(u32::MAX - 3).to_be_bytes());
 
-    for png in [bad_checksum, truncated, header_only] {
+    for png in [bad_checksum, truncated, header_only, huge_length] {
         let part = stage_attachment(store.as_ref(), session, "bad.png", "image/png", &png)
             .await
             .unwrap();
