@@ -53,6 +53,29 @@ async fn invoke(
         input_message_id: input,
     }
 }
+async fn slack_channel(db: &StorageBackend) -> Uuid {
+    let agent = db.create_test_agent(DEFAULT_ORG_ID, Uuid::now_v7()).await;
+    db.create_agent_channel(
+        DEFAULT_ORG_ID,
+        crate::storage::CreateAgentChannelRow {
+            agent_id: agent,
+            public_id: format!("appchan_{}", Uuid::now_v7().simple()),
+            channel_type: "slack".into(),
+            channel_config: json!({}),
+            channel_config_encrypted: None,
+            auth: None,
+            auth_encrypted: None,
+            enabled: true,
+            status: "live".into(),
+            actor_id: None,
+            owner_principal_id: PrincipalId::from_seed(1).uuid(),
+            resolved_owner_user_id: None,
+        },
+    )
+    .await
+    .unwrap()
+    .id
+}
 async fn new_session(db: &StorageBackend) -> SessionId {
     db.create_session(CreateSessionRow {
         org_id: DEFAULT_ORG_ID,
@@ -643,4 +666,27 @@ async fn private_access_depends_on_workspace_audience_and_not_matching_uuid_valu
             .await
             .is_err()
     );
+    // A Slack direct message is private; one message from a channel ends that.
+    let slack = slack_channel(&db).await;
+    let heard = async |session: SessionId, conversation: &str| {
+        let input = Uuid::now_v7().to_string();
+        let target = json!({"channel_id": conversation, "thread_ref": "1.1"});
+        db.record_channel_input_target(session.uuid(), &input, slack, None, "1.1", &target)
+            .await
+            .unwrap();
+        crate::domains::resource_access::actor(&ctx, external, CredentialUsage::User)
+            .await
+            .is_ok()
+    };
+    assert!(heard(channel, "D0ALICE").await);
+    invoke(&db, channel, Some("bob")).await;
+    assert!(!heard(channel, "D0ALICE").await);
+    sqlx::query("DELETE FROM runtime_invocations WHERE session_id=$1 AND input_message_id<>$2")
+        .bind(channel)
+        .bind(external.input_message_id)
+        .execute(db.pool())
+        .await
+        .unwrap();
+    assert!(heard(channel, "D0ALICE").await);
+    assert!(!heard(channel, "C0TEAM").await);
 }

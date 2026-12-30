@@ -63,6 +63,8 @@ decide cost and what the agent may do.
   the only place a person's own GitHub sign-in may be used (TM-GITHUB-009). The
   row becomes the ordinary `repositories` and `github` capabilities acting as the
   person; the agent's own ones win. Nothing is copied until the work needs it.
+  In Slack the sign-in works in direct messages only, since a channel can have
+  readers who may not see the code ([bound secrets](../security/bound-secrets.md)).
 - **A sandbox is started for a job, never for the agent.** Bashkit stays the
   shell. An owner who lists `sandbox_fleet` lets a person turn on sandboxes that
   the agent creates, copies session files into and deletes. Code goes in as files

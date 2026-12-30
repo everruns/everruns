@@ -394,6 +394,15 @@ async fn a_script_runs_only_in_its_persons_own_conversations() {
         .unwrap();
     }
 
+    // What models send for "no input", and a schema without its `type`, save.
+    for schema in [json!({}), json!({ "properties": { "total": {} } })] {
+        let mut lenient = script("expenses", "jq 'add // 0'");
+        lenient["input_schema"] = schema;
+        call(&cp, session, from_ann, "save_my_script", lenient)
+            .await
+            .unwrap();
+    }
+
     let hers = definition(&seen, session);
     assert!(hers.contains("expenses: Add up Ann's expenses."), "{hers}");
     assert!(!hers.contains("jq add"), "{hers}");

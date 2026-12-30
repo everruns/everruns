@@ -36,6 +36,7 @@ use serde_json::{Map, Value, json};
 
 use crate::storage::StorageBackend;
 
+mod plugins;
 pub mod sessions;
 
 /// The layers a platform turn runs on, already filtered by the
@@ -56,7 +57,8 @@ pub struct PlatformLayers {
 }
 
 impl PlatformLayers {
-    /// The layers folded in order: harness, agent, session.
+    /// The layers folded in order: harness, agent, session, their plugins
+    /// as a declaration carries them.
     fn merged(&self) -> AgentConfigOverlay {
         let mut overlays = vec![AgentConfigOverlay::from(&self.harness)];
         if let Some(agent) = &self.agent {
@@ -65,7 +67,9 @@ impl PlatformLayers {
         if let Some(session) = &self.session {
             overlays.push(session.clone());
         }
-        AgentConfigOverlay::fold(overlays)
+        let mut merged = AgentConfigOverlay::fold(overlays);
+        plugins::place(&mut merged);
+        merged
     }
 }
 

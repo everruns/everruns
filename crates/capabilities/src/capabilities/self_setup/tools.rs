@@ -202,8 +202,8 @@ impl Operation {
             Self::SaveSkill => (
                 json!({
                     "name": { "type": "string", "description": "Short name: lowercase letters, digits, hyphens." },
-                    "description": { "type": "string", "description": "What it does and when to use it, in a sentence or two. You choose skills by this." },
-                    "instructions": { "type": "string", "description": "The whole skill in Markdown: the steps, what the result looks like, and what to avoid." }
+                    "description": { "type": "string", "maxLength": 500, "description": "What it does and when to use it, in a sentence or two. You choose skills by this." },
+                    "instructions": { "type": "string", "maxLength": 16000, "description": "The whole skill in Markdown: the steps, what the result looks like, and what to avoid." }
                 }),
                 json!(["name", "description", "instructions"]),
             ),
@@ -213,10 +213,10 @@ impl Operation {
             ),
             Self::SaveScript => (
                 json!({
-                    "name": { "type": "string", "description": "Short name: lowercase letters, digits, hyphens." },
-                    "description": { "type": "string", "description": "What it does and what input it takes, in one line." },
-                    "body": { "type": "string", "description": "The whole shell script." },
-                    "input_schema": { "type": "object", "description": "JSON Schema of the input object, when it takes one." }
+                    "name": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$", "description": "Short name: lowercase letters, digits, hyphens." },
+                    "description": { "type": "string", "maxLength": 300, "description": "What it does and what input it takes, in one line." },
+                    "body": { "type": "string", "maxLength": 16000, "description": "The whole shell script." },
+                    "input_schema": { "type": "object", "description": "JSON Schema of the input object, with `\"type\": \"object\"`. Leave it out when the script takes no input." }
                 }),
                 json!(["name", "description", "body"]),
             ),

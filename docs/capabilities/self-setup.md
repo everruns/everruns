@@ -114,6 +114,10 @@ themselves, and only the repositories they named. With `write` it can push its
 own work branch, never the branch it started from, and it asks before it opens
 a pull request.
 
+A person's GitHub sign-in works where nobody else can read along: their chats in
+the console and a direct message with the agent in Slack. They can add a repository
+from a channel, but the agent reads its code only in the direct message, and says so.
+
 The code is plain files, so nothing is built or run. For work that needs tests,
 put [`sandbox_fleet`](/capabilities/sandbox-fleet/) on the `capabilities` list:
 a person can then turn it on for themselves, and the agent starts a sandbox for

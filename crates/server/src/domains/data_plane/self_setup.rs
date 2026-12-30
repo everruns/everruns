@@ -80,6 +80,20 @@ pub async fn answer(ctx: &Ctx, params: &Value) -> anyhow::Result<Answer> {
     })
 }
 
+/// The script's input schema, if it has one. Models write an empty object for
+/// "none" and leave `type` out; refusing either after the person allowed the
+/// call would make them allow the same script again.
+fn input_schema(arguments: &Value) -> Option<Value> {
+    let mut schema = arguments.get("input_schema")?.clone();
+    if schema.is_null() || schema.as_object().is_some_and(|s| s.is_empty()) {
+        return None;
+    }
+    if let Some(fields) = schema.as_object_mut() {
+        fields.entry("type").or_insert_with(|| json!("object"));
+    }
+    Some(schema)
+}
+
 fn required<'a>(arguments: &'a Value, key: &str) -> Result<&'a str, CommandError> {
     arguments[key]
         .as_str()
@@ -499,10 +513,7 @@ impl<'a> Setup<'a> {
         let script = SavedScript {
             name: required(arguments, "name")?.to_string(),
             description: required(arguments, "description")?.to_string(),
-            input_schema: arguments
-                .get("input_schema")
-                .filter(|schema| !schema.is_null())
-                .cloned(),
+            input_schema: input_schema(arguments),
             body: required(arguments, "body")?.to_string(),
         };
         validation::validate_name(&script.name)?;
@@ -633,7 +644,7 @@ impl<'a> Setup<'a> {
         Ok(json!({
             "added": entry,
             "applies_from": "your next turn",
-            "note": "You reach it with the person's own GitHub sign-in. If they have not connected GitHub yet, the first use asks them to.",
+            "note": "You reach it with the person's own GitHub sign-in. It works only in a direct message with you or in their own chat in Everruns, never in a channel. If they have not connected GitHub yet, the first use asks them to.",
         }))
     }
 
