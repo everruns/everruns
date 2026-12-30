@@ -93,11 +93,7 @@ impl Frozen {
         let store = raw.clone();
         let captured = tokio::task::spawn_blocking(move || {
             let gate = writer.gate()?;
-            let backend = store
-                .local_archives
-                .as_ref()
-                .ok_or_else(|| anyhow::anyhow!("native rebuild backend absent"))?;
-            let root = File::open(backend.path_to_filesystem(&store.key(""))?)?;
+            let root = File::open(store.local_root()?)?;
             gate.require_root_file(&root)?;
             // Input scratch + conservative compressed-output bound + metadata
             // reserve. No second full-state buffer or new staging namespace.

@@ -138,11 +138,7 @@ impl Store {
         source: &File,
         #[cfg(unix)] scratch: Option<crate::storage::custody::Scratch>,
     ) -> anyhow::Result<StagedArchive> {
-        let backend = self
-            .local_archives
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("local archive backend unavailable"))?;
-        let root = backend.path_to_filesystem(&self.key(""))?;
+        let root = self.local_root()?;
         let source = input::Positioned::new(source.try_clone()?)?;
         let token = CancellationToken::new();
         let _cancel_on_drop = token.clone().drop_guard();

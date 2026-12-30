@@ -10,7 +10,7 @@ use super::{
 use crate::{
     Host,
     node::{Node, NodeConfig},
-    store::{ArchiveEncoding, Store},
+    store::Store,
 };
 use std::{
     collections::BTreeMap,
@@ -113,9 +113,7 @@ fn raw(root: &Path) -> anyhow::Result<Store> {
             && meta.uid() == uid,
         "native namespace must be an owned private nonsymlink directory"
     );
-    let uri = url::Url::from_directory_path(root)
-        .map_err(|_| anyhow::anyhow!("native namespace URI invalid"))?;
-    Store::open(uri.as_str())?.with_archive_encoding(ArchiveEncoding::Zstd)
+    Store::native_local(root)
 }
 impl NativePrimary {
     pub(crate) fn open_or_initialize(uri: &str) -> anyhow::Result<Self> {
@@ -247,9 +245,20 @@ impl NativePrimary {
         cadence: super::ArchiveCadence,
     ) -> anyhow::Result<Arc<Node>> {
         anyhow::ensure!(
-            cfg.store.native_custody && cfg.store.key("") == self.raw.key(""),
-            "native Node configuration must use this profile's managed view"
+            cfg.store.native_custody,
+            "native Node requires a managed view"
         );
+        let configured = cfg.store.native_profile.clone().ok_or_else(|| {
+            anyhow::anyhow!("native Node configuration must use this profile's managed view")
+        })?;
+        let expected = self.clone();
+        // THREAT[TM-FS-030]: rooted namespaces share an empty logical prefix.
+        // Bind the actual catalogue/root identities, never string equality.
+        tokio::task::spawn_blocking(move || {
+            configured.catalog.require_store(&expected.raw)?;
+            expected.catalog.require_store(&configured.raw)
+        })
+        .await??;
         cfg.store = self.raw.clone();
         let storage = NodeStorage::prepare(self.scope(cfg.shard).await?, &cfg)
             .await?

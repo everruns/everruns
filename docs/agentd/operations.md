@@ -178,10 +178,11 @@ intact. Read status after an interrupted activation before doing anything else;
 a handoff receipt is separate from process readiness. Existing legacy restore
 commands do not migrate a native namespace or authorize an old image to write it.
 
-Before using this profile for existing data, qualify a separate migration and
-independent backup/restore path, filesystem identity recovery, compatible recovery
-images, capacity and restart behavior. Keep the original source. This feature
-neither migrates data nor changes any running installation on upgrade.
+Before relying on this profile for durable data, qualify independent backup/restore,
+filesystem identity recovery, compatible recovery images, capacity and restart
+behavior. Existing data also needs a separate verified migration; keep the original
+source. This feature neither migrates data nor changes a running installation on
+upgrade.
 
 ## Watch it
 

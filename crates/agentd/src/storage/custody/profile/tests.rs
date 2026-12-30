@@ -1,5 +1,6 @@
 //! Public opt-in API with the real Node/HTTP/rebuild paths, synthetic only.
 use super::*;
+use crate::store::ArchiveEncoding;
 use axum::{body::Body, http::Request};
 use std::os::unix::fs::PermissionsExt;
 use tower::ServiceExt;
@@ -259,6 +260,19 @@ async fn public_online_fence_preserves_partial_state_and_never_retries_domain_co
         other.fence_intent(&node, id).await.is_err(),
         "other namespace cannot fence this Node"
     );
+    let wrong_local = private_dir();
+    assert!(
+        other
+            .start_node(
+                config(wrong_local.path(), primary.view().unwrap(), 2),
+                Arc::new(crate::StandardHost::new()),
+                Default::default(),
+            )
+            .await
+            .is_err(),
+        "equal logical prefixes cannot bind another physical namespace"
+    );
+    assert!(!wrong_local.path().join("wal").exists());
     let barrier = primary.fence_intent(&node, id).await.unwrap();
     assert!(barrier > first);
     assert_eq!(
@@ -295,4 +309,19 @@ fn normal_uri_validates_cadence_before_creating_a_namespace() {
     assert!(store.native_profile.is_some());
     assert!(store.native_custody);
     assert_eq!(store.archive_encoding, ArchiveEncoding::Zstd);
+}
+
+#[test]
+fn encoded_native_file_uri_uses_exactly_one_private_namespace() {
+    let parent = tempfile::tempdir().unwrap();
+    let name = "native space ü";
+    let root = parent.path().join(name);
+    let store = Store::open(&uri(&root)).unwrap();
+    assert!(store.native_custody);
+    assert_eq!(std::fs::metadata(&root).unwrap().mode() & 0o777, 0o700);
+    let names: Vec<_> = std::fs::read_dir(parent.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(names, vec![std::ffi::OsString::from(name)]);
 }

@@ -71,11 +71,7 @@ impl Scan {
     ) -> anyhow::Result<Reaped> {
         gate.require_store(store)?;
         anyhow::ensure!((1..=128).contains(&budget), "archive scan budget exceeded");
-        let backend = store
-            .local_archives
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("native backend absent"))?;
-        let path = backend.path_to_filesystem(&store.key(""))?;
+        let path = store.local_root()?;
         let root = OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)

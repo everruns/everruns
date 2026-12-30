@@ -73,11 +73,7 @@ impl LocalObjects {
     /// Use the same key mapping as the actual local Store. Never infer a local
     /// path from memory/S3 keys. A relocated store explicitly opens a new root.
     pub(super) fn open(store: &Store) -> anyhow::Result<Self> {
-        let local = store
-            .local_archives
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("custody requires a native local store"))?;
-        let path = local.path_to_filesystem(&store.key(""))?;
+        let path = store.local_root()?;
         let root = File::options()
             .read(true)
             .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)

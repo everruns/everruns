@@ -31,7 +31,8 @@ This is a cooperative local-filesystem contract, not distributed storage fencing
 a permission boundary against unrestricted same-user/root code. All mutators must
 use the qualified profile, the namespace must be outside every old writer and
 collector's actual listing grammar, and all participants must share the same
-native metadata and lock domain. Network filesystems and remote primary stores are
+native metadata and lock domain. Configuration and control bind the actual native
+directory/catalogue identity; equal logical key prefixes do not establish ownership. Network filesystems and remote primary stores are
 not qualified. Merely nesting new files under an old pack prefix is insufficient.
 
 ## Complete reference capture

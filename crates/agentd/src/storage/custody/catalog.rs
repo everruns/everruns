@@ -497,11 +497,7 @@ mod tests;
 
 fn require_store_root(directory: &Path, store: &crate::store::Store) -> anyhow::Result<()> {
     use std::os::unix::fs::MetadataExt;
-    let backend = store
-        .local_archives
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("native store required"))?;
-    let root = backend.path_to_filesystem(&store.key(""))?;
+    let root = store.local_root()?;
     let expected = std::fs::metadata(
         directory
             .parent()

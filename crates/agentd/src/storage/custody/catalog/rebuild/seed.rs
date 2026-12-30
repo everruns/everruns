@@ -106,11 +106,7 @@ impl PreparedRebuild {
             let expected = gate.recovery_base(&raw, &copy)?;
             let (id, epoch, scope) = gate.frame_identity()?;
             let native = gate.anchors.fingerprint();
-            let backend = raw
-                .local_archives
-                .as_ref()
-                .ok_or_else(|| anyhow::anyhow!("native seed backend absent"))?;
-            let root = File::open(backend.path_to_filesystem(&raw.key(""))?)?;
+            let root = File::open(raw.local_root()?)?;
             gate.require_root_file(&root)?;
             let mut minimum = super::super::super::filesystem::free_bytes(&root)?;
             for path in local.values() {
