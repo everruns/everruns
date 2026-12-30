@@ -164,6 +164,8 @@ async fn verify_upgrade(db: Arc<StorageBackend>, opted_in: bool) {
         .unwrap();
     let trigger = db
         .create_agent_trigger(CreateAgentTriggerRow {
+            owner_actor_id: None,
+            package_name: None,
             org_id,
             id: everruns_contracts::typed_id::TriggerId::new(),
             agent_id: agent.id,

@@ -308,6 +308,8 @@ async fn run_agent_trigger_conformance(
 
     let created = backend
         .create_agent_trigger(CreateAgentTriggerRow {
+            owner_actor_id: None,
+            package_name: None,
             org_id: DEFAULT_ORG_ID,
             id: TriggerId::new(),
             agent_id: agent.id,

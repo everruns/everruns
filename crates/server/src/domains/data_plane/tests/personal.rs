@@ -503,6 +503,8 @@ async fn private_notes_in_a_channel_are_the_speakers_not_the_channel_owners() {
     let (cp, _, _) = control_plane().await;
     let agent = assistant(&cp).await;
     let owner = cp.db.create_test_user(Uuid::now_v7()).await;
+    let principal = everruns_contracts::typed_id::PrincipalId::from_seed(1);
+    cp.db.create_test_principal(principal).await;
     let channel = cp
         .db
         .create_agent_channel(
@@ -518,7 +520,7 @@ async fn private_notes_in_a_channel_are_the_speakers_not_the_channel_owners() {
                 enabled: true,
                 status: "live".into(),
                 actor_id: None,
-                owner_principal_id: Uuid::now_v7(),
+                owner_principal_id: principal.uuid(),
                 resolved_owner_user_id: Some(owner),
             },
         )
