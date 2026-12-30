@@ -136,14 +136,19 @@ impl Node {
             "protocol ratchet must advance one version"
         );
         let members = self.members_support(version).await?;
-        let written = self
-            .raft
-            .client_write(Command::BumpProtocol { version, members })
-            .await?;
+        let command = Command::BumpProtocol { version, members };
+        #[cfg(unix)]
+        let response = if self.custody.is_some() {
+            self.batcher.submit(command).await?.0
+        } else {
+            self.raft.client_write(command).await?.data
+        };
+        #[cfg(not(unix))]
+        let response = self.raft.client_write(command).await?.data;
         anyhow::ensure!(
-            matches!(&written.data, Response::Ok),
+            matches!(&response, Response::Ok),
             "protocol ratchet rejected: {:?}",
-            written.data
+            response
         );
         Ok(())
     }

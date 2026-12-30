@@ -46,6 +46,17 @@ impl ActorToken {
     pub(in crate::storage::custody) fn matches_scope(self, scope: [u8; 12]) -> bool {
         self.scope == scope
     }
+    pub(in crate::storage::custody) fn local_identity(
+        self,
+    ) -> ([u8; 16], i64, [u8; 32], [u8; 12], u64) {
+        (
+            self.logical.0,
+            self.logical.1,
+            self.native,
+            self.scope,
+            self.node,
+        )
+    }
     fn slot(self) -> String {
         format!(
             "{}-{}.lease",

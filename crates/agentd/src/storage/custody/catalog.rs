@@ -24,6 +24,7 @@ mod scratch;
 mod selection;
 mod sources;
 mod staging;
+mod streams;
 mod visibility;
 pub(super) use sources::WalPublication;
 
@@ -155,6 +156,7 @@ impl Catalog {
         coverage::schema(&tx)?;
         pins::schema(&tx)?;
         staging::schema(&tx)?;
+        streams::schema(&tx)?;
         let store = *Uuid::new_v4().as_bytes();
         tx.execute("INSERT INTO metadata VALUES(1,?1,1)", params![&store])?;
         tx.commit()?;
@@ -259,6 +261,7 @@ impl Catalog {
             coverage::validate(&db)?;
             pins::validate(&db)?;
             staging::validate(&db)?;
+            streams::validate(&db)?;
         }
         let gate = Gate {
             directory: self.directory.clone(),
@@ -304,6 +307,7 @@ impl Gate {
             );
         }
         self.anchors.check(&self.directory)?;
+        self.require_active_stream()?;
         let (store, epoch): (Vec<u8>, i64) =
             self.db
                 .query_row("SELECT store,epoch FROM metadata", [], |row| {

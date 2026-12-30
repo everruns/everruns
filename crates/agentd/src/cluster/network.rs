@@ -405,6 +405,15 @@ impl Isolation {
         Ok(Self { runtime })
     }
 
+    #[cfg(unix)]
+    pub(crate) fn handle(&self) -> tokio::runtime::Handle {
+        self.runtime
+            .as_ref()
+            .map_or_else(tokio::runtime::Handle::current, |runtime| {
+                runtime.handle().clone()
+            })
+    }
+
     /// Run `future` on Raft's threads (the caller's when shared). Raft's
     /// tasks run where it is created.
     pub async fn run<F>(&self, future: F) -> anyhow::Result<F::Output>

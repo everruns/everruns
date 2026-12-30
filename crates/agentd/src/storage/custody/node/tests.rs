@@ -1,0 +1,315 @@
+//! Actual Node/API and native network fixtures. Synthetic data only; no engine
+//! execution, provider traffic, background maintenance or external services.
+use super::*;
+use crate::{node::Node, state::Command};
+use axum::{body::Body, http::Request};
+use std::{collections::BTreeMap, sync::Arc};
+use tower::ServiceExt;
+
+fn private_dir() -> tempfile::TempDir {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    dir
+}
+
+fn config(directory: &Path, store: Store, node: u64, members: BTreeMap<u64, String>) -> NodeConfig {
+    NodeConfig {
+        shard: 0,
+        node_id: node,
+        members,
+        data_dir: directory.to_path_buf(),
+        store,
+        memory_budget: 1 << 30,
+        memory_limit: 0,
+        raft_port_offset: 0,
+        unload_idle: None,
+        max_turns_per_node: 64,
+        pressure_turns: 1024,
+        snapshot_every: 100_000,
+        keep_log: 256,
+        executors: Default::default(),
+        control_plane: None,
+        services: Default::default(),
+    }
+}
+fn store(primary: &Path) -> Store {
+    Store::open(url::Url::from_directory_path(primary).unwrap().as_str())
+        .unwrap()
+        .with_archive_encoding(crate::store::ArchiveEncoding::Zstd)
+        .unwrap()
+}
+async fn start(catalog: Catalog, cfg: NodeConfig) -> Arc<Node> {
+    let storage = NodeStorage::prepare(catalog, &cfg).await.unwrap();
+    Node::start_guarded(cfg, Arc::new(crate::StandardHost::new()), storage)
+        .await
+        .unwrap()
+}
+
+#[test]
+fn local_marker_is_exclusive_strict_and_cannot_adopt_a_legacy_cache() {
+    let dir = private_dir();
+    let identity = ([1; 16], 1, [2; 32], [0; 12], 1);
+    let first = local(dir.path(), identity).unwrap();
+    assert!(local(dir.path(), identity).is_err());
+    drop(first);
+    drop(local(dir.path(), identity).unwrap());
+    for changed in [
+        ([3; 16], 1, [2; 32], [0; 12], 1),
+        ([1; 16], 1, [3; 32], [0; 12], 1),
+        ([1; 16], 1, [2; 32], [0; 12], 2),
+        ([1; 16], 2, [2; 32], [0; 12], 1),
+    ] {
+        assert!(local(dir.path(), changed).is_err());
+    }
+    std::fs::write(dir.path().join("native-node-v1.json"), b"{unfinished").unwrap();
+    assert!(local(dir.path(), identity).is_err());
+    let legacy = tempfile::tempdir().unwrap();
+    std::fs::create_dir(legacy.path().join("wal")).unwrap();
+    assert!(local(legacy.path(), identity).is_err());
+    assert!(!legacy.path().join("native-node-v1.lock").exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_node_api_archives_and_restores_without_any_original_local_files() {
+    let primary = tempfile::tempdir().unwrap();
+    let data = private_dir();
+    let catalog = Catalog::create(&primary.path().join(".custody"))
+        .unwrap()
+        .scoped(0, 0);
+    let cfg = config(
+        data.path(),
+        store(primary.path()),
+        1,
+        BTreeMap::from([(1, "127.0.0.1:1".into())]),
+    );
+    let node = start(catalog.clone(), cfg.clone()).await;
+    node.bootstrap().await.unwrap();
+    node.raft
+        .wait(Some(Duration::from_secs(5)))
+        .current_leader(1, "native Node elected")
+        .await
+        .unwrap();
+    assert!(node.wal.custody().unwrap().actor().is_some());
+    assert!(node.shared.custody_checkpoints.get().is_some());
+    let session = everruns_contracts::typed_id::SessionId::new();
+    let mut event = everruns_core::events::Event::new(
+        session,
+        Default::default(),
+        everruns_core::events::SessionActivatedData {
+            turn_id: everruns_contracts::typed_id::TurnId::new(),
+            input_message_id: everruns_contracts::typed_id::MessageId::new(),
+        },
+    );
+    event.sequence = Some(1);
+    let mut pack = crate::packs::PackBuilder::new(crate::packs::PackId::new(0, 0, 1));
+    let segment = pack.add(&[event], 0).unwrap();
+    node.shared.store.put_pack(pack).await.unwrap();
+    let command = Command::Import {
+        session,
+        image: Box::new(crate::state::SessionState {
+            generation: 1,
+            segments: vec![segment],
+            definition: Arc::new(serde_json::json!({"synthetic":"native Node"})),
+            ..Default::default()
+        }),
+    };
+    let response = crate::api::router(node.clone())
+        .oneshot(
+            Request::post("/shard/propose")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::to_vec(&command).unwrap()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+    let bytes = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap();
+    let proposed: crate::node::Proposed = serde_json::from_slice(&bytes).unwrap();
+    assert!(proposed.index > 0);
+    assert_eq!(
+        node.shared.state.read().sessions[&session].segments,
+        [segment]
+    );
+    node.shared.set_leading(true);
+    node.raft.trigger().snapshot().await.unwrap();
+    let checkpoints = node.shared.custody_checkpoints.get().unwrap();
+    tokio::time::timeout(Duration::from_secs(8), async {
+        while !checkpoints.covered(proposed.index).await.unwrap() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let (_, last) = node
+        .propose(Command::FeedAcked { through: (73, 0) })
+        .await
+        .unwrap();
+    node.shipper
+        .flush(last, 0, || *node.shared.applied.borrow())
+        .await
+        .unwrap();
+    node.shared.set_leading(false);
+    node.raft.shutdown().await.unwrap();
+    let view = node.shared.store.clone();
+    drop(node);
+    assert!(
+        Node::start(cfg.clone(), Arc::new(crate::StandardHost::new()))
+            .await
+            .is_err(),
+        "the ordinary legacy path cannot silently open a native cache"
+    );
+    data.close().unwrap();
+    for _ in 0..2 {
+        let restored = crate::restore::state_at_known_tip(
+            &view,
+            0,
+            crate::restore::ShippedTip {
+                incarnation: 0,
+                last_index: last,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(restored.state.feed.acked, (73, 0));
+        assert_eq!(restored.state.sessions[&session].segments, [segment]);
+        assert_eq!(view.load(session, &[segment], 1, 1).await.unwrap().len(), 1);
+    }
+    drop(view);
+    let replacement = private_dir();
+    let fresh = start(
+        Catalog::open(&primary.path().join(".custody"))
+            .unwrap()
+            .scoped(0, 0),
+        config(
+            replacement.path(),
+            store(primary.path()),
+            1,
+            cfg.members.clone(),
+        ),
+    )
+    .await;
+    fresh.bootstrap().await.unwrap();
+    assert!(
+        !fresh.raft.is_initialized().await.unwrap(),
+        "a new empty cache must not re-bootstrap an existing native group"
+    );
+    fresh.raft.shutdown().await.unwrap();
+    drop(fresh);
+    assert!(
+        NodeStorage::prepare(catalog.scoped(0, 1), &cfg)
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn three_actual_native_nodes_join_once_and_replicate_checked_proposals() {
+    let primary = tempfile::tempdir().unwrap();
+    let catalog = Catalog::create(&primary.path().join(".custody"))
+        .unwrap()
+        .scoped(0, 0);
+    let mut listeners = Vec::new();
+    let mut members = BTreeMap::new();
+    for id in 1..=3 {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        members.insert(id, listener.local_addr().unwrap().to_string());
+        listeners.push(listener);
+    }
+    let mut locals = Vec::new();
+    let mut nodes = Vec::new();
+    let mut servers = Vec::new();
+    let mut owners = Vec::new();
+    for (id, listener) in (1..=3).zip(listeners) {
+        let data = private_dir();
+        let node = start(
+            catalog.clone(),
+            config(data.path(), store(primary.path()), id, members.clone()),
+        )
+        .await;
+        let (router, owner) = crate::network::router(&node, None);
+        servers.push(tokio::spawn(async move {
+            axum::serve(listener, router.into_make_service())
+                .await
+                .unwrap()
+        }));
+        owners.push(owner);
+        nodes.push(node);
+        locals.push(data);
+    }
+    for node in &nodes {
+        node.bootstrap().await.unwrap();
+    }
+    let leader = tokio::time::timeout(Duration::from_secs(12), async {
+        loop {
+            if let Some(node) = nodes.iter().find(|node| node.is_leader()) {
+                break node.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let (_, last) = leader
+        .propose(Command::FeedAcked { through: (81, 0) })
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(8), async {
+        while nodes
+            .iter()
+            .any(|node| node.shared.state.read().feed.acked != (81, 0))
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    leader
+        .shipper
+        .flush(last, 0, || *leader.shared.applied.borrow())
+        .await
+        .unwrap();
+    let next = leader.shared.state.read().active_protocol_version() + 1;
+    leader.finalize_protocol(next).await.unwrap();
+    assert_eq!(leader.shared.state.read().active_protocol_version(), next);
+    let data = private_dir();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let newcomer = start(
+        catalog.clone(),
+        config(
+            data.path(),
+            store(primary.path()),
+            4,
+            BTreeMap::from([(4, address.clone())]),
+        ),
+    )
+    .await;
+    let (router, owner) = crate::network::router(&newcomer, None);
+    servers.push(tokio::spawn(async move {
+        axum::serve(listener, router.into_make_service())
+            .await
+            .unwrap()
+    }));
+    owners.push(owner);
+    newcomer.bootstrap().await.unwrap();
+    assert!(!newcomer.raft.is_initialized().await.unwrap());
+    tokio::time::timeout(Duration::from_secs(8), leader.add_member(4, address))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(newcomer.shared.state.read().feed.acked, (81, 0));
+    assert_eq!(newcomer.shared.state.read().active_protocol_version(), next);
+    nodes.push(newcomer);
+    locals.push(data);
+    for node in &nodes {
+        node.raft.shutdown().await.unwrap();
+    }
+    for server in servers {
+        server.abort();
+        let _ = server.await;
+    }
+    drop((owners, nodes, leader));
+}

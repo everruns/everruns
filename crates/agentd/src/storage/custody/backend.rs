@@ -129,13 +129,19 @@ impl ObjectStore for Managed {
         payload: PutPayload,
         opts: PutOptions,
     ) -> object_store::Result<PutResult> {
+        let kind = self.write(key)?;
+        if matches!(kind, Write::Export) {
+            // Generated exports are deliberately outside the immutable custody
+            // roots (as with export multipart/delete). Preserve ordinary
+            // overwrite/precondition semantics instead of leaking pack policy.
+            return self.source.inner.put_opts(key, payload, opts).await;
+        }
         if matches!(opts.mode, PutMode::Update(_))
             || !opts.attributes.is_empty()
             || !opts.tags.is_empty()
         {
             return Err(refused());
         }
-        let kind = self.write(key)?;
         let name = self.name(key)?;
         if matches!(kind, Write::Pin) {
             if payload.content_length() > super::pins::MAX_BYTES {

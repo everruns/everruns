@@ -26,6 +26,8 @@ mod pins;
 mod producer;
 mod publication;
 pub(crate) use producer::Producer;
+mod node;
+pub(crate) use node::NodeStorage;
 mod checkpoints;
 mod snapshot;
 pub(crate) use checkpoints::Checkpoints;

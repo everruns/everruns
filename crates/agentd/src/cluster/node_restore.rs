@@ -73,12 +73,27 @@ impl Node {
                     .get()
                     .is_some_and(|g| g.directory_shard().ok() == Some(self.cfg.shard));
                 let window = crate::restore_points::restore_window();
-                match self
+                #[cfg(unix)]
+                let result = match &self.custody {
+                    Some(storage) => {
+                        storage
+                            .collect(window, crate::node::now_ms(), segments)
+                            .await
+                    }
+                    None => {
+                        self.shared
+                            .store
+                            .collect(self.cfg.shard, segments, window, crate::node::now_ms())
+                            .await
+                    }
+                };
+                #[cfg(not(unix))]
+                let result = self
                     .shared
                     .store
                     .collect(self.cfg.shard, segments, window, crate::node::now_ms())
-                    .await
-                {
+                    .await;
+                match result {
                     Ok(done) => {
                         tracing::info!(shard = self.cfg.shard, ?done, "restore points collected")
                     }

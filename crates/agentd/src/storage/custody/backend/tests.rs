@@ -173,3 +173,60 @@ fn a_catalogue_directory_symlink_cannot_claim_ownership_of_a_different_native_ro
     assert!(first.path().join(".custody/catalog.db").is_file());
     assert!(!second.path().join("packs").exists());
 }
+
+#[tokio::test]
+async fn generated_exports_keep_overwrite_and_create_preconditions_without_mutating_history() {
+    let root = tempfile::tempdir().unwrap();
+    let raw = Store::open(url::Url::from_directory_path(root.path()).unwrap().as_str()).unwrap();
+    let catalog = Catalog::create(&root.path().join(".custody")).unwrap();
+    let store = guarded(&raw, &catalog).unwrap();
+    let key = store.key("exports/synthetic-export");
+    store
+        .inner
+        .put(&key, b"first version".to_vec().into())
+        .await
+        .unwrap();
+    store
+        .inner
+        .put(&key, b"replacement export".to_vec().into())
+        .await
+        .unwrap();
+    assert!(matches!(
+        store
+            .inner
+            .put_opts(
+                &key,
+                b"must not replace".to_vec().into(),
+                PutMode::Create.into()
+            )
+            .await,
+        Err(object_store::Error::AlreadyExists { .. })
+    ));
+    assert_eq!(
+        store
+            .inner
+            .get(&key)
+            .await
+            .unwrap()
+            .bytes()
+            .await
+            .unwrap()
+            .as_ref(),
+        b"replacement export"
+    );
+    let pack = store.pack_key(crate::packs::PackId::new(0, 0, 1));
+    store
+        .inner
+        .put(&pack, b"immutable history".to_vec().into())
+        .await
+        .unwrap();
+    assert!(
+        store
+            .inner
+            .put(&pack, b"replacement history".to_vec().into())
+            .await
+            .is_err()
+    );
+    store.inner.delete(&key).await.unwrap();
+    assert!(store.inner.delete(&pack).await.is_err());
+}
