@@ -17,6 +17,7 @@ and [how-to guide](https://everruns.com/docs/how-to/define-agents-as-files/).
 | [incident-commander-agent](incident-commander-agent) | Incident coordination workflow | “Triage the current incident.” |
 | [builder-verifier](builder-verifier) | Helper models: a verifier subagent on another provider (`second_opinion`) | “Write a function that parses ISO 8601 durations.” |
 | [housekeeping-template](housekeeping-template) | Reusable setup contract, worker fallback, scoped repositories, Slack and schedules | Adopt, supply local settings, connect accounts, then explicitly start. |
+| [personal-agent](personal-agent) | A shared base each person shapes in chat: own schedules, MCP servers, memory and browser, in Slack DMs | Message it in Slack: “Every weekday at 8, tell me what needs my attention.” |
 
 Except builder-verifier (which pins gpt-6.2-sol and needs a second provider), no provider model is pinned: choose the organization's enabled model, or bind a
 model in Framework code. Bashkit and file tools still depend on host policy.

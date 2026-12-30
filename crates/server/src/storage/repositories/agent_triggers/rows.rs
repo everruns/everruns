@@ -31,6 +31,8 @@ pub struct AgentTriggerRow {
     pub deleted_at: Option<DateTime<Utc>>,
     /// The trigger's name in its agent's package; None when never named.
     pub package_name: Option<String>,
+    /// The person whose own schedule this is; None for the agent's own.
+    pub owner_actor_id: Option<ActorId>,
 }
 
 #[derive(Debug, Clone)]
@@ -48,6 +50,10 @@ pub struct CreateAgentTriggerRow {
     pub execution_owner_principal_id: Option<PrincipalId>,
     pub execution_resolved_owner_user_id: Option<Uuid>,
     pub execution_actor_id: Option<ActorId>,
+    pub owner_actor_id: Option<ActorId>,
+    /// A personal schedule's name, stored with the row: its unique index
+    /// covers unnamed rows of nobody.
+    pub package_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]

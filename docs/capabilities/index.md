@@ -96,6 +96,7 @@ Browser automation and web interaction capabilities.
 | [Browserless](/capabilities/browserless/) | `browserless` | 9 |
 | [Browser Use](/capabilities/browser-use/) | `browser_use` | 1; Browserless connection |
 | [Computer Use](/capabilities/computer-use/) | `computer_use` | 1; Browserless connection |
+| [Personal Browser](/capabilities/personal-browser/) | `personal_browser` | 1; `everruns browser` on the person's computer |
 
 ### Data and knowledge
 
@@ -157,6 +158,7 @@ Agent self-management and platform control.
 | Capability | ID | Tools |
 |---|---|---|
 | [Platform](/capabilities/platform/) | `platform` | 3 |
+| [Self-Setup](/capabilities/self-setup/) | `self_setup` | 5 |
 
 ### Generative UI
 

@@ -172,6 +172,7 @@ async fn declaration(
             .capabilities
             .push(everruns_contracts::CapabilityRef::new("injected:email"));
     }
+    super::personal::add_to_layer(&cp.db, org_id, session, agent_id, &mut layer).await?;
     let (key, revision) = key_for(&cp.db, org_id, harness_id, agent_id).await?;
     agent_published(cp, &key, org_id, &revision).await?;
     let definition = match layer {
@@ -526,6 +527,8 @@ pub struct TriggerRun<'a> {
     /// saved script (Shell Code Mode D9) or a wake check. The shard's turn
     /// runs it as a worker's does.
     pub before_model: Option<(String, serde_json::Value)>,
+    /// The person whose own schedule this is, and the agent that answers.
+    pub person: Option<(everruns_contracts::typed_id::ActorId, AgentId)>,
 }
 
 /// A session schedule's fire into `session`, when its org's data plane runs
@@ -590,6 +593,21 @@ impl TriggerRun<'_> {
             )),
             None => MessageId::new(),
         };
+        // Recorded before the message is admitted, so the turn never runs
+        // as nobody or as someone who is there.
+        if let Some((person, agent)) = self.person {
+            super::personal::ensure_applied(cp, self.org_id, self.session, Some(agent.uuid()))
+                .await?;
+            cp.db
+                .record_unattended_invocation(
+                    self.org_id,
+                    self.session,
+                    message.uuid(),
+                    person,
+                    Some(agent.uuid()),
+                )
+                .await?;
+        }
         let mut body =
             serde_json::json!({ "id": message, "text": self.text, "origin": self.origin });
         if let Some((key, value)) = &self.before_model {

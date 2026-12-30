@@ -95,6 +95,15 @@ pub enum Commands {
         command: commands::connections::ConnectionsCommand,
     },
 
+    /// Let an agent you talk to work in a browser window on this computer
+    ///
+    /// Opens a separate Chrome window with a profile of its own and keeps it
+    /// connected until you press Ctrl+C. Sign in there to the sites you want
+    /// your agents to use: only agents with the Personal Browser capability
+    /// can, only in your own conversations with them, and they ask you first.
+    /// Every action is printed as it runs.
+    Browser(commands::browser::BrowserArgs),
+
     /// Running and archived sessions, their state and participants
     Sessions {
         #[command(subcommand)]
@@ -310,6 +319,7 @@ async fn run() -> anyhow::Result<()> {
             ))
             .await
         }
+        Commands::Browser(args) => Box::pin(commands::browser::run(args, &client, cli.quiet)).await,
         Commands::Sessions { command } => {
             Box::pin(commands::sessions::run(
                 command,

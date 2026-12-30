@@ -1176,6 +1176,28 @@ fn housekeeping_template_materializes_a_complete_team() {
 }
 
 #[test]
+fn the_personal_agent_is_a_shared_base_each_person_shapes() {
+    let package = AgentPackage::load(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/agents/personal-agent"),
+    )
+    .unwrap();
+    let has = |id: &str| {
+        package
+            .manifest
+            .capabilities
+            .iter()
+            .any(|capability| capability.capability_id() == id)
+    };
+    for id in ["self_setup", "user_mcp", "personal_browser", "agent_memory"] {
+        assert!(has(id), "{id}");
+    }
+    // Bashkit does the work: no sandbox to pay for.
+    assert!(!has("daytona") && !has("session_sandbox"));
+    assert!(package.manifest.sandbox_policy.is_none());
+}
+
+#[test]
 fn housekeeping_template_can_link_an_existing_worker_without_creating_a_fallback() {
     let package = AgentPackage::load(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

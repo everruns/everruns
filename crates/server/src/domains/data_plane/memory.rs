@@ -87,6 +87,16 @@ pub async fn mounts(cp: &ControlPlane, session: SessionId) -> anyhow::Result<Vec
     {
         mounts.push("/room".to_string());
     }
+    // Who is in a channel's conversation can change with every message, so
+    // the person's store is routed too, and resolved again per call.
+    let person = crate::domains::session_files::memory_mounts::USER_MEMORY_MOUNT_PATH;
+    if let Some(row) = &row
+        && row.channel_id.is_some()
+        && !mounts.iter().any(|path| path == person)
+        && router.keeps_person_memory(row).await?
+    {
+        mounts.push(person.to_string());
+    }
     if let Some(row) = &row
         && has_knowledge(&cp.db, row.org_id, session).await
     {

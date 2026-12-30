@@ -19,9 +19,8 @@
 // existing snapshot behavior until that config is persisted somewhere the file
 // service can read.
 //
-// To keep user memory private, `/memory/user` is
-// resolved from `resolved_owner_user_id` on the session row, and the file
-// service is keyed by *workspace*. For the default one-session workspace the
+// To keep user memory private, `/memory/user` is resolved from the session's
+// person ([`session_person`]), and the file service is keyed by *workspace*. For the default one-session workspace the
 // two ids are equal; an attached shared workspace has a different key, finds no
 // session row, and therefore gets no mounts at all. A shared workspace can
 // never route into a private Memory.
@@ -42,7 +41,63 @@ use everruns_contracts::runtime::memory::{
     AgentMemoryConfig, MemoryAccess, MemoryStoreKey, MemoryStoreScope, entry_location,
     parse_entry_file,
 };
+use everruns_contracts::typed_id::ActorId;
 use everruns_core::builtins::AGENT_MEMORY_CAPABILITY_ID;
+
+/// Whose private memory a session has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemoryPerson {
+    User(Uuid),
+    /// Someone in a channel who has no Everruns account.
+    Actor(ActorId),
+}
+
+/// The person whose `/memory/user` this session has, if any.
+///
+/// THREAT[TM-TENANT-013]: a channel's sessions belong to whoever set the
+/// channel up, who is not the one talking in them. Their memory is that of
+/// the only person in the conversation, and there is none once a second one
+/// joins; otherwise a stranger's direct message would read the owner's notes.
+pub async fn session_person(
+    db: &StorageBackend,
+    session: &crate::storage::SessionRow,
+) -> Result<Option<MemoryPerson>> {
+    if db.is_playground_session(session.id).await? {
+        return Ok(None);
+    }
+    // A helper works for the conversation that started it.
+    let root = match session.parent_session_id {
+        Some(_) => match db.get_run_root(session.id).await? {
+            Some(root) => db.get_session_unscoped(root).await?,
+            None => None,
+        },
+        None => None,
+    };
+    let session = root.as_ref().unwrap_or(session);
+    if session.channel_id.is_none()
+        && let Some(owner) = session.resolved_owner_user_id
+    {
+        return Ok(Some(MemoryPerson::User(owner)));
+    }
+    let Some(actor) =
+        crate::domains::data_plane::personal::person(db, session.org_id, session.id).await?
+    else {
+        return Ok(None);
+    };
+    let user: Option<Uuid> = sqlx::query_scalar(
+        "SELECT management_user_id FROM actor_bindings
+          WHERE org_id = $1 AND actor_id = $2 AND status = 'active'
+            AND management_user_id IS NOT NULL LIMIT 1",
+    )
+    .bind(session.org_id)
+    .bind(actor)
+    .fetch_optional(db.pool())
+    .await?;
+    Ok(Some(match user {
+        Some(user) => MemoryPerson::User(user),
+        None => MemoryPerson::Actor(actor),
+    }))
+}
 
 /// Mount point of the memory owned by the session's host agent.
 pub const AGENT_MEMORY_MOUNT_PATH: &str = "/memory/agent";
@@ -206,8 +261,8 @@ impl MemoryMountRouter {
                     )
                     .await?;
                 }
-                if !self.db.is_playground_session(session.id).await?
-                    && let Some(user_id) = session.resolved_owner_user_id
+                if let Some(MemoryPerson::User(user_id)) =
+                    session_person(&self.db, &session).await?
                 {
                     self.push_scoped(
                         &mut mounts,
@@ -361,11 +416,14 @@ impl MemoryMountRouter {
                     ),
                     None => None,
                 },
-                MemoryStoreScope::User => match session.resolved_owner_user_id {
-                    Some(user) if !self.db.is_playground_session(session.id).await? => {
+                MemoryStoreScope::User => match session_person(&self.db, session).await? {
+                    Some(MemoryPerson::User(user)) => {
                         Some(self.ensure_owned(org_id, "user", None, Some(user)).await?)
                     }
-                    _ => None,
+                    Some(MemoryPerson::Actor(actor)) => {
+                        Some(self.db.ensure_actor_memory(org_id, actor).await?)
+                    }
+                    None => None,
                 },
                 MemoryStoreScope::Org => {
                     Some(ensure_shared_memory(&self.db, org_id, ORG_MEMORY_NAME).await?)
@@ -394,6 +452,19 @@ impl MemoryMountRouter {
             }
         }
         Ok(())
+    }
+
+    /// Whether the agent of `session` keeps private notes about people.
+    pub async fn keeps_person_memory(&self, session: &crate::storage::SessionRow) -> Result<bool> {
+        Ok(self
+            .agent_memory_config(session)
+            .await?
+            .is_some_and(|config| {
+                config
+                    .stores()
+                    .iter()
+                    .any(|(store, _)| store.scope == MemoryStoreScope::User)
+            }))
     }
 
     async fn ensure_owned(

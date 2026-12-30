@@ -254,6 +254,7 @@ impl ChannelSessionPort for ServerChannelPort {
             runtime_subject,
             request_id,
             participant_thread_key,
+            unattended,
             ..
         } = scope(channel)?;
         let session = session_id(session)?;
@@ -329,11 +330,32 @@ impl ChannelSessionPort for ServerChannelPort {
             }
         }
         let client_message_id = client_message_id.or(scheduled_message_id);
+        // Someone's own schedule: they are in the conversation it speaks in,
+        // also when its first run opens it.
+        if *unattended && let Some(principal) = subject {
+            self.db
+                .ensure_active_user_session_participant(CreateSessionParticipantRow {
+                    org_id: context.org_id,
+                    session_id: session,
+                    kind: SessionParticipantKind::User,
+                    agent_id: None,
+                    principal_id: principal,
+                    display_name: None,
+                    role: SessionParticipantRole::Member,
+                    joined_at: None,
+                })
+                .await?;
+        }
         // Roles: the speaker may give this agent work only when a role lets
         // them (`roles::steer`); their identity is the turn's person.
         let uses_roles =
             crate::domains::roles::steer::uses_roles(&self.db, context.agent_internal_id).await?;
-        let speaker = match (uses_roles, subject) {
+        // An agent with something of the person's own (their MCP servers, their
+        // setup) needs to know who that is too.
+        let personal =
+            crate::domains::data_plane::personal::person_bound(&self.db, context.agent_internal_id)
+                .await?;
+        let speaker = match (uses_roles || personal, subject) {
             (true, Some(principal)) => self
                 .db
                 .get_principal(context.org_id, principal)
@@ -360,7 +382,27 @@ impl ChannelSessionPort for ServerChannelPort {
             // turn's credential and role lookups read it.
             let id = client_message_id
                 .unwrap_or_else(|| everruns_contracts::typed_id::MessageId::default().uuid());
-            if let Some(speaker) = speaker {
+            let cp = self.messages.data_plane();
+            if personal {
+                crate::domains::data_plane::personal::ensure_applied(
+                    &cp,
+                    context.org_id,
+                    session,
+                    Some(context.agent_internal_id),
+                )
+                .await?;
+            }
+            if let Some(speaker) = speaker.filter(|_| *unattended) {
+                self.db
+                    .record_unattended_invocation(
+                        context.org_id,
+                        session,
+                        id,
+                        speaker,
+                        Some(context.agent_internal_id),
+                    )
+                    .await?;
+            } else if let Some(speaker) = speaker {
                 self.db
                     .record_runtime_invocation_with(
                         context.org_id,
@@ -376,7 +418,6 @@ impl ChannelSessionPort for ServerChannelPort {
                     )
                     .await?;
             }
-            let cp = self.messages.data_plane();
             if let Some((key, value)) = wake_check {
                 message = message.with_metadata(key, value);
             }

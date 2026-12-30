@@ -64,6 +64,8 @@ pub const AGENT_SCRIPT_SAVE: &str = "agent_script_save";
 pub const PLUGINS_CALL: &str = "plugins_call";
 pub const SUBAGENT_SANDBOX: &str = "subagent_sandbox";
 pub const PROVIDER_CREDENTIALS: &str = "provider_credentials";
+pub const SELF_SETUP: &str = "self_setup";
+pub const PERSONAL_BROWSER: &str = "personal_browser";
 pub const SESSION_CREATION: &str = "session_creation";
 pub const ROLES: &str = everruns_contracts::runtime::capabilities::injected::ROLES;
 pub const PERMISSIONS: &str = everruns_contracts::runtime::capabilities::injected::PERMISSIONS;
@@ -111,6 +113,10 @@ pub const CALLS: &[Call] = &[
     // Acts as the turn's person: their invocation is the one the check
     // reads, as a v1 worker's `AuthorizeSessionCreation` rpc reads it.
     call(SESSION_CREATION, "authorize_session_creation", true),
+    // The person is the commands' caller, not a recorded turn. No v1 command.
+    call(SELF_SETUP, "self_setup", false),
+    // The person is the one recorded for the turn. No v1 command.
+    call(PERSONAL_BROWSER, "personal_browser", false),
     // Acts as the turn's person: their recorded invocation is whose roles
     // count (`roles::worker`).
     call(ROLES, "worker_roles", true),
@@ -225,6 +231,8 @@ async fn run(
         USER_MCP_SERVERS => Ok(Answer::Value(super::user_mcp::servers(ctx, &params).await)),
         AGENT_SCRIPTS => super::agent_scripts::list(cp, ctx, &params).await,
         AGENT_SCRIPT_SAVE => super::agent_scripts::save(cp, ctx, &params).await,
+        SELF_SETUP => super::self_setup::answer(ctx, &params).await,
+        PERSONAL_BROWSER => super::personal_browser::answer(ctx, &params).await,
         SUBAGENT_SANDBOX => super::subagents::sandbox(cp, ctx, &params).await,
         PROVIDER_CREDENTIALS => super::providers::credentials(ctx, &params).await,
         SESSION_CREATION => super::subagents::authorize_creation(cp, ctx, &params).await,

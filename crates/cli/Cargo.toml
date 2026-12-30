@@ -20,6 +20,9 @@ path = "src/main.rs"
 [dependencies]
 everruns-core = { workspace = true, default-features = false, features = ["agent-package-fs"] }
 everruns-cli-contract = { workspace = true, features = ["terminal-ui"] }
+# `everruns browser`: the browser actions, run on this machine
+everruns-integrations = { workspace = true, features = ["browserless"] }
+async-trait.workspace = true
 # CLI
 clap.workspace = true
 

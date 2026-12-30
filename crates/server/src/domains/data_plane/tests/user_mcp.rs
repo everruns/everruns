@@ -9,7 +9,7 @@ use everruns_contracts::typed_id::SessionId;
 use everruns_core::McpServerAuthMode;
 
 /// The org's internal caller, as the route builds it.
-fn internal_ctx(cp: &ControlPlane, org_id: i64) -> crate::domains::common::Ctx {
+pub(super) fn internal_ctx(cp: &ControlPlane, org_id: i64) -> crate::domains::common::Ctx {
     crate::domains::common::Ctx::new(
         everruns_core::Caller::internal(org_id),
         cp.db.clone(),

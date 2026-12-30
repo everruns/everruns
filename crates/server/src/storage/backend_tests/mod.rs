@@ -262,6 +262,8 @@ pub(super) fn schedule_trigger_input(agent_id: AgentId) -> CreateAgentTriggerRow
         execution_owner_principal_id: None,
         execution_resolved_owner_user_id: None,
         execution_actor_id: None,
+        owner_actor_id: None,
+        package_name: None,
     }
 }
 

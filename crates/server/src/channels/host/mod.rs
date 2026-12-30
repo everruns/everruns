@@ -129,6 +129,9 @@ pub struct ServerChannelScope {
     pub request_id: Option<String>,
     /// Server-owned durable input identity; never read from caller metadata.
     pub stable_input_id: Option<everruns_contracts::typed_id::MessageId>,
+    /// `runtime_subject` is not there: their own schedule fired. The turn runs
+    /// as them and may not change what is theirs.
+    pub unattended: bool,
     /// Client hints the channel's sessions declare (Slack's approval cards).
     pub session_hints: Option<HashMap<String, Value>>,
     /// Set for a channel whose speakers join its sessions: each sender becomes
@@ -148,6 +151,7 @@ impl ServerChannelScope {
             session_tags: Vec::new(),
             request_id: None,
             stable_input_id: None,
+            unattended: false,
             session_hints: None,
             participant_thread_key: None,
         }

@@ -132,6 +132,9 @@ versions stay.
 - A person's memory is visible only to that person, whatever their org role
   (`visible_to`, THREAT[TM-TENANT-013]); other callers get not-found.
 - User memory is mounted only in the person's private sessions.
+- In a channel such as Slack, the person is the only one in the conversation, not
+  the channel's owner. Someone without an Everruns account has a store too,
+  owned by their actor; linking an account hands it to that user.
 - Read-write shared stores let one session steer later sessions of other
   agents: the capability risk is Medium, and dreaming writes proposals, not
   entries, into shared stores.

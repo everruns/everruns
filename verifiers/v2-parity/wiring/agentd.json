@@ -3202,6 +3202,9 @@
         "write_todos"
       ]
     },
+    "personal_browser": {
+      "outcome": "refused: capabilities: personal_browser requires a host implementation or a Cargo feature"
+    },
     "platform": {
       "outcome": "refused: capabilities: platform requires a host implementation or a Cargo feature"
     },
@@ -3966,6 +3969,9 @@
         "send_message",
         "write_todos"
       ]
+    },
+    "self_setup": {
+      "outcome": "refused: capabilities: self_setup requires a host implementation or a Cargo feature"
     },
     "session": {
       "installed": [

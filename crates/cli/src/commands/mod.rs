@@ -13,6 +13,7 @@ pub(crate) fn expand_json_string_list(values: Vec<String>) -> Vec<String> {
 pub mod agent_skill;
 pub mod agents;
 pub mod api;
+pub mod browser;
 pub mod chat;
 pub mod connections;
 pub mod docker;

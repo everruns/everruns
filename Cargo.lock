@@ -3938,6 +3938,7 @@ name = "everruns-cli"
 version = "0.55.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "base64 0.23.1",
  "chrono",
  "clap",
@@ -3947,6 +3948,7 @@ dependencies = [
  "everruns-cli-contract",
  "everruns-contracts",
  "everruns-core",
+ "everruns-integrations",
  "futures",
  "hostname",
  "ignore",

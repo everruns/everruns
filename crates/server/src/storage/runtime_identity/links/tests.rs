@@ -225,3 +225,69 @@ async fn a_wrong_or_used_code_proves_nothing() {
     assert!(prove(&db, link_code_hash("wxyz 2345")).await.is_some());
     assert!(prove(&db, hash).await.is_none(), "a code proves once");
 }
+
+#[tokio::test]
+async fn linking_brings_what_the_person_set_up_with_an_agent() {
+    let db = StorageBackend::test_database();
+    let (user, me) = person(&db, "link-setup@example.com").await;
+    let old = slack_actor(&db, "ULINKSETUP").await;
+    let agent = db.create_test_agent(DEFAULT_ORG_ID, Uuid::now_v7()).await;
+    let both = db.create_test_agent(DEFAULT_ORG_ID, Uuid::now_v7()).await;
+    let pool = db.pool();
+    for (agent, actor, text) in [
+        (agent, old, "from Slack"),
+        (both, old, "from Slack"),
+        (both, me, "from the console"),
+    ] {
+        sqlx::query("INSERT INTO agent_personal_setups (org_id,agent_id,actor_id,instructions) VALUES ($1,$2,$3,$4)")
+            .bind(DEFAULT_ORG_ID)
+            .bind(agent)
+            .bind(actor)
+            .bind(text)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+    let browser = Uuid::now_v7();
+    sqlx::query("INSERT INTO personal_browsers (id,org_id,actor_id,name) VALUES ($1,$2,$3,'mac')")
+        .bind(browser)
+        .bind(DEFAULT_ORG_ID)
+        .bind(old)
+        .execute(pool)
+        .await
+        .unwrap();
+
+    let notes = db.ensure_actor_memory(DEFAULT_ORG_ID, old).await.unwrap();
+
+    let request = proved(&db, user, me, "ULINKSETUP", "GGGG-HHHH").await;
+    db.confirm_actor_link(DEFAULT_ORG_ID, user, request)
+        .await
+        .unwrap();
+
+    let mine: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT agent_id, instructions FROM agent_personal_setups WHERE actor_id=$1",
+    )
+    .bind(me)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(mine.len(), 2, "{mine:?}");
+    assert!(mine.contains(&(agent, "from Slack".into())), "{mine:?}");
+    // A setup the person already has with an agent wins.
+    assert!(
+        mine.contains(&(both, "from the console".into())),
+        "{mine:?}"
+    );
+    let owner: ActorId = sqlx::query_scalar("SELECT actor_id FROM personal_browsers WHERE id=$1")
+        .bind(browser)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(owner, me);
+    let kept = db
+        .get_memory_by_scope_owner(DEFAULT_ORG_ID, "user", None, Some(user))
+        .await
+        .unwrap()
+        .expect("the notes are the person's now");
+    assert_eq!(kept.id, notes.id);
+}

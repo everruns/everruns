@@ -719,6 +719,8 @@ export default defineConfig({
                         { label: "Repositories", slug: "capabilities/repositories" },
                         { label: "Slack actions", slug: "capabilities/slack" },
                         { label: "User MCP Servers", slug: "capabilities/user-mcp-servers" },
+                        { label: "Self-Setup", slug: "capabilities/self-setup" },
+                        { label: "Personal Browser", slug: "capabilities/personal-browser" },
                         { label: "Plugins", slug: "capabilities/plugins" },
                         { label: "Poppy Personal Agent", slug: "capabilities/poppy-personal-agent" },
                       ],

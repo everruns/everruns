@@ -412,6 +412,42 @@ impl StorageBackend {
         Ok(())
     }
 
+    /// Record the invocation of a message `person`'s own schedule sends: the
+    /// turn runs as them while they are not there, so tools that change what
+    /// is theirs refuse it ([`Self::runtime_invocation_unattended`]). Call it
+    /// before the message is admitted; a retry with the same id is a no-op.
+    pub async fn record_unattended_invocation(
+        &self,
+        org_id: i64,
+        session_id: SessionId,
+        message_id: Uuid,
+        person: ActorId,
+        responder_agent_id: Option<Uuid>,
+    ) -> Result<()> {
+        self.record_runtime_invocation(
+            org_id,
+            session_id,
+            message_id,
+            Some(person),
+            None,
+            responder_agent_id,
+        )
+        .await?;
+        sqlx::query("UPDATE runtime_invocations SET unattended = true WHERE org_id = $1 AND session_id = $2 AND input_message_id = $3")
+            .bind(org_id).bind(session_id).bind(message_id).execute(self.database().tx_pool()).await?;
+        Ok(())
+    }
+
+    /// Whether the turn runs as a person who is not there.
+    pub async fn runtime_invocation_unattended(
+        &self,
+        session: SessionId,
+        message: Uuid,
+    ) -> Result<bool> {
+        Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM runtime_invocations WHERE session_id=$1 AND input_message_id=$2 AND unattended)")
+            .bind(session).bind(message).fetch_one(self.database().pool()).await?)
+    }
+
     /// Record the invocation for a message the platform injects into a
     /// session (a task wake-up). It continues the session's latest invocation:
     /// same person, same management user, same responder. A session nobody
@@ -430,7 +466,7 @@ impl StorageBackend {
         responder_agent_id: Option<Uuid>,
     ) -> Result<()> {
         let db = self.database();
-        let result = sqlx::query("INSERT INTO runtime_invocations (input_message_id,org_id,session_id,actor_id,management_user_id,responder_agent_id) SELECT $1,s.org_id,s.id,prev.actor_id,prev.management_user_id,CASE WHEN prev.input_message_id IS NULL THEN $4 ELSE prev.responder_agent_id END FROM sessions s LEFT JOIN LATERAL (SELECT r.input_message_id,r.actor_id,r.management_user_id,r.responder_agent_id FROM runtime_invocations r WHERE r.session_id=s.id AND r.org_id=s.org_id ORDER BY r.input_message_id DESC LIMIT 1) prev ON true WHERE s.id=$3 AND s.org_id=$2 ON CONFLICT (input_message_id) DO NOTHING")
+        let result = sqlx::query("INSERT INTO runtime_invocations (input_message_id,org_id,session_id,actor_id,management_user_id,responder_agent_id,unattended) SELECT $1,s.org_id,s.id,prev.actor_id,prev.management_user_id,CASE WHEN prev.input_message_id IS NULL THEN $4 ELSE prev.responder_agent_id END,COALESCE(prev.unattended,false) FROM sessions s LEFT JOIN LATERAL (SELECT r.input_message_id,r.actor_id,r.management_user_id,r.responder_agent_id,r.unattended FROM runtime_invocations r WHERE r.session_id=s.id AND r.org_id=s.org_id ORDER BY r.input_message_id DESC LIMIT 1) prev ON true WHERE s.id=$3 AND s.org_id=$2 ON CONFLICT (input_message_id) DO NOTHING")
             .bind(message_id).bind(org_id).bind(session_id).bind(responder_agent_id).execute(db.pool()).await?;
         if result.rows_affected() != 1 {
             bail!("Session not found for the continued invocation");

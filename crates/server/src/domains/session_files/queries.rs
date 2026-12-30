@@ -113,12 +113,31 @@ pub async fn verify_session(
     // `acting_for_session` names the relationship instead: the worker declares
     // which session's turn it is running, and only that session's memory
     // opens. An internal caller that declares nothing gets nothing.
-    let user_memory_allowed = caller_is_memory_owner(row.resolved_owner_user_id, &ctx.caller)
-        || ctx.acting_for_session == Some(session_id);
+    let user_memory_allowed = ctx.acting_for_session == Some(session_id)
+        || caller_is_memory_owner(
+            memory_owner(&ctx.db, &row)
+                .await
+                .map_err(classify_storage)?,
+            &ctx.caller,
+        );
     Ok(SessionFileAccess {
         workspace_key: row.workspace_id,
         user_memory_allowed,
     })
+}
+
+/// The user whose private memory `session` has. Nobody, for the memory of
+/// someone in a channel who has no account: only their agent opens it.
+async fn memory_owner(
+    db: &crate::storage::StorageBackend,
+    session: &crate::storage::SessionRow,
+) -> anyhow::Result<Option<Uuid>> {
+    Ok(
+        match super::memory_mounts::session_person(db, session).await? {
+            Some(super::memory_mounts::MemoryPerson::User(user)) => Some(user),
+            _ => None,
+        },
+    )
 }
 
 /// Whether `caller` *is* the owner of the `/memory/user` subtree owned by
@@ -142,7 +161,7 @@ pub fn caller_is_memory_owner(owner: Option<Uuid>, caller: &everruns_core::Calle
 ///
 // THREAT[TM-TENANT-013]: `MemoryMountRouter::resolve` mounts `/memory/user`
 // from the session whose id equals the workspace key (the default 1:1
-// session), so that session's `resolved_owner_user_id` is the owner here too.
+// session), so that session's person ([`memory_owner`]) is the owner here too.
 // A workspace with no such session (a shared workspace) has no private owner
 // and only internal callers may touch the subtree. The caller has already
 // passed the workspace org/policy check; this adds the owner check the
@@ -156,10 +175,13 @@ pub async fn user_memory_allowed_for_workspace(
     if caller.is_internal {
         return Ok(true);
     }
-    let owner = db
+    let owner = match db
         .get_session(org_id, SessionId::from_uuid(workspace_key))
         .await?
-        .and_then(|row| row.resolved_owner_user_id);
+    {
+        Some(session) => memory_owner(db, &session).await?,
+        None => None,
+    };
     Ok(caller_is_memory_owner(owner, caller))
 }
 

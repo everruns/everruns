@@ -87,7 +87,23 @@ pub async fn session_capabilities(
         &session.execution_session(),
         registry,
     );
-    Ok(resolved.resolved_capability_configs)
+    let mut capabilities = resolved.resolved_capability_configs;
+    let personal = crate::domains::data_plane::personal::capabilities(
+        db,
+        org_id,
+        session.id,
+        session.agent_id,
+    )
+    .await?;
+    for added in personal {
+        if !capabilities
+            .iter()
+            .any(|c| c.capability_id() == added.capability_id())
+        {
+            capabilities.push(added);
+        }
+    }
+    Ok(capabilities)
 }
 
 pub async fn invoke(

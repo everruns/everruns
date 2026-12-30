@@ -23,6 +23,7 @@ pub mod knowledge;
 pub mod knowledge_base;
 pub mod knowledge_index;
 pub mod monitors;
+pub mod personal_browser;
 pub mod platform;
 mod platform_docs;
 pub mod platform_management;
@@ -34,6 +35,7 @@ pub mod published_views;
 pub mod reactions;
 pub mod sandbox_desktop;
 mod sandbox_workspace;
+pub mod self_setup;
 pub mod session_sandbox;
 pub mod session_schedule;
 pub mod session_sql_database;
@@ -300,6 +302,10 @@ pub fn register_served_capabilities(
     registry.register(SlackCapability);
     // The control plane resolves the chatting person's servers per turn.
     registry.register(UserMcpCapability);
+    // The control plane changes the running agent's own record.
+    registry.register(self_setup::SelfSetupCapability);
+    // The control plane carries each action to the person's own machine.
+    registry.register(personal_browser::PersonalBrowserCapability);
     // The control plane's Poppy client holds the keys and runs the protocol
     // (knowledge/integrations/poppy-personal-agent.md).
     registry.register(PoppyClientCapability);

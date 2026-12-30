@@ -266,7 +266,7 @@ impl Database {
             SELECT a.public_id AS agent_id, t.trigger_type, t.enabled
             FROM agent_triggers t
             JOIN agents a ON a.id = t.agent_id AND a.org_id = t.org_id
-            WHERE t.org_id = $1 AND t.status = 'active'
+            WHERE t.org_id = $1 AND t.status = 'active' AND t.owner_actor_id IS NULL
             ORDER BY t.created_at, t.id
             "#,
         )

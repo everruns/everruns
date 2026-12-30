@@ -63,6 +63,7 @@ use everruns_core::{SessionMcpServer, SessionMcpServerSource};
 const SETUP_URL: &str = "/settings/connections";
 
 const NO_PERSON: &str = "No person is chatting in this turn, so there is no MCP server list to change. The tools work only while a person is talking to the agent.";
+const UNATTENDED: &str = "This run was started by the person's schedule, so they are not here to agree to a change. Tell them what you would change instead.";
 const SHARED: &str = "This conversation has several people in it, so the agent cannot change one person's MCP servers here.";
 const NOT_MANAGED: &str =
     "This agent is not allowed to manage MCP servers (user_mcp `manage` is off).";
@@ -114,6 +115,22 @@ pub async fn invoke_user_mcp_store(
         return Err(UserMcpStoreError::Unavailable(NOT_MANAGED.into()));
     }
     let person = initiating_person(turn).await?;
+    // THREAT[TM-AGENT-043]: a schedule's text runs as the person with nobody
+    // there to agree, so it uses their servers and changes none.
+    let reads = matches!(
+        &call,
+        UserMcpStoreCall::List | UserMcpStoreCall::ListCatalog { .. }
+    );
+    if !reads
+        && let Some(message) = turn.input_message
+        && turn
+            .db
+            .runtime_invocation_unattended(turn.session.id, message)
+            .await
+            .map_err(internal)?
+    {
+        return Err(UserMcpStoreError::Unavailable(UNATTENDED.into()));
+    }
     let settings = &resolved.resolved_capability_configs;
     if user_mcp_manage_mode(&config) == Some(PermissionMode::Ask) {
         asked_first(turn, settings, &call).await?;

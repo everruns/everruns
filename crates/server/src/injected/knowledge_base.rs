@@ -106,7 +106,17 @@ impl SessionCapabilityConfig for StorageSessionCapabilityConfig {
             }
             _ => vec![],
         };
+        let personal = crate::domains::data_plane::personal::capabilities(
+            &self.db,
+            internal_org,
+            session,
+            row.agent_id,
+        )
+        .await?;
         let own: Vec<CapabilityRef> = serde_json::from_value(row.capabilities).unwrap_or_default();
+        // What the person turned on comes under the agent's own list, which
+        // keeps its settings.
+        let agent = merge_capabilities(&personal, &agent);
         let effective = merge_capabilities(&merge_capabilities(&harness, &agent), &own);
         Ok(capability_ids.iter().find_map(|id| {
             effective

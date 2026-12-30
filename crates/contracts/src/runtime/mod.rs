@@ -76,6 +76,7 @@ pub mod org_egress_allowlist;
 pub mod organization;
 pub mod outline;
 pub mod output_guardrail;
+pub mod personal_browser;
 pub mod principal;
 pub mod resource_names;
 pub mod resource_ownership;

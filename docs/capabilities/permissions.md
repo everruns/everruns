@@ -67,6 +67,10 @@ server by `mcp.<server>.<tool>`.
 | `mcp.server.add`, `mcp.server.enable` | Ask. The [User MCP servers](/capabilities/user-mcp-servers/) setting `manage` changes it |
 | `mcp.server.add_custom` | Off, until `allow_custom_urls` is on |
 | `mcp.server.disable`, `mcp.server.remove` | Allow |
+| `personal.schedule.save`, `personal.capability.turn_on` | Ask. For the person's own [self-setup](/capabilities/self-setup/), as are the next two rows |
+| `personal.instructions.edit` | Ask, every time |
+| `personal.schedule.delete`, `personal.capability.turn_off` | Allow |
+| `personal.browser.use` | Ask. The [browser on the person's computer](/capabilities/personal-browser/) |
 | `roles.assign` | Ask, unless the person's own [role](/capabilities/roles/) may give the role |
 
 Two groups let a person allow several at once: `github.pull_requests` (open and

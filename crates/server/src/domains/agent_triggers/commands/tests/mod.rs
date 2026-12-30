@@ -304,6 +304,7 @@ async fn resolve_trigger_execution_context_keeps_migrated_harness_and_runs_as_th
         archived_at: None,
         deleted_at: None,
         package_name: None,
+        owner_actor_id: None,
     };
 
     let context = resolve_trigger_execution_context(&db, DEFAULT_ORG_ID, &agent, &trigger)
@@ -411,6 +412,7 @@ async fn dispatch_trigger_message_uses_preserved_harness() {
         "scheduled message".to_string(),
         None,
         None,
+        None,
     )
     .await
     .unwrap();
@@ -446,6 +448,7 @@ async fn dispatch_trigger_message_uses_preserved_harness() {
         owner.id,
         "run triage".to_string(),
         run.metadata(),
+        None,
         None,
     )
     .await

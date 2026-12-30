@@ -104,6 +104,7 @@ applications participants update	--active! --application-id! --can-create! --can
 applications resources create	--agent-id --application-id! --context-revision --kind! --name! --reason --slug! --version!
 applications status	--application-id! --context-revision --reason --status! --version!
 applications update	--application-id! --config --context-revision --description --name! --reason --resources --slug! --version!
+browser	--chrome --data-dir --headless
 budgets check	--budget-id! --context-revision --reason
 budgets create	--context-revision --currency! --limit! --metadata --period --policy --reason --soft-limit --subject-id! --subject-type!
 budgets delete	--budget-id --context-revision --reason <budget_id>

@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use everruns_contracts::runtime::channel::ChannelError;
 use everruns_contracts::runtime::message_retriever::InputMessage;
-use everruns_contracts::typed_id::{AgentChannelId, MessageId, SessionId, TriggerId};
+use everruns_contracts::typed_id::{ActorId, AgentChannelId, MessageId, SessionId, TriggerId};
 use everruns_core::channel_runtime::ChannelStore;
 use serde_json::Value;
 
@@ -140,8 +140,10 @@ pub(super) async fn own_slack_channel(
     Ok((context, channel))
 }
 
-/// Run one schedule in its target conversation. Returns the session and
+/// Run one schedule in its target conversation, as `owner` when it is a
+/// person's own. Returns the session and
 /// whether this run created it.
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn run(
     db: &Arc<StorageBackend>,
     route: &super::events::ChannelRun<'_>,
@@ -150,6 +152,7 @@ pub(super) async fn run(
     rendered_message: String,
     request_id: Option<String>,
     input: Option<MessageId>,
+    owner: Option<ActorId>,
 ) -> Result<(SessionId, bool), CommandError> {
     let super::events::ChannelRun {
         target,
@@ -176,6 +179,8 @@ pub(super) async fn run(
         .channel_for(crate::channels::host::ServerChannelScope {
             request_id,
             stable_input_id: input,
+            unattended: owner.is_some(),
+            runtime_subject: super::personal::principal(db, agent.org_id, owner).await?,
             ..crate::channels::host::ServerChannelScope::new(context.clone(), channel.clone())
         })
         .ok_or_else(|| {

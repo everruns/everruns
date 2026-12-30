@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use everruns_contracts::runtime::channel::DeliveryTarget;
 use everruns_contracts::runtime::message_retriever::InputMessage;
-use everruns_contracts::typed_id::{AgentChannelId, MessageId};
+use everruns_contracts::typed_id::{ActorId, AgentChannelId, MessageId};
 use everruns_core::channel_runtime::{ChannelStore, ResolvedChannel, SendOutcome};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -53,6 +53,7 @@ async fn resolve(
     channel_id: AgentChannelId,
     key: &str,
     input: MessageId,
+    owner: Option<ActorId>,
 ) -> Result<(IngressContext, IngressChannel, ResolvedChannel), CommandError> {
     let (context, channel) =
         super::channel_target::own_slack_channel(db, encryption, agent.org_id, agent, channel_id)
@@ -68,6 +69,8 @@ async fn resolve(
         .resolver
         .channel_for(ServerChannelScope {
             stable_input_id: Some(input),
+            unattended: owner.is_some(),
+            runtime_subject: super::personal::principal(db, agent.org_id, owner).await?,
             ..ServerChannelScope::new(context.clone(), channel.clone())
         })
         .ok_or_else(|| {
@@ -126,6 +129,7 @@ pub(super) async fn reserve(
         target.channel_id,
         &target.binding_key,
         message_id,
+        trigger.owner_actor_id,
     )
     .await?;
     let conversation = super::channel_target::conversation(&target.binding_key)?;
@@ -219,6 +223,7 @@ pub(super) async fn resume(
         prepared.channel_id,
         &prepared.binding_key,
         prepared.message_id,
+        trigger.owner_actor_id,
     )
     .await?;
     let current = crate::execution_metadata::channel_message_metadata(

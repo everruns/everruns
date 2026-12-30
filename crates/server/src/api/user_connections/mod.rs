@@ -49,6 +49,7 @@ use crate::storage::{
 };
 pub mod mcp_connections;
 use mcp_connections::list_mcp_connections;
+mod browser;
 mod connect_errors;
 use connect_errors::{ConnectErrorCode, is_safe_return_to, redirect_on_connect_error};
 mod connection_check;
@@ -334,6 +335,7 @@ pub fn routes(state: AppState) -> Router {
     Router::new()
         .route("/v1/connection-providers", get(list_runtime_connectors))
         .route(MCP_CLIENT_METADATA_PATH, get(mcp_client_metadata))
+        .merge(browser::routes())
         .merge(
             Router::new()
                 .route(

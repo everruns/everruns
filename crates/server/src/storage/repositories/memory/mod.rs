@@ -67,6 +67,33 @@ impl Database {
         Ok(row)
     }
 
+    /// The private memory of someone without an account, created on first use.
+    pub async fn ensure_actor_memory(
+        &self,
+        org_id: i64,
+        actor: everruns_contracts::typed_id::ActorId,
+    ) -> Result<MemoryRow> {
+        sqlx::query(
+            "INSERT INTO memories (org_id, public_id, name, description, scope, owner_actor_id)
+             VALUES ($1, $2, $3, 'Server-managed user memory.', 'user', $4)
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(org_id)
+        .bind(everruns_contracts::typed_id::MemoryId::new().to_string())
+        .bind(format!("actor-memory-{}", actor.uuid().simple()))
+        .bind(actor)
+        .execute(&self.pool)
+        .await?;
+        Ok(sqlx::query_as::<_, MemoryRow>(sql!(
+            "SELECT {MemoryRow} FROM memories
+              WHERE org_id = $1 AND scope = 'user' AND owner_actor_id = $2 AND status = 'active'"
+        ))
+        .bind(org_id)
+        .bind(actor)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
     pub async fn get_memory_by_public_id(
         &self,
         org_id: i64,

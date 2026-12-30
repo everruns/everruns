@@ -751,7 +751,15 @@
     "Web Search": "Recherche sur le Web",
     "Whose GitHub identity the tools use. `agent` (default) is the agent's\nown GitHub App or the Everruns app it was given; `person` is the\nsigned-in person talking to the agent; `person_or_agent` uses the\nperson when they connected GitHub and the agent otherwise.": "Dont l'identité GitHub est utilisée par les outils. `agent` (par défaut) est le nom de l'agent.\nposséder l'application GitHub ou l'application Everruns qui lui a été fournie ; `person` est le\npersonne connectée parlant à l'agent ; `person_or_agent` utilise le\npersonne lorsqu'elle a connecté GitHub et l'agent autrement.",
     "[Experimental] AgentID sign-in": "[Expérimental] Connexion par ID d'agent",
-    "[Experimental] Agentic Resource Discovery": "[Expérimental] Découverte de ressources agentiques"
+    "[Experimental] Agentic Resource Discovery": "[Expérimental] Découverte de ressources agentiques",
+    "Capabilities people may turn on": "Capacités que les personnes peuvent activer",
+    "IDs of the capabilities a person may turn on for their own conversations, such as web_search. Empty: none.": "ID des capacités qu'une personne peut activer pour ses propres conversations, comme web_search. Vide : aucune.",
+    "Let a person add instructions of their own on top of yours. They are asked about every edit.": "Permettre à une personne d'ajouter ses propres instructions aux vôtres. Chaque modification lui est demandée.",
+    "Let each person shape this agent for themselves by asking it: their own schedules, extra instructions, and the capabilities you list. The agent itself stays as you wrote it.": "Permettez à chaque personne d'adapter cet agent pour elle-même en le lui demandant : ses propres planifications, des instructions supplémentaires et les capacités que vous listez. L'agent lui-même reste tel que vous l'avez écrit.",
+    "Let people add instructions": "Autoriser l'ajout d'instructions",
+    "Personal Browser": "Navigateur personnel",
+    "Self-Setup": "Auto-configuration",
+    "Work in a browser window on the computer of the person the agent is talking to, with the sites they signed in to there. They connect it by running `everruns browser` and are asked before the agent uses it. Pages can try to steer the agent.": "Travaillez dans une fenêtre de navigateur sur l'ordinateur de la personne à qui l'agent parle, avec les sites où elle est connectée. Elle le relie en lançant `everruns browser` et son accord est demandé avant que l'agent ne l'utilise. Les pages peuvent tenter d'influencer l'agent."
   },
   "de": {
     "#/$defs/UserHookSpec": "#/$defs/UserHookSpec",
@@ -1505,7 +1513,15 @@
     "Web search max results": "Maximale Ergebnisse der Websuche",
     "Whose GitHub identity the tools use. `agent` (default) is the agent's\nown GitHub App or the Everruns app it was given; `person` is the\nsigned-in person talking to the agent; `person_or_agent` uses the\nperson when they connected GitHub and the agent otherwise.": "Wessen GitHub-Identität die Tools verwenden. `agent` (Standard) ist der des Agenten\neigene GitHub-App oder die Everruns-App, die ihr zur Verfügung gestellt wurde; `person` ist der\nangemeldete Person im Gespräch mit dem Agenten; `person_or_agent` verwendet die\nPerson, als sie GitHub und den Agenten auf andere Weise verband.",
     "[Experimental] AgentID sign-in": "[Experimentell] AgentID-Anmeldung",
-    "[Experimental] Agentic Resource Discovery": "[Experimentell] Agentische Ressourcenerkennung"
+    "[Experimental] Agentic Resource Discovery": "[Experimentell] Agentische Ressourcenerkennung",
+    "Capabilities people may turn on": "Fähigkeiten, die Personen einschalten dürfen",
+    "IDs of the capabilities a person may turn on for their own conversations, such as web_search. Empty: none.": "IDs der Fähigkeiten, die eine Person für ihre eigenen Gespräche einschalten darf, zum Beispiel web_search. Leer: keine.",
+    "Let a person add instructions of their own on top of yours. They are asked about every edit.": "Eine Person darf Ihre Anweisungen um eigene ergänzen. Sie wird bei jeder Änderung gefragt.",
+    "Let each person shape this agent for themselves by asking it: their own schedules, extra instructions, and the capabilities you list. The agent itself stays as you wrote it.": "Jede Person kann diesen Agenten im Gespräch für sich anpassen: eigene Zeitpläne, zusätzliche Anweisungen und die von Ihnen aufgeführten Fähigkeiten. Der Agent selbst bleibt so, wie Sie ihn geschrieben haben.",
+    "Let people add instructions": "Eigene Anweisungen erlauben",
+    "Personal Browser": "Persönlicher Browser",
+    "Self-Setup": "Selbsteinrichtung",
+    "Work in a browser window on the computer of the person the agent is talking to, with the sites they signed in to there. They connect it by running `everruns browser` and are asked before the agent uses it. Pages can try to steer the agent.": "Arbeiten Sie in einem Browserfenster auf dem Computer der Person, mit der der Agent spricht, mit den Websites, bei denen sie dort angemeldet ist. Sie verbindet es mit `everruns browser` und wird gefragt, bevor der Agent es benutzt. Seiten können versuchen, den Agenten zu lenken."
   },
   "es": {
     "#/$defs/UserHookSpec": "#/$defs/UserHookSpec",
@@ -2259,7 +2275,15 @@
     "Web Search": "Búsqueda web",
     "Whose GitHub identity the tools use. `agent` (default) is the agent's\nown GitHub App or the Everruns app it was given; `person` is the\nsigned-in person talking to the agent; `person_or_agent` uses the\nperson when they connected GitHub and the agent otherwise.": "Cuya identidad de GitHub utilizan las herramientas. `agent` (predeterminado) es el del agente.\npropia aplicación GitHub o la aplicación Everruns que se le proporcionó; `person` es el\npersona registrada hablando con el agente; `person_or_agent` utiliza el\npersona cuando conectaron GitHub y el agente en caso contrario.",
     "[Experimental] AgentID sign-in": "[Experimental] Inicio de sesión con AgentID",
-    "[Experimental] Agentic Resource Discovery": "[Experimental] Descubrimiento de recursos agentes"
+    "[Experimental] Agentic Resource Discovery": "[Experimental] Descubrimiento de recursos agentes",
+    "Capabilities people may turn on": "Capacidades que las personas pueden activar",
+    "IDs of the capabilities a person may turn on for their own conversations, such as web_search. Empty: none.": "ID de las capacidades que una persona puede activar para sus propias conversaciones, como web_search. Vacío: ninguna.",
+    "Let a person add instructions of their own on top of yours. They are asked about every edit.": "Permita que una persona añada instrucciones propias a las suyas. Se le pregunta en cada cambio.",
+    "Let each person shape this agent for themselves by asking it: their own schedules, extra instructions, and the capabilities you list. The agent itself stays as you wrote it.": "Permita que cada persona adapte este agente para sí misma pidiéndoselo: sus propias programaciones, instrucciones adicionales y las capacidades que usted indique. El agente en sí queda como usted lo escribió.",
+    "Let people add instructions": "Permitir añadir instrucciones",
+    "Personal Browser": "Navegador personal",
+    "Self-Setup": "Autoconfiguración",
+    "Work in a browser window on the computer of the person the agent is talking to, with the sites they signed in to there. They connect it by running `everruns browser` and are asked before the agent uses it. Pages can try to steer the agent.": "Trabaje en una ventana del navegador en el ordenador de la persona con la que habla el agente, con los sitios en los que ha iniciado sesión. La conecta ejecutando `everruns browser` y se le pregunta antes de que el agente la use. Las páginas pueden intentar dirigir al agente."
   },
   "zh": {
     "#/$defs/UserHookSpec": "#/$defs/UserHookSpec",
@@ -3013,7 +3037,15 @@
     "Run code in cloud-based sandboxes powered by Daytona. Create multiple isolated Linux environments per session, execute commands, manage files, and download results. EXPERIMENTAL: This capability may change.": "在 Daytona 提供的云端沙箱中运行代码。每个会话可创建多个隔离的 Linux 环境，执行命令、管理文件并下载结果。实验性能力：此能力可能发生变化。",
     "Run user-authored shell commands at well-defined points in the agent execution lifecycle. Hooks can mutate inputs or block execution.": "在智能体执行生命周期中明确指定的时点运行用户编写的命令行命令。钩子可以修改输入或阻止执行。",
     "Search the web using Brave Search API. Agents can query the web and get relevant results including titles, URLs, and descriptions. EXPERIMENTAL: This capability may change. For provider-neutral web search, use Web search.": "使用 Brave Search API 搜索网页。智能体可以查询网页，获取包含标题、网址和描述的相关结果。实验性能力：此能力可能发生变化。如需不绑定特定提供商的网页搜索，请使用“网页搜索”。",
-    "Search the web with one web_search tool. Choose the search provider per agent (organization default, Automatic, model provider search, a search account such as Brave Search, Parallel or Cloudflare Web Search, or free search); free search answers when the chosen provider cannot. Results carry titles, links, sites, dates and snippets so the agent can cite them.": "通过统一的 web_search 工具搜索网页。为每个智能体选择搜索提供商：组织默认、自动、模型提供商搜索、Brave Search、Parallel 或 Cloudflare Web Search 等搜索账户，或免费搜索。所选提供商无法完成搜索时，将由免费搜索提供结果。结果包含标题、链接、网站、日期和摘要，便于智能体引用。"
+    "Search the web with one web_search tool. Choose the search provider per agent (organization default, Automatic, model provider search, a search account such as Brave Search, Parallel or Cloudflare Web Search, or free search); free search answers when the chosen provider cannot. Results carry titles, links, sites, dates and snippets so the agent can cite them.": "通过统一的 web_search 工具搜索网页。为每个智能体选择搜索提供商：组织默认、自动、模型提供商搜索、Brave Search、Parallel 或 Cloudflare Web Search 等搜索账户，或免费搜索。所选提供商无法完成搜索时，将由免费搜索提供结果。结果包含标题、链接、网站、日期和摘要，便于智能体引用。",
+    "Capabilities people may turn on": "用户可以开启的能力",
+    "IDs of the capabilities a person may turn on for their own conversations, such as web_search. Empty: none.": "用户可以在自己的对话中开启的能力 ID，例如 web_search。留空表示没有。",
+    "Let a person add instructions of their own on top of yours. They are asked about every edit.": "允许用户在您的指令之上添加自己的指令。每次修改都会询问用户。",
+    "Let each person shape this agent for themselves by asking it: their own schedules, extra instructions, and the capabilities you list. The agent itself stays as you wrote it.": "让每个人通过对话为自己调整此智能体：自己的定时任务、附加指令以及您列出的能力。智能体本身保持您编写的样子。",
+    "Let people add instructions": "允许用户添加指令",
+    "Personal Browser": "个人浏览器",
+    "Self-Setup": "自助设置",
+    "Work in a browser window on the computer of the person the agent is talking to, with the sites they signed in to there. They connect it by running `everruns browser` and are asked before the agent uses it. Pages can try to steer the agent.": "在与智能体对话的人的电脑上的浏览器窗口中工作，使用其在那里登录的网站。用户运行 `everruns browser` 进行连接，智能体使用前会征得其同意。网页可能会试图操控智能体。"
   },
   "en-gb": {
     "Add a server from the organization's MCP catalog to the person's own list: give `catalog` with its catalog name. With `scope: \"chat\"` it joins only this conversation instead. The agent's configured tool approval policy applies. It is usable from their next message; offer connect_mcp_server if it needs a sign-in.": "Add a server from the organisation's MCP catalog to the person's own list: give `catalog` with its catalog name. With `scope: \"chat\"` it joins only this conversation instead. The agent's configured tool approval policy applies. It is usable from their next message; offer connect_mcp_server if it needs a sign-in.",

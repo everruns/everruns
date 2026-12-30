@@ -64,6 +64,7 @@ async fn a_message_during_the_create_goes_to_the_data_plane_and_waits_for_it() {
         text: "a new alert",
         origin: &origin,
         before_model: None,
+        person: None,
     };
     let (created, admitted) = tokio::time::timeout(Duration::from_secs(5), async {
         tokio::join!(
@@ -120,6 +121,7 @@ async fn a_session_the_data_plane_never_has_fails_the_message() {
         text: "a new alert",
         origin: &origin,
         before_model: None,
+        person: None,
     }
     .admit(&cp)
     .await
@@ -224,6 +226,7 @@ async fn a_trigger_run_on_a_v2_session_goes_to_the_data_plane() {
             origin: &origin,
             before_model: script
                 .and_then(everruns_contracts::runtime::saved_scripts::ScriptRun::metadata),
+            person: None,
         }
     };
     // Not on the data plane yet: the ordinary path takes it.

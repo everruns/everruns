@@ -61,14 +61,25 @@ const DESCRIPTION: &str = "Operate a web browser. Read the page structure with r
 (elements come with refs such as ref_3), act on elements by ref or on viewport coordinates from a \
 screenshot, fill forms with form_input, and manage tabs. Every result reports the open tabs.";
 
-/// The `browser` tool on a Browserless browser.
+/// The `browser` tool on a Browserless browser, or on a person's own.
 pub struct BrowserTool {
     config: BrowserUseConfig,
+    /// CDP address of a browser on the person's machine, for `everruns browser`.
+    own: Option<String>,
 }
 
 impl BrowserTool {
     pub fn new(config: BrowserUseConfig) -> Self {
-        Self { config }
+        Self { config, own: None }
+    }
+
+    /// The same actions on the browser listening at `ws_url` on this machine:
+    /// the person's own profile and network, no Browserless.
+    pub fn on_own_browser(config: BrowserUseConfig, ws_url: String) -> Self {
+        Self {
+            config,
+            own: Some(ws_url),
+        }
     }
 
     async fn charge(&self, context: &ToolContext) -> Result<u32, ToolExecutionResult> {
@@ -104,7 +115,7 @@ impl BrowserTool {
             Ok(used) => used,
             Err(result) => return result,
         };
-        let mut session = match connect(context).await {
+        let mut session = match self.connect(context).await {
             Ok(session) => session,
             Err(result) => return result,
         };
@@ -150,6 +161,18 @@ impl BrowserTool {
                 }
             }
         }
+    }
+
+    async fn connect(&self, context: &ToolContext) -> Result<Connected, ToolExecutionResult> {
+        let Some(ws_url) = &self.own else {
+            return connect(context).await;
+        };
+        let session = CdpSession::connect_own(ws_url).await.map_err(|error| {
+            ToolExecutionResult::tool_error(format!("The browser did not answer: {error}"))
+        })?;
+        let mut connected = Connected::attach(session, context).await?;
+        connected.own = true;
+        Ok(connected)
     }
 
     /// Select the tab, run the action, and guard where the page ended up.
@@ -730,6 +753,8 @@ async fn save_refs(context: &ToolContext, tab: &str, table: &RefTable) {
 
 struct Connected {
     display: CdpDisplay,
+    /// The person's own browser, which outlives the connection by itself.
+    own: bool,
 }
 
 /// Connect to the session's persistent browser, opening one if needed.
@@ -762,7 +787,10 @@ impl Connected {
         // The viewport is sized per tab in `drive`, after the tab is chosen.
         let mut display = CdpDisplay::detached(session, cursor);
         display.set_button_held(held);
-        Ok(Self { display })
+        Ok(Self {
+            display,
+            own: false,
+        })
     }
 
     /// Keep the browser alive for the next call and remember the cursor.
@@ -776,6 +804,10 @@ impl Connected {
         };
         save(context, CURSOR_KEY, &value).await;
         let mut session = self.display.into_session();
+        if self.own {
+            session.disconnect().await;
+            return;
+        }
         match session.reconnect(DEFAULT_RECONNECT_TIMEOUT_MS).await {
             Ok(endpoint) => {
                 let browser_context_id = session.browser_context_id().to_string();

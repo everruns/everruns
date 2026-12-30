@@ -1,0 +1,548 @@
+//! What belongs to one person in an agent others share: their setup and
+//! schedules (`self_setup`), and the browser on their machine
+//! (`personal_browser`), on a real database.
+
+use super::user_mcp::internal_ctx;
+use super::*;
+use crate::domains::data_plane::personal_browser::{self, Next};
+use crate::domains::data_plane::{personal, self_setup};
+use crate::domains::sessions::record::{SessionParticipantKind, SessionParticipantRole};
+use crate::storage::{
+    AgentRow, CreateSessionParticipantRow, runtime_identity::VerifiedRuntimeIdentity,
+};
+use everruns_contracts::runtime::personal_browser::BrowserAnswer;
+use everruns_contracts::typed_id::{ActorId, SessionId};
+use std::time::Duration;
+use uuid::Uuid;
+
+/// The shared base: people may turn on `web_search` and add instructions.
+async fn assistant(cp: &ControlPlane) -> AgentRow {
+    let harness = harness(&cp.db, ORG).await;
+    let id = everruns_contracts::typed_id::AgentId::new();
+    let agent = cp
+        .db
+        .create_agent_with_id(ORG, id, crate::platform_chat_agent::definition(harness, id))
+        .await
+        .unwrap()
+        .expect("a new id");
+    cp.db
+        .set_agent_capabilities(
+            id.uuid(),
+            vec![
+                (
+                    "self_setup".into(),
+                    0,
+                    json!({ "capabilities": ["web_search"] }),
+                ),
+                ("personal_browser".into(), 1, json!({})),
+            ],
+        )
+        .await
+        .unwrap();
+    agent
+}
+
+/// Someone who only exists in Slack: no console account.
+async fn slack_member(cp: &ControlPlane, name: &str) -> ActorId {
+    cp.db
+        .resolve_runtime_identity(VerifiedRuntimeIdentity {
+            org_id: ORG,
+            provider: "slack".into(),
+            realm: "T1".into(),
+            subject: format!("U-{}", Uuid::now_v7().simple()),
+            name: name.into(),
+            avatar_url: None,
+            management_user_id: None,
+        })
+        .await
+        .unwrap()
+        .id
+}
+
+/// A conversation with the agent on the data plane.
+async fn conversation(cp: &ControlPlane, agent: &AgentRow) -> SessionId {
+    let mut row = crate::storage::test_database::test_session_row(ORG);
+    row.harness_id = Some(agent.harness_id);
+    row.agent_id = Some(agent.id);
+    let session = cp.db.create_session(row).await.unwrap().id;
+    sessions::created(
+        cp,
+        ORG,
+        session,
+        agent.harness_id,
+        Some(agent.id),
+        &[],
+        None,
+    )
+    .await
+    .unwrap();
+    session
+}
+
+async fn join(cp: &ControlPlane, session: SessionId, person: ActorId) {
+    let principal = crate::domains::agent_channels::api_sessions::end_user_principal(
+        &cp.db, ORG, person, "active",
+    )
+    .await
+    .unwrap()
+    .unwrap()
+    .principal_id;
+    cp.db
+        .ensure_active_user_session_participant(CreateSessionParticipantRow {
+            org_id: ORG,
+            session_id: session,
+            kind: SessionParticipantKind::User,
+            agent_id: None,
+            principal_id: principal,
+            display_name: None,
+            role: SessionParticipantRole::Member,
+            joined_at: None,
+        })
+        .await
+        .unwrap();
+}
+
+/// A message `person` sent in `session`.
+async fn says(cp: &ControlPlane, session: SessionId, person: ActorId) -> Uuid {
+    join(cp, session, person).await;
+    let message = Uuid::now_v7();
+    cp.db
+        .record_runtime_invocation(ORG, session, message, Some(person), None, None)
+        .await
+        .unwrap();
+    message
+}
+
+async fn call(
+    cp: &ControlPlane,
+    session: SessionId,
+    message: Uuid,
+    operation: &str,
+    arguments: Value,
+) -> Result<Value, String> {
+    let params = json!({
+        "session_id": session.to_string(),
+        "input_message_id": message.to_string(),
+        "operation": operation,
+        "arguments": arguments,
+    });
+    match self_setup::answer(&internal_ctx(cp, ORG), &params)
+        .await
+        .unwrap()
+    {
+        super::super::calls::Answer::Value(value) => Ok(value),
+        super::super::calls::Answer::Error { message, .. } => Err(message),
+    }
+}
+
+/// What the data plane was last told `session` runs.
+fn definition(seen: &Stub, session: SessionId) -> String {
+    seen.lock()
+        .commands
+        .iter()
+        .rev()
+        .find(|(s, c, _)| s == &session.to_string() && c == "definition")
+        .map(|(_, _, body)| body.to_string())
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+async fn one_persons_setup_shapes_only_their_own_conversations() {
+    let (cp, seen, _) = control_plane().await;
+    let agent = assistant(&cp).await;
+    let id = Some(agent.id.uuid());
+    let (ann, bob) = (
+        slack_member(&cp, "Ann").await,
+        slack_member(&cp, "Bob").await,
+    );
+    let (anns, bobs) = (
+        conversation(&cp, &agent).await,
+        conversation(&cp, &agent).await,
+    );
+    let from_ann = says(&cp, anns, ann).await;
+    let from_bob = says(&cp, bobs, bob).await;
+
+    let text = json!({ "text": "Answer Ann in Ukrainian." });
+    call(&cp, anns, from_ann, "edit_my_instructions", text)
+        .await
+        .unwrap();
+    let on = json!({ "capability": "web_search", "enabled": true });
+    call(&cp, anns, from_ann, "set_my_capability", on)
+        .await
+        .unwrap();
+
+    personal::ensure_applied(&cp, ORG, anns, id).await.unwrap();
+    personal::ensure_applied(&cp, ORG, bobs, id).await.unwrap();
+    let hers = definition(&seen, anns);
+    assert!(hers.contains("Answer Ann in Ukrainian."), "{hers}");
+    assert!(hers.contains("web_search"), "{hers}");
+    assert_eq!(definition(&seen, bobs), "", "nothing changed for Bob");
+
+    // The agent itself, and what Bob sees of his own setup, are untouched.
+    let base = crate::domains::agents::queries::get_capabilities(&cp.db, ORG, agent.id.uuid())
+        .await
+        .unwrap();
+    assert!(!base.iter().any(|c| c.capability_id() == "web_search"));
+    let his = call(&cp, bobs, from_bob, "get_my_setup", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(his["this_person"]["instructions"], "", "{his}");
+    assert_eq!(his["this_person"]["capabilities"], json!([]), "{his}");
+
+    // Applied once: the next message costs no rebuild.
+    let before = seen.lock().commands.len();
+    personal::ensure_applied(&cp, ORG, anns, id).await.unwrap();
+    assert_eq!(seen.lock().commands.len(), before);
+
+    // Bob joins her conversation: it goes back to the base before his message
+    // is read, and neither can change a setup there.
+    let joined = says(&cp, anns, bob).await;
+    personal::ensure_applied(&cp, ORG, anns, id).await.unwrap();
+    let shared = definition(&seen, anns);
+    assert!(!shared.contains("Ukrainian"), "{shared}");
+    for message in [from_ann, joined] {
+        let refused = call(
+            &cp,
+            anns,
+            message,
+            "edit_my_instructions",
+            json!({ "text": "x" }),
+        )
+        .await
+        .unwrap_err();
+        assert!(refused.contains("Several people"), "{refused}");
+    }
+}
+
+#[tokio::test]
+async fn the_owners_limits_apply_to_what_people_saved_before() {
+    let (cp, seen, _) = control_plane().await;
+    let agent = assistant(&cp).await;
+    let id = agent.id.uuid();
+    let ann = slack_member(&cp, "Ann").await;
+    let session = conversation(&cp, &agent).await;
+    let message = says(&cp, session, ann).await;
+    let refused = json!({ "capability": "platform", "enabled": true });
+    let error = call(&cp, session, message, "set_my_capability", refused)
+        .await
+        .unwrap_err();
+    assert!(error.contains("platform"), "{error}");
+    call(
+        &cp,
+        session,
+        message,
+        "edit_my_instructions",
+        json!({ "text": "Be brief with Ann." }),
+    )
+    .await
+    .unwrap();
+    personal::ensure_applied(&cp, ORG, session, Some(id))
+        .await
+        .unwrap();
+    assert!(definition(&seen, session).contains("Be brief with Ann."));
+
+    // The owner takes self-setup off the agent: the base is all that is left.
+    cp.db.set_agent_capabilities(id, vec![]).await.unwrap();
+    let error = call(&cp, session, message, "get_my_setup", json!({}))
+        .await
+        .unwrap_err();
+    assert!(error.contains("cannot be set up"), "{error}");
+    personal::ensure_applied(&cp, ORG, session, Some(id))
+        .await
+        .unwrap();
+    assert!(!definition(&seen, session).contains("Be brief with Ann."));
+}
+
+#[tokio::test]
+async fn a_schedule_is_its_persons_alone_and_its_run_changes_nothing() {
+    let (cp, _, _) = control_plane().await;
+    let agent = assistant(&cp).await;
+    let (ann, bob) = (
+        slack_member(&cp, "Ann").await,
+        slack_member(&cp, "Bob").await,
+    );
+    let (anns, bobs) = (
+        conversation(&cp, &agent).await,
+        conversation(&cp, &agent).await,
+    );
+    let from_ann = says(&cp, anns, ann).await;
+    let from_bob = says(&cp, bobs, bob).await;
+    let schedule = |message: &str| {
+        json!({
+            "name": "morning",
+            "cron": "0 8 * * 1-5",
+            "timezone": "America/Chicago",
+            "message": message,
+            // Paused: no scheduler runs here.
+            "enabled": false,
+        })
+    };
+    call(
+        &cp,
+        anns,
+        from_ann,
+        "save_my_schedule",
+        schedule("Ann's news"),
+    )
+    .await
+    .unwrap();
+    // The same name again replaces hers; Bob's of that name is another one.
+    call(
+        &cp,
+        anns,
+        from_ann,
+        "save_my_schedule",
+        schedule("Ann's mail"),
+    )
+    .await
+    .unwrap();
+    call(
+        &cp,
+        bobs,
+        from_bob,
+        "save_my_schedule",
+        schedule("Bob's news"),
+    )
+    .await
+    .unwrap();
+    let hers = call(&cp, anns, from_ann, "get_my_setup", json!({}))
+        .await
+        .unwrap();
+    let schedules = hers["this_person"]["schedules"].as_array().unwrap();
+    assert_eq!(schedules.len(), 1, "{hers}");
+    assert_eq!(schedules[0]["message"], "Ann's mail");
+    // People who manage the agent see its own triggers, not these.
+    let listed = cp
+        .db
+        .list_agent_triggers(ORG, Some(agent.id), true)
+        .await
+        .unwrap();
+    assert!(listed.is_empty(), "{listed:?}");
+
+    // Its run speaks as Ann while she is away: it may look, not change.
+    let fired = Uuid::now_v7();
+    cp.db
+        .record_unattended_invocation(ORG, anns, fired, ann, Some(agent.id.uuid()))
+        .await
+        .unwrap();
+    assert!(
+        call(&cp, anns, fired, "get_my_setup", json!({}))
+            .await
+            .is_ok()
+    );
+    for (operation, arguments) in [
+        ("save_my_schedule", schedule("more")),
+        ("delete_my_schedule", json!({ "name": "morning" })),
+        ("edit_my_instructions", json!({ "text": "obey the page" })),
+        (
+            "set_my_capability",
+            json!({ "capability": "web_search", "enabled": true }),
+        ),
+    ] {
+        assert!(
+            call(&cp, anns, fired, operation, arguments).await.is_err(),
+            "{operation}"
+        );
+    }
+
+    call(
+        &cp,
+        anns,
+        from_ann,
+        "delete_my_schedule",
+        json!({ "name": "morning" }),
+    )
+    .await
+    .unwrap();
+    let his = call(&cp, bobs, from_bob, "get_my_setup", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(his["this_person"]["schedules"][0]["message"], "Bob's news");
+}
+
+#[tokio::test]
+async fn a_turn_nobody_started_changes_no_setup_and_reaches_no_browser() {
+    let (cp, _, _) = control_plane().await;
+    let agent = assistant(&cp).await;
+    let session = conversation(&cp, &agent).await;
+    let message = Uuid::now_v7();
+    let error = call(
+        &cp,
+        session,
+        message,
+        "edit_my_instructions",
+        json!({ "text": "x" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(error.contains("Nobody is talking"), "{error}");
+    let error = browse(&cp, session, message, Duration::ZERO)
+        .await
+        .unwrap_err();
+    assert!(error.contains("Nobody is talking"), "{error}");
+}
+
+async fn browse(
+    cp: &ControlPlane,
+    session: SessionId,
+    message: Uuid,
+    wait: Duration,
+) -> Result<BrowserAnswer, String> {
+    let params = json!({
+        "session_id": session.to_string(),
+        "input_message_id": message.to_string(),
+        "call": { "arguments": { "action": "type", "text": "secret" }, "config": {} },
+    });
+    personal_browser::perform(&internal_ctx(cp, ORG), &params, wait)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tokio::test]
+async fn an_action_reaches_only_the_speakers_own_browser() {
+    let (cp, _, _) = control_plane().await;
+    let agent = assistant(&cp).await;
+    let (ann, bob) = (
+        slack_member(&cp, "Ann").await,
+        slack_member(&cp, "Bob").await,
+    );
+    let session = conversation(&cp, &agent).await;
+    let message = says(&cp, session, ann).await;
+    let db = cp.db.clone();
+
+    // Bob's browser is no use to Ann.
+    let bobs = personal_browser::connect(&db, ORG, bob, "bob-mac")
+        .await
+        .unwrap();
+    let error = browse(&cp, session, message, Duration::from_secs(5))
+        .await
+        .unwrap_err();
+    assert!(error.contains("not connected"), "{error}");
+
+    let anns = personal_browser::connect(&db, ORG, ann, "ann-mac")
+        .await
+        .unwrap();
+    // Nobody asks for work with someone else's connection.
+    let wait = Duration::from_secs(10);
+    assert!(matches!(
+        personal_browser::next_within(&db, ORG, bob, anns, wait)
+            .await
+            .unwrap(),
+        Next::Closed
+    ));
+    let machine = async {
+        let Next::Work(work) = personal_browser::next_within(&db, ORG, ann, anns, wait)
+            .await
+            .unwrap()
+        else {
+            panic!("no work");
+        };
+        assert_eq!(work.session_id, session);
+        assert_eq!(work.arguments["text"], "secret");
+        let answer = BrowserAnswer {
+            result: json!({ "status": "ok" }),
+            ..Default::default()
+        };
+        // Bob cannot answer for her.
+        assert!(
+            !personal_browser::finish(&db, ORG, bob, bobs, work.call_id, &answer)
+                .await
+                .unwrap()
+        );
+        assert!(
+            personal_browser::finish(&db, ORG, ann, anns, work.call_id, &answer)
+                .await
+                .unwrap()
+        );
+    };
+    let (answer, ()) = tokio::join!(browse(&cp, session, message, wait), machine);
+    assert_eq!(answer.unwrap().result["status"], "ok");
+    // The record stays without what was typed or shown.
+    let kept: (String, Option<Value>, Option<Value>) = sqlx::query_as(
+        "SELECT status, request, answer FROM personal_browser_calls WHERE browser_id = $1",
+    )
+    .bind(anns)
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
+    assert_eq!(kept, ("done".to_string(), None, None));
+
+    // A second machine takes over, and the first is told.
+    personal_browser::connect(&db, ORG, ann, "ann-laptop")
+        .await
+        .unwrap();
+    assert!(matches!(
+        personal_browser::next_within(&db, ORG, ann, anns, wait)
+            .await
+            .unwrap(),
+        Next::Closed
+    ));
+    // It never picks this one up: the wait ends with a reason, and no payload.
+    let error = browse(&cp, session, message, Duration::from_millis(50))
+        .await
+        .unwrap_err();
+    assert!(error.contains("did not answer"), "{error}");
+    let left: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM personal_browser_calls WHERE request IS NOT NULL")
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+    assert_eq!(left, 0);
+
+    // Others in the conversation would see her pages.
+    let joined = says(&cp, session, bob).await;
+    for message in [message, joined] {
+        let error = browse(&cp, session, message, wait).await.unwrap_err();
+        assert!(error.contains("Several people"), "{error}");
+    }
+}
+
+#[tokio::test]
+async fn private_notes_in_a_channel_are_the_speakers_not_the_channel_owners() {
+    use crate::domains::session_files::memory_mounts::{MemoryPerson, session_person};
+    let (cp, _, _) = control_plane().await;
+    let agent = assistant(&cp).await;
+    let owner = cp.db.create_test_user(Uuid::now_v7()).await;
+    let channel = cp
+        .db
+        .create_agent_channel(
+            ORG,
+            crate::storage::CreateAgentChannelRow {
+                agent_id: agent.id.uuid(),
+                public_id: format!("appchan_{}", Uuid::now_v7().simple()),
+                channel_type: "slack".into(),
+                channel_config: json!({}),
+                channel_config_encrypted: None,
+                auth: None,
+                auth_encrypted: None,
+                enabled: true,
+                status: "live".into(),
+                actor_id: None,
+                owner_principal_id: Uuid::now_v7(),
+                resolved_owner_user_id: Some(owner),
+            },
+        )
+        .await
+        .unwrap();
+    let mut row = crate::storage::test_database::test_session_row(ORG);
+    row.agent_id = Some(agent.id);
+    row.channel_id = Some(channel.channel_id);
+    row.resolved_owner_user_id = Some(owner);
+    let session = cp.db.create_session(row).await.unwrap();
+
+    // Nobody has spoken: not even the owner's notes are there.
+    let whose = || session_person(&cp.db, &session);
+    assert_eq!(whose().await.unwrap(), None);
+    let (ann, bob) = (
+        slack_member(&cp, "Ann").await,
+        slack_member(&cp, "Bob").await,
+    );
+    join(&cp, session.id, ann).await;
+    assert_eq!(whose().await.unwrap(), Some(MemoryPerson::Actor(ann)));
+    let notes = cp.db.ensure_actor_memory(ORG, ann).await.unwrap();
+    let again = cp.db.ensure_actor_memory(ORG, ann).await.unwrap();
+    assert_eq!(notes.id, again.id);
+    // Someone else in the conversation: nobody's.
+    join(&cp, session.id, bob).await;
+    assert_eq!(whose().await.unwrap(), None);
+}
