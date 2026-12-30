@@ -47,6 +47,45 @@ pub(super) fn published(
 }
 
 impl Gate {
+    pub(in crate::storage::custody) fn primary_witness(
+        &self,
+    ) -> anyhow::Result<Option<crate::storage::custody::append::PrimaryWitness>> {
+        let Some(tip) = self.primary_tip()? else {
+            return Ok(None);
+        };
+        let (_, _, scope) = self.frame_identity()?;
+        let index = i64::try_from(tip)?;
+        let base: Option<Vec<u8>> = self
+            .db
+            .query_row(
+                "SELECT log FROM bases WHERE scope=?1 AND idx=?2 AND live=1 LIMIT 1",
+                params![&scope, index],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let entry:Option<(Vec<u8>,Vec<u8>)>=self.db.query_row(
+            "SELECT e.log,e.entry_sha FROM source_entries e JOIN sources s ON s.name=e.source WHERE e.scope=?1 AND e.idx=?2 AND s.live=1 LIMIT 1",
+            params![&scope,index],|row|Ok((row.get(0)?,row.get(1)?))).optional()?;
+        let (log, hash) = match (base, entry) {
+            (Some(base), Some((log, hash))) => {
+                anyhow::ensure!(base == log, "conflicting native tip witnesses");
+                (log, Some(hash))
+            }
+            (None, Some((log, hash))) => (log, Some(hash)),
+            (Some(log), None) => (log, None),
+            (None, None) => anyhow::bail!("native coverage has no completed primary tip witness"),
+        };
+        Ok(Some(crate::storage::custody::append::PrimaryWitness {
+            log: super::fences::decode(&log)?,
+            hash: hash
+                .map(|bytes| {
+                    bytes
+                        .try_into()
+                        .map_err(|_| anyhow::anyhow!("invalid native entry witness"))
+                })
+                .transpose()?,
+        }))
+    }
     pub(in crate::storage::custody) fn covers_base(&self, index: u64) -> anyhow::Result<bool> {
         let (_, _, scope) = self.frame_identity()?;
         self.db

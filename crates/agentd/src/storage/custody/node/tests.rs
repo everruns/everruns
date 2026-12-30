@@ -179,29 +179,140 @@ async fn actual_node_api_archives_and_restores_without_any_original_local_files(
     }
     drop(view);
     let replacement = private_dir();
-    let fresh = start(
+    let fresh_cfg = config(
+        replacement.path(),
+        store(primary.path()),
+        1,
+        cfg.members.clone(),
+    );
+    let prepared = NodeStorage::prepare(
         Catalog::open(&primary.path().join(".custody"))
             .unwrap()
             .scoped(0, 0),
-        config(
-            replacement.path(),
-            store(primary.path()),
-            1,
-            cfg.members.clone(),
-        ),
+        &fresh_cfg,
     )
-    .await;
-    fresh.bootstrap().await.unwrap();
+    .await
+    .unwrap();
+    let fresh =
+        Node::start_guarded(fresh_cfg, Arc::new(crate::StandardHost::new()), prepared).await;
+    if let Ok(node) = &fresh {
+        node.raft.shutdown().await.unwrap();
+    }
     assert!(
-        !fresh.raft.is_initialized().await.unwrap(),
-        "a new empty cache must not re-bootstrap an existing native group"
+        fresh.is_err(),
+        "known voter with a lost cache must require verified seed before serving/voting"
     );
-    fresh.raft.shutdown().await.unwrap();
-    drop(fresh);
     assert!(
         NodeStorage::prepare(catalog.scoped(0, 1), &cfg)
             .await
             .is_err()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn native_restart_accepts_current_cache_but_refuses_an_older_copy() {
+    // Copy only this tiny synthetic fixture after shutdown. Neither production
+    // storage nor an archive body is read by the startup validation itself.
+    fn copy_fixture(from: &Path, to: &Path, entries: &mut usize, bytes: &mut u64) {
+        for entry in std::fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            *entries += 1;
+            assert!(*entries <= 64);
+            let meta = entry.metadata().unwrap();
+            let target = to.join(entry.file_name());
+            if meta.is_dir() {
+                std::fs::create_dir(&target).unwrap();
+                copy_fixture(&entry.path(), &target, entries, bytes);
+            } else {
+                assert!(meta.is_file());
+                *bytes += meta.len();
+                assert!(*bytes <= 1 << 20);
+                std::fs::copy(entry.path(), &target).unwrap();
+            }
+        }
+    }
+    async fn elect(node: &Node) {
+        node.bootstrap().await.unwrap();
+        node.raft
+            .wait(Some(Duration::from_secs(5)))
+            .current_leader(1, "restarted native Node elected")
+            .await
+            .unwrap();
+    }
+    let primary = tempfile::tempdir().unwrap();
+    let data = private_dir();
+    let stale = private_dir();
+    let catalog = Catalog::create(&primary.path().join(".custody"))
+        .unwrap()
+        .scoped(0, 0);
+    let cfg = config(
+        data.path(),
+        store(primary.path()),
+        1,
+        BTreeMap::from([(1, "127.0.0.1:1".into())]),
+    );
+    let node = start(catalog.clone(), cfg.clone()).await;
+    elect(&node).await;
+    let (_, first) = node
+        .propose(Command::FeedAcked { through: (10, 0) })
+        .await
+        .unwrap();
+    node.shipper
+        .flush(first, 0, || *node.shared.applied.borrow())
+        .await
+        .unwrap();
+    node.shared.set_leading(true);
+    node.raft.trigger().snapshot().await.unwrap();
+    tokio::time::timeout(Duration::from_secs(8), async {
+        while !node
+            .shared
+            .custody_checkpoints
+            .get()
+            .unwrap()
+            .covered(first)
+            .await
+            .unwrap()
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    node.shared.set_leading(false);
+    node.raft.shutdown().await.unwrap();
+    drop(node);
+    copy_fixture(data.path(), stale.path(), &mut 0, &mut 0);
+
+    let node = start(catalog.clone(), cfg.clone()).await;
+    elect(&node).await;
+    assert_eq!(node.shared.state.read().feed.acked, (10, 0));
+    let (_, last) = node
+        .propose(Command::FeedAcked { through: (20, 0) })
+        .await
+        .unwrap();
+    node.shipper
+        .flush(last, 0, || *node.shared.applied.borrow())
+        .await
+        .unwrap();
+    node.raft.shutdown().await.unwrap();
+    drop(node);
+
+    // This restart has the older local snapshot and the witnessed WAL tail.
+    let node = start(catalog.clone(), cfg.clone()).await;
+    elect(&node).await;
+    assert_eq!(node.shared.state.read().feed.acked, (20, 0));
+    node.raft.shutdown().await.unwrap();
+    drop(node);
+    let stale_cfg = config(stale.path(), store(primary.path()), 1, cfg.members);
+    let prepared = NodeStorage::prepare(catalog, &stale_cfg).await.unwrap();
+    let reopened =
+        Node::start_guarded(stale_cfg, Arc::new(crate::StandardHost::new()), prepared).await;
+    if let Ok(node) = &reopened {
+        node.raft.shutdown().await.unwrap();
+    }
+    assert!(
+        reopened.is_err(),
+        "old copied cache must not return as a voter"
     );
 }
 

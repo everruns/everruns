@@ -71,6 +71,7 @@ struct Owner {
     token: ActorToken,
     directory: PathBuf,
     anchors: super::anchors::Anchors,
+    new_slot: bool,
 }
 #[derive(Clone)]
 pub(crate) struct Actor {
@@ -126,6 +127,7 @@ impl Gate {
             "native actor directory must be private"
         );
         let path = parent.join(token.slot());
+        let new_slot = self.actor_slot_is_new(node)?;
         let mut file = self.actor_file(node, &path)?;
         file.set_len(0)?;
         file.seek(SeekFrom::Start(0))?;
@@ -138,6 +140,7 @@ impl Gate {
                 token,
                 directory: self.directory.clone(),
                 anchors: self.anchors,
+                new_slot,
             }),
             observers: Arc::new(tokio::sync::Semaphore::new(2)),
         };
@@ -146,6 +149,9 @@ impl Gate {
     }
 }
 impl Actor {
+    pub(in crate::storage::custody) fn is_new_slot(&self) -> bool {
+        self.owner.new_slot
+    }
     pub(crate) fn token(&self) -> ActorToken {
         self.owner.token
     }

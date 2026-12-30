@@ -63,11 +63,16 @@ impl Node {
         let ship_wal = wal.clone();
         let sm = StateMachine::open(cfg.data_dir.join("snapshots"), shared.clone())?;
         #[cfg(unix)]
-        if custody.is_some() {
+        if let Some(storage) = &custody {
+            let (incarnation, snapshot) = {
+                let state = shared.state.read();
+                (state.incarnation, state.last_applied)
+            };
             anyhow::ensure!(
-                shared.state.read().incarnation == 0,
+                incarnation == 0,
                 "native local image has a different stream"
             );
+            storage.validate_cache(snapshot, wal.clone()).await?;
         }
         let config = Config {
             cluster_name: format!("shard-{}", cfg.shard),

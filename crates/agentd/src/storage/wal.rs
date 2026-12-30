@@ -456,6 +456,31 @@ impl Wal {
         self.custody.as_ref()
     }
 
+    /// Startup checks only local index metadata here, not a full second WAL
+    /// decode/buffer. The actual witnessed boundary entry is checked separately.
+    #[cfg(unix)]
+    pub(crate) async fn covers_local_prefix(&self, first: u64, last: u64) -> io::Result<bool> {
+        if first > last {
+            return Ok(true);
+        }
+        self.blocking(move |wal| {
+            let inner = wal.inner.lock();
+            inner.ensure_healthy()?;
+            let mut next = first;
+            for (&index, _) in inner.entries.range(first..=last) {
+                if index != next {
+                    return Ok(false);
+                }
+                if index == last {
+                    return Ok(true);
+                }
+                next += 1;
+            }
+            Ok(false)
+        })
+        .await
+    }
+
     /// Buffer `entries` and queue `ack` for the next group fsync.
     fn write_entries(&self, entries: impl IntoIterator<Item = Entry>, ack: Ack) -> io::Result<()> {
         let entries: Vec<_> = entries.into_iter().collect();

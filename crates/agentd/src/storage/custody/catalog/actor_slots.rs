@@ -27,6 +27,15 @@ pub(super) fn stamp(file: &File) -> std::io::Result<[u8; 16]> {
     Ok(value)
 }
 impl Gate {
+    pub(super) fn actor_slot_is_new(&self, node: u64) -> anyhow::Result<bool> {
+        let (_, _, scope) = self.frame_identity()?;
+        let shard = u32::from_le_bytes(scope[..4].try_into()?);
+        Ok(self.db.query_row(
+            "SELECT NOT EXISTS(SELECT 1 FROM actor_slots WHERE shard=?1 AND node=?2 AND phase=1)",
+            params![shard, &node.to_le_bytes()],
+            |row| row.get(0),
+        )?)
+    }
     pub(super) fn actor_file(&self, node: u64, path: &Path) -> anyhow::Result<File> {
         let (_, _, scope) = self.frame_identity()?;
         let shard = u32::from_le_bytes(scope[..4].try_into()?);

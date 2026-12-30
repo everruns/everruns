@@ -93,6 +93,71 @@ impl NodeStorage {
         Ok(())
     }
 
+    pub(crate) async fn validate_cache(
+        &self,
+        snapshot: Option<crate::types::LogId>,
+        mut wal: crate::wal::Wal,
+    ) -> anyhow::Result<()> {
+        use openraft::{RaftLogReader, storage::RaftLogStorage};
+        use sha2::{Digest, Sha256};
+        let Some(primary) = self.append.primary_witness().await? else {
+            return Ok(());
+        };
+        let log = wal.get_log_state().await?;
+        let first_actor = self.append.actor().is_some_and(|actor| actor.is_new_slot());
+        if first_actor
+            && snapshot.is_none()
+            && log.last_log_id.is_none()
+            && log.last_purged_log_id.is_none()
+        {
+            // A truly new learner cannot bootstrap an existing native group.
+            // A previously used node ID must seed, never return as empty voter.
+            anyhow::ensure!(
+                !self.bootstrap_needed().await?,
+                "new native cache cannot bootstrap over existing primary history"
+            );
+            return Ok(());
+        }
+        if let Some(snapshot) = snapshot {
+            if snapshot.index == primary.log.index {
+                anyhow::ensure!(
+                    snapshot == primary.log,
+                    "native cache snapshot conflicts with primary tip"
+                );
+                return Ok(());
+            }
+            if snapshot.index > primary.log.index {
+                anyhow::ensure!(
+                    snapshot.leader_id >= primary.log.leader_id,
+                    "native cache snapshot precedes primary term"
+                );
+                return Ok(());
+            }
+        }
+        let first = snapshot.map_or(0, |snapshot| snapshot.index.saturating_add(1));
+        anyhow::ensure!(
+            wal.covers_local_prefix(first, primary.log.index).await?,
+            "native cache misses primary history; preserve it and seed a fresh cache or join a new learner"
+        );
+        let entries = wal
+            .try_get_log_entries(primary.log.index..=primary.log.index)
+            .await?;
+        let entry = entries
+            .first()
+            .ok_or_else(|| anyhow::anyhow!("native cache has no witnessed boundary"))?;
+        anyhow::ensure!(
+            entry.log_id == primary.log,
+            "native cache WAL conflicts with primary tip"
+        );
+        if let Some(hash) = primary.hash {
+            anyhow::ensure!(
+                <[u8; 32]>::from(Sha256::digest(serde_json::to_vec(entry)?)) == hash,
+                "native cache boundary bytes differ from independent primary witness"
+            );
+        }
+        Ok(())
+    }
+
     pub(crate) async fn bootstrap_needed(&self) -> anyhow::Result<bool> {
         let gate = self.catalog.acquire().await?;
         tokio::task::spawn_blocking(move || gate.bootstrap_needed()).await?

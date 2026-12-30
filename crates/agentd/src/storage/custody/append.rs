@@ -2,11 +2,20 @@
 //! do not enable it; complete activation/selection qualification is separate.
 use super::catalog::Catalog;
 
+pub(crate) struct PrimaryWitness {
+    pub log: crate::types::LogId,
+    pub hash: Option<[u8; 32]>,
+}
+
 #[derive(Clone)]
 pub(crate) struct AppendCustody {
     catalog: Catalog,
 }
 impl AppendCustody {
+    pub(crate) async fn primary_witness(&self) -> anyhow::Result<Option<PrimaryWitness>> {
+        let gate = self.catalog.acquire().await?;
+        tokio::task::spawn_blocking(move || gate.primary_witness()).await?
+    }
     pub(crate) fn checkpoints(
         &self,
         store: crate::store::Store,
