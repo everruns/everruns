@@ -106,12 +106,10 @@ async fn spaced_archives_keep_local_checkpoints_and_primary_only_replay_during_o
         loop {
             if let Some((meta, _)) =
                 crate::sm::open_snapshot_file(&local.path().join("snapshots")).unwrap()
+                && meta.last_log_id.is_some_and(|log| log.index >= last)
+                && custody.image(&meta).is_ok()
             {
-                if meta.last_log_id.is_some_and(|log| log.index >= last)
-                    && custody.image(&meta).is_ok()
-                {
-                    break;
-                }
+                break;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -124,7 +122,7 @@ async fn spaced_archives_keep_local_checkpoints_and_primary_only_replay_during_o
     );
     assert_eq!(
         cfg.store.snapshot_copies(0).await.unwrap(),
-        [first_copy.clone()]
+        std::slice::from_ref(&first_copy)
     );
     let (meta, _) = crate::sm::open_snapshot_file(&local.path().join("snapshots"))
         .unwrap()

@@ -1,5 +1,5 @@
 use super::*;
-use crate::storage::custody::{Actor, ActorToken};
+use crate::storage::custody::{CustodyOwner, CustodyToken};
 
 // Same test binary, one exact fixture; no ignored guard, external service or
 // inherited provider workflow. Its owner FD lives until this child exits.
@@ -67,7 +67,7 @@ async fn killing_the_actual_owner_process_releases_liveness_but_not_queued_custo
         .take((MAX_TOKEN + 1) as u64)
         .read_to_end(&mut bytes)
         .unwrap();
-    let token = ActorToken::decode(&bytes).unwrap();
+    let token = CustodyToken::decode(&bytes).unwrap();
     assert!(observer.observe_async(token).await.unwrap());
     assert!(catalog.actor(1).await.is_err());
     let intent = {
@@ -97,12 +97,12 @@ async fn actor_proof_requires_the_real_live_owner_and_never_clears_a_durable_unk
     let catalog = Catalog::create(&root.path().join(".custody"))
         .unwrap()
         .scoped(3, 1);
-    let first: Actor = catalog.actor(1).await.unwrap();
+    let first: CustodyOwner = catalog.actor(1).await.unwrap();
     let second = catalog.actor(2).await.unwrap();
-    let token: ActorToken = second.token();
+    let token: CustodyToken = second.token();
     assert_eq!(token.node_id(), 2);
     assert_eq!(
-        ActorToken::decode(token.encode().unwrap().as_bytes()).unwrap(),
+        CustodyToken::decode(token.encode().unwrap().as_bytes()).unwrap(),
         token
     );
     assert!(first.observe_async(token).await.unwrap());
@@ -194,8 +194,8 @@ async fn copied_identity_and_self_reported_token_without_a_kernel_owner_are_not_
     );
     let wire = reported.encode().unwrap();
     let unknown = format!("{},\"unknown\":true}}", wire.strip_suffix('}').unwrap());
-    assert!(ActorToken::decode(unknown.as_bytes()).is_err());
-    assert!(ActorToken::decode(&vec![b' '; MAX_TOKEN + 1]).is_err());
+    assert!(CustodyToken::decode(unknown.as_bytes()).is_err());
+    assert!(CustodyToken::decode(&vec![b' '; MAX_TOKEN + 1]).is_err());
 }
 
 #[tokio::test]

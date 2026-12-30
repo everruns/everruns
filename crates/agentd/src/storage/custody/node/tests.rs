@@ -839,7 +839,7 @@ async fn native_rebuild_intent_survives_retry_and_cannot_thaw_after_arming() {
     };
     let append = AppendCustody::new(target.clone());
     assert!(
-        append.validate(&[attempted.clone()]).is_err(),
+        append.validate(std::slice::from_ref(&attempted)).is_err(),
         "recovery target capability must not authorize ordinary WAL appends"
     );
     assert!(

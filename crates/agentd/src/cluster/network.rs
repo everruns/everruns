@@ -56,7 +56,7 @@ pub struct Network {
     /// listener as everything else). See [`Isolation`].
     port_offset: u16,
     #[cfg(unix)]
-    actor: Option<crate::storage::custody::Actor>,
+    actor: Option<crate::storage::custody::CustodyOwner>,
 }
 
 impl Network {
@@ -81,7 +81,7 @@ impl Network {
         }
     }
     #[cfg(unix)]
-    pub(crate) fn with_actor(mut self, actor: crate::storage::custody::Actor) -> Self {
+    pub(crate) fn with_actor(mut self, actor: crate::storage::custody::CustodyOwner) -> Self {
         self.actor = Some(actor);
         self
     }
@@ -481,7 +481,7 @@ pub fn router(
 fn router_using(
     node: &Arc<crate::node::Node>,
     token: crate::node_control::LinkToken,
-    #[cfg(unix)] actor: Option<crate::storage::custody::Actor>,
+    #[cfg(unix)] actor: Option<crate::storage::custody::CustodyOwner>,
 ) -> (axum::Router, AdmissionOwner) {
     use axum::routing::{get, post};
     #[cfg(unix)]
@@ -544,7 +544,7 @@ type RaftState = axum::extract::State<(Raft, Arc<CatchUp>)>;
 async fn append(
     axum::extract::State((raft, catchup)): RaftState,
     axum::Extension(ticket): axum::Extension<payload::Ticket>,
-    #[cfg(unix)] sender: Option<axum::Extension<crate::storage::custody::ActorToken>>,
+    #[cfg(unix)] sender: Option<axum::Extension<crate::storage::custody::CustodyToken>>,
     axum::Json(rpc): axum::Json<AppendEntriesRequest<TypeConfig>>,
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
@@ -566,7 +566,7 @@ async fn append(
 
 async fn vote(
     axum::extract::State((raft, _)): RaftState,
-    #[cfg(unix)] sender: Option<axum::Extension<crate::storage::custody::ActorToken>>,
+    #[cfg(unix)] sender: Option<axum::Extension<crate::storage::custody::CustodyToken>>,
     axum::Json(rpc): axum::Json<VoteRequest<NodeId>>,
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
@@ -581,7 +581,7 @@ async fn snapshot(
     axum::extract::State((raft, catchup)): RaftState,
     headers: axum::http::HeaderMap,
     axum::Extension(ticket): axum::Extension<payload::Ticket>,
-    #[cfg(unix)] sender: Option<axum::Extension<crate::storage::custody::ActorToken>>,
+    #[cfg(unix)] sender: Option<axum::Extension<crate::storage::custody::CustodyToken>>,
     data: axum::body::Bytes,
 ) -> Result<axum::response::Response, (axum::http::StatusCode, String)> {
     use axum::response::IntoResponse;

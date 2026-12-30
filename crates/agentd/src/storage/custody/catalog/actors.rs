@@ -13,7 +13,7 @@ const MAX_TOKEN: usize = 1024;
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct ActorToken {
+pub(crate) struct CustodyToken {
     version: u8,
     logical: ([u8; 16], i64),
     native: [u8; 32],
@@ -21,12 +21,12 @@ pub(crate) struct ActorToken {
     node: u64,
     boot: Uuid,
 }
-impl std::fmt::Debug for ActorToken {
+impl std::fmt::Debug for CustodyToken {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("native actor token")
     }
 }
-impl ActorToken {
+impl CustodyToken {
     pub(crate) const MAX_BYTES: usize = MAX_TOKEN;
     pub(crate) fn encode(self) -> anyhow::Result<String> {
         Ok(serde_json::to_string(&self)?)
@@ -68,19 +68,22 @@ impl ActorToken {
 
 struct Owner {
     file: File,
-    token: ActorToken,
+    token: CustodyToken,
     directory: PathBuf,
     anchors: super::anchors::Anchors,
     new_slot: bool,
 }
 #[derive(Clone)]
-pub(crate) struct Actor {
+pub(crate) struct CustodyOwner {
     owner: Arc<Owner>,
     observers: Arc<tokio::sync::Semaphore>,
 }
 
 impl Catalog {
-    pub(in crate::storage::custody) fn with_actor(mut self, actor: Actor) -> anyhow::Result<Self> {
+    pub(in crate::storage::custody) fn with_actor(
+        mut self,
+        actor: CustodyOwner,
+    ) -> anyhow::Result<Self> {
         {
             let gate = self.gate()?;
             let (id, epoch, scope) = gate.frame_identity()?;
@@ -96,16 +99,19 @@ impl Catalog {
         self.owner = Some(actor);
         Ok(self)
     }
-    pub(in crate::storage::custody) fn owner(&self) -> Option<&Actor> {
+    pub(in crate::storage::custody) fn owner(&self) -> Option<&CustodyOwner> {
         self.owner.as_ref()
     }
-    pub(in crate::storage::custody) async fn actor(&self, node: u64) -> anyhow::Result<Actor> {
+    pub(in crate::storage::custody) async fn actor(
+        &self,
+        node: u64,
+    ) -> anyhow::Result<CustodyOwner> {
         let gate = self.acquire().await?;
         tokio::task::spawn_blocking(move || gate.actor(node)).await?
     }
 }
 impl Gate {
-    fn actor(&self, node: u64) -> anyhow::Result<Actor> {
+    fn actor(&self, node: u64) -> anyhow::Result<CustodyOwner> {
         anyhow::ensure!(
             self.frozen.is_none(),
             "recovery capability cannot create a live actor"
@@ -113,7 +119,7 @@ impl Gate {
         anyhow::ensure!(node > 0, "native actor node id must be positive");
         let logical = self.identity()?;
         let (_, _, scope) = self.frame_identity()?;
-        let token = ActorToken {
+        let token = CustodyToken {
             version: 1,
             logical,
             native: self.anchors.fingerprint(),
@@ -134,7 +140,7 @@ impl Gate {
         file.write_all(token.encode()?.as_bytes())?;
         file.sync_all()?;
         File::open(parent)?.sync_all()?;
-        let actor = Actor {
+        let actor = CustodyOwner {
             owner: Arc::new(Owner {
                 file,
                 token,
@@ -148,11 +154,11 @@ impl Gate {
         Ok(actor)
     }
 }
-impl Actor {
+impl CustodyOwner {
     pub(in crate::storage::custody) fn is_new_slot(&self) -> bool {
         self.owner.new_slot
     }
-    pub(crate) fn token(&self) -> ActorToken {
+    pub(crate) fn token(&self) -> CustodyToken {
         self.owner.token
     }
     pub(crate) fn check_owned(&self) -> anyhow::Result<()> {
@@ -173,7 +179,7 @@ impl Actor {
     /// No catalogue lock: Raft peer checks must not wait behind a long archive
     /// registration. The owned immutable token and pinned native anchors are
     /// checked against the other live owner's exclusive inode lock.
-    pub(in crate::storage::custody) fn observe(&self, token: ActorToken) -> anyhow::Result<bool> {
+    pub(in crate::storage::custody) fn observe(&self, token: CustodyToken) -> anyhow::Result<bool> {
         self.check_owned()?;
         let own = self.owner.token;
         if token.version != 1
@@ -215,9 +221,9 @@ impl Actor {
         }
         let mut bytes = Vec::new();
         file.take((MAX_TOKEN + 1) as u64).read_to_end(&mut bytes)?;
-        Ok(ActorToken::decode(&bytes).is_ok_and(|observed| observed == token))
+        Ok(CustodyToken::decode(&bytes).is_ok_and(|observed| observed == token))
     }
-    pub(crate) async fn observe_async(&self, token: ActorToken) -> anyhow::Result<bool> {
+    pub(crate) async fn observe_async(&self, token: CustodyToken) -> anyhow::Result<bool> {
         let permit = self.observers.clone().acquire_owned().await?;
         let actor = self.clone();
         tokio::task::spawn_blocking(move || {
@@ -228,7 +234,7 @@ impl Actor {
     }
     pub(crate) async fn try_observe_async(
         &self,
-        token: ActorToken,
+        token: CustodyToken,
     ) -> anyhow::Result<Option<bool>> {
         let Ok(permit) = self.observers.clone().try_acquire_owned() else {
             return Ok(None);

@@ -1,6 +1,6 @@
 //! Stable actor-slot census. Listing an unlocked copied file is not proof
 //! that its predecessor inode has no live owner. Reserve before file creation;
-//! publish its native identity before returning the first Actor.
+//! publish its native identity before returning the first CustodyOwner.
 use super::*;
 use std::collections::BTreeMap;
 use std::os::unix::fs::MetadataExt;
@@ -78,7 +78,7 @@ impl Gate {
             anyhow::ensure!(
                 meta.is_file()
                     && meta.mode() & 0o077 == 0
-                    && meta.len() <= ActorToken::MAX_BYTES as u64,
+                    && meta.len() <= CustodyToken::MAX_BYTES as u64,
                 "unqualified native actor slot"
             );
             if phase == 0 {
@@ -101,7 +101,7 @@ impl Gate {
             meta.is_file()
                 && meta.dev() == parent.metadata()?.dev()
                 && meta.mode() & 0o077 == 0
-                && meta.len() <= ActorToken::MAX_BYTES as u64,
+                && meta.len() <= CustodyToken::MAX_BYTES as u64,
             "unqualified native actor domain"
         );
         match file.try_lock() {

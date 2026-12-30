@@ -63,7 +63,7 @@ impl freezing::Frozen {
         .await?
     }
     /// Only the exact owned, armed intent may encode/publish its target scope.
-    /// This is not an Actor or ordinary-reader activation capability.
+    /// This is not an CustodyOwner or ordinary-reader activation capability.
     pub(in crate::storage::custody) async fn target_catalog(
         &self,
         plan: &RebuildPlan,

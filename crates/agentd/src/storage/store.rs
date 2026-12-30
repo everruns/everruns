@@ -374,7 +374,8 @@ impl Store {
         Ok((self, StoreFaults(wrapper)))
     }
 
-    /// Open `url`: `file:///dir`, `memory://`, or `s3://bucket/prefix`.
+    /// Open file, memory or S3 storage. On Unix, the explicit
+    /// `native-v1+file:///new-private-dir` profile adds native recovery custody.
     pub fn open(url: &str) -> anyhow::Result<Self> {
         #[cfg(unix)]
         if url.starts_with("native-v1+") {

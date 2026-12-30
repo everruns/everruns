@@ -19,7 +19,7 @@ impl Node {
         .await
     }
 
-    /// Private integration only: no deployment setting selects this path.
+    /// Linear internal start capability, selected only by the native profile.
     #[cfg(unix)]
     pub(crate) async fn start_guarded(
         cfg: NodeConfig,

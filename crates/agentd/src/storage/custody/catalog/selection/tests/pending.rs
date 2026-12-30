@@ -168,7 +168,10 @@ async fn linked_pending_base_recovers_after_original_encoder_loss_or_stays_unsel
             .unwrap();
         let unscoped = Catalog::open(&path).unwrap();
         let view = crate::storage::custody::backend::guarded(&store, &unscoped).unwrap();
-        assert_eq!(view.snapshot_copies(0).await.unwrap(), [baseline.clone()]);
+        assert_eq!(
+            view.snapshot_copies(0).await.unwrap(),
+            std::slice::from_ref(&baseline)
+        );
         let resumed = frozen.resume_base(&store, copy.clone()).await;
         if fault == "none" {
             resumed.unwrap();

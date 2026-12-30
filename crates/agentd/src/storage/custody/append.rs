@@ -39,7 +39,7 @@ impl AppendCustody {
     ) -> anyhow::Result<super::Checkpoints> {
         super::Checkpoints::new(self.catalog.clone(), store)
     }
-    pub(crate) fn actor(&self) -> Option<&super::Actor> {
+    pub(crate) fn actor(&self) -> Option<&super::CustodyOwner> {
         self.catalog.owner()
     }
     pub(super) fn new(catalog: Catalog) -> Self {

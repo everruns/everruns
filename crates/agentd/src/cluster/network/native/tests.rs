@@ -52,7 +52,7 @@ fn vote(term: u64, sender: NodeId) -> VoteRequest<NodeId> {
     }
 }
 
-fn request(path: &str, sender: &Actor, target: &Actor, body: Body) -> Request<Body> {
+fn request(path: &str, sender: &CustodyOwner, target: &CustodyOwner, body: Body) -> Request<Body> {
     Request::post(path)
         .header(header::AUTHORIZATION, format!("Bearer {AUTH}"))
         .header(header::CONTENT_TYPE, "application/json")

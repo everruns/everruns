@@ -1,7 +1,7 @@
 //! Versioned paths are part of fencing: an old server must reject a native
 //! RPC even if a previously cached actor remains alive during listener change.
 //! Tokens prove current native ownership; existing shard auth remains required.
-use crate::storage::custody::{Actor, ActorToken};
+use crate::storage::custody::{CustodyOwner, CustodyToken};
 use axum::{
     extract::{Request, State},
     http::StatusCode,
@@ -18,11 +18,11 @@ pub(super) const TARGET: &str = "x-everruns-custody-target";
 
 #[derive(Clone)]
 pub(super) struct Client {
-    actor: Actor,
-    cached: Arc<tokio::sync::Mutex<Option<ActorToken>>>,
+    actor: CustodyOwner,
+    cached: Arc<tokio::sync::Mutex<Option<CustodyToken>>>,
 }
 impl Client {
-    pub(super) fn new(actor: Actor) -> Self {
+    pub(super) fn new(actor: CustodyOwner) -> Self {
         Self {
             actor,
             cached: Arc::new(tokio::sync::Mutex::new(None)),
@@ -59,12 +59,12 @@ impl Client {
             let mut input = response.bytes_stream();
             let mut bytes = Vec::new();
             while let Some(part) = input.try_next().await.map_err(io::Error::other)? {
-                if part.len() > ActorToken::MAX_BYTES.saturating_sub(bytes.len()) {
+                if part.len() > CustodyToken::MAX_BYTES.saturating_sub(bytes.len()) {
                     return Err(io::Error::other("native peer token exceeds bound"));
                 }
                 bytes.extend_from_slice(&part);
             }
-            let token = ActorToken::decode(&bytes).map_err(io::Error::other)?;
+            let token = CustodyToken::decode(&bytes).map_err(io::Error::other)?;
             if token.node_id() != target
                 || !self
                     .actor
@@ -88,7 +88,7 @@ impl Client {
     }
 }
 
-pub(super) fn layer(router: axum::Router, actor: Option<Actor>) -> axum::Router {
+pub(super) fn layer(router: axum::Router, actor: Option<CustodyOwner>) -> axum::Router {
     let Some(actor) = actor else { return router };
     let status = actor.clone();
     router
@@ -107,7 +107,7 @@ pub(super) fn layer(router: axum::Router, actor: Option<Actor>) -> axum::Router 
         .layer(axum::middleware::from_fn_with_state(actor, guard))
 }
 
-async fn guard(State(actor): State<Actor>, mut request: Request, next: Next) -> Response {
+async fn guard(State(actor): State<CustodyOwner>, mut request: Request, next: Next) -> Response {
     let path = request.uri().path();
     if path == PROTOCOL || path == "/raft/protocol" {
         return next.run(request).await;
@@ -120,7 +120,7 @@ async fn guard(State(actor): State<Actor>, mut request: Request, next: Next) -> 
             request
                 .headers()
                 .get(header)
-                .and_then(|value| ActorToken::decode(value.as_bytes()).ok())
+                .and_then(|value| CustodyToken::decode(value.as_bytes()).ok())
         };
         (token(SENDER), token(TARGET))
     };
@@ -140,7 +140,7 @@ async fn guard(State(actor): State<Actor>, mut request: Request, next: Next) -> 
 }
 
 pub(super) fn valid_sender(
-    sender: Option<axum::Extension<ActorToken>>,
+    sender: Option<axum::Extension<CustodyToken>>,
     vote: &crate::types::Vote,
 ) -> bool {
     sender.is_none_or(|axum::Extension(token)| vote.leader_id.voted_for() == Some(token.node_id()))

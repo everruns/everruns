@@ -22,7 +22,7 @@ impl Lease {
 }
 
 // Every owned Gate/worker clone retains these kernel leases, just as a live
-// Actor does. Cancellation of the original recovery caller cannot release it.
+// CustodyOwner does. Cancellation of the original recovery caller cannot release it.
 #[derive(Clone)]
 pub(super) struct RecoveryOwner(std::sync::Arc<Owned>);
 struct Owned {
@@ -263,9 +263,9 @@ impl Gate {
                 );
                 let mut bytes = Vec::new();
                 (&lease.file)
-                    .take((ActorToken::MAX_BYTES + 1) as u64)
+                    .take((CustodyToken::MAX_BYTES + 1) as u64)
                     .read_to_end(&mut bytes)?;
-                let token = ActorToken::decode(&bytes)?;
+                let token = CustodyToken::decode(&bytes)?;
                 let (logical, epoch, native, scope, owner) = token.local_identity();
                 anyhow::ensure!(
                     (logical, epoch) == self.identity()?
@@ -281,7 +281,7 @@ impl Gate {
                     "unreturned actor reservation has unknown body"
                 );
             }
-            // Gate remains held until the pause commits. Actor creation also
+            // Gate remains held until the pause commits. CustodyOwner creation also
             // requires Gate, so this checked slot cannot gain a new owner in
             // between. Keep only the recovery mutex, not thousands of FDs.
             lease.check()?;
@@ -313,7 +313,7 @@ fn lock(path: &Path, device: u64, create: bool) -> anyhow::Result<Lease> {
         meta.is_file()
             && meta.dev() == device
             && meta.mode() & 0o077 == 0
-            && meta.len() <= ActorToken::MAX_BYTES as u64,
+            && meta.len() <= CustodyToken::MAX_BYTES as u64,
         "unqualified native recovery lease"
     );
     match file.try_lock() {

@@ -2,7 +2,7 @@
 //! The complete opt-in path must mediate admission, source selection and deletion.
 //! Activated only by the explicit native-local profile; legacy stores stay unchanged.
 mod catalog;
-pub(crate) use catalog::{Actor, ActorToken};
+pub(crate) use catalog::{CustodyOwner, CustodyToken};
 mod command;
 
 /// Persist logical keys, never the deployment's absolute file:// prefix. A
@@ -44,7 +44,7 @@ mod lifecycle_tests;
 mod purge_tests;
 
 #[cfg(test)]
-pub(crate) async fn transport_test_actors(root: &std::path::Path) -> (Actor, Actor) {
+pub(crate) async fn transport_test_actors(root: &std::path::Path) -> (CustodyOwner, CustodyOwner) {
     let catalog = catalog::Catalog::create(&root.join(".custody"))
         .unwrap()
         .scoped(0, 0);

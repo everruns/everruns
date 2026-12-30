@@ -242,7 +242,10 @@ async fn bounded_staging_reaper_preserves_live_unknown_and_selected_archives_and
     assert!(alias.symlink_metadata().unwrap().file_type().is_symlink());
     assert!(foreign.path().join("keep").exists());
     let view = backend::guarded(&raw, &catalog).unwrap();
-    assert_eq!(view.snapshot_copies(0).await.unwrap(), [selected.clone()]);
+    assert_eq!(
+        view.snapshot_copies(0).await.unwrap(),
+        std::slice::from_ref(&selected)
+    );
     for _ in 0..2 {
         let restored = view.read_snapshot_state(&selected).await.unwrap();
         assert_eq!(restored.last_applied, state.last_applied);

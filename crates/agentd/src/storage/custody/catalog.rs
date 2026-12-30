@@ -10,7 +10,7 @@ use uuid::Uuid;
 mod actor_slots;
 mod actors;
 mod anchors;
-pub(crate) use actors::{Actor, ActorToken};
+pub(crate) use actors::{CustodyOwner, CustodyToken};
 mod bases;
 use anchors::Anchors;
 mod batches;
@@ -46,7 +46,7 @@ pub(super) struct Catalog {
     waiters: std::sync::Arc<tokio::sync::Semaphore>,
     scope: Option<[u8; 12]>,
     archive_scan: std::sync::Arc<std::sync::Mutex<super::staging::Scan>>,
-    owner: Option<Actor>,
+    owner: Option<CustodyOwner>,
     frozen: Option<RecoveryOwner>,
 }
 
@@ -63,7 +63,7 @@ pub(super) struct Gate {
     scope: Option<[u8; 12]>,
     pub(in crate::storage::custody) archive_scan:
         std::sync::Arc<std::sync::Mutex<super::staging::Scan>>,
-    owner: Option<Actor>,
+    owner: Option<CustodyOwner>,
     frozen: Option<RecoveryOwner>,
 }
 
