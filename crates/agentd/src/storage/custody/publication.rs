@@ -115,8 +115,15 @@ pub(super) async fn snapshot(
         .ok_or_else(|| anyhow::anyhow!("archive has no applied boundary"))?
         .index;
     let id = captured.meta.snapshot_id.clone();
+    let scratch = super::scratch::prepare(catalog, store, captured.binding).await?;
     let prepared = store
-        .stage_compressed_snapshot(incarnation, index, captured.clock_ms, &captured.file)
+        .stage_compressed_using(
+            incarnation,
+            index,
+            captured.clock_ms,
+            &captured.file,
+            Some(scratch),
+        )
         .await?;
     anyhow::ensure!(
         prepared.meta() == &captured.meta,

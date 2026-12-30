@@ -798,7 +798,7 @@ async fn ordinary_snapshot_builder_archives_its_frozen_custody_and_reopens_from_
         .with_archive_encoding(crate::storage::archive_write::ArchiveEncoding::Zstd)
         .unwrap();
     let (brief_outage, faults) = compressed
-        .with_test_faults("get:.archive-stage-:503:100")
+        .with_test_faults("get:publications-v1/:503:100")
         .unwrap();
     let custody = owned.checkpoints(brief_outage).unwrap();
     assert!(live.shared.custody_checkpoints.set(custody.clone()).is_ok());

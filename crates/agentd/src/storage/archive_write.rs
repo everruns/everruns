@@ -16,14 +16,14 @@ use crate::packs::PackId;
 use crate::restore_points::{SnapshotCopy, snapshot_name};
 use crate::store::Store;
 mod input;
+mod output;
 mod verification;
 
 /// Fully encoded and read back, but not selected or used for retention yet.
 /// Keeping staging separate lets custody register complete roots before the
 /// atomic publication without holding the writer gate during compression.
 pub(crate) struct StagedArchive {
-    staging: tempfile::TempDir,
-    _lease: File,
+    _storage: output::Lease,
     staged: SnapshotCopy,
     verified: verification::Verified,
     content: String,
@@ -33,8 +33,8 @@ pub(crate) const STAGING_LEASE: &str = "archive-lease-v1";
 impl StagedArchive {
     #[cfg(test)]
     pub(crate) fn abandon_for_test(self) -> std::path::PathBuf {
-        let Self { staging, .. } = self;
-        staging.keep()
+        let Self { _storage, .. } = self;
+        _storage.abandon()
     }
     pub(crate) fn meta(&self) -> &crate::sm::Meta {
         &self.verified.meta
@@ -119,6 +119,25 @@ impl Store {
         clock_ms: i64,
         source: &File,
     ) -> anyhow::Result<StagedArchive> {
+        self.stage_compressed_using(
+            inc,
+            index,
+            clock_ms,
+            source,
+            #[cfg(unix)]
+            None,
+        )
+        .await
+    }
+
+    pub(crate) async fn stage_compressed_using(
+        &self,
+        inc: u64,
+        index: u64,
+        clock_ms: i64,
+        source: &File,
+        #[cfg(unix)] scratch: Option<crate::storage::custody::Scratch>,
+    ) -> anyhow::Result<StagedArchive> {
         let backend = self
             .local_archives
             .as_ref()
@@ -128,36 +147,18 @@ impl Store {
         let token = CancellationToken::new();
         let _cancel_on_drop = token.clone().drop_guard();
         let cancel = token.clone();
-        let (staging, lease, content) =
+        let (storage, relative, content) =
             tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
                 let length = source.length;
                 anyhow::ensure!(
                     length <= 16 << 30,
                     "compressed archive input exceeds reader limit"
                 );
-                let mut builder = tempfile::Builder::new();
-                builder.prefix(".archive-stage-");
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    builder.permissions(std::fs::Permissions::from_mode(0o700));
-                }
-                let directory = builder.tempdir_in(&root)?;
-                let mut options = std::fs::OpenOptions::new();
-                options.create_new(true).read(true).write(true);
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::OpenOptionsExt;
-                    options.mode(0o600);
-                }
-                let lease = options.open(directory.path().join(STAGING_LEASE))?;
-                lease.lock()?;
-                // Publish the recognizable liveness marker durably before writing
-                // any archive body. Old/unknown staging is never inferred dead.
-                lease.sync_all()?;
-                File::open(directory.path())?.sync_all()?;
-                File::open(&root)?.sync_all()?;
-                let file = options.open(directory.path().join("snapshot"))?;
+                let (storage, file, relative) = output::prepare(
+                    &root,
+                    #[cfg(unix)]
+                    scratch,
+                )?;
                 let mut input = Cancelled {
                     input: source,
                     token: cancel,
@@ -172,22 +173,17 @@ impl Store {
                     .map_err(|error| error.into_error())?
                     .into_inner();
                 file.sync_all()?;
-                File::open(directory.path())?.sync_all()?;
+                storage.sync()?;
                 File::open(root)?.sync_all()?;
-                Ok((directory, lease, hex::encode(input.hash.finalize())))
+                Ok((storage, relative, hex::encode(input.hash.finalize())))
             })
             .await??;
-        let leaf = staging
-            .path()
-            .file_name()
-            .and_then(|s| s.to_str())
-            .ok_or_else(|| anyhow::anyhow!("invalid archive staging directory"))?;
         let staged = SnapshotCopy {
             inc,
             index,
             clock_ms,
             stored_ms: 0,
-            key: self.key(&format!("{leaf}/snapshot")),
+            key: self.key(&relative),
         };
         // A sealed readback, including JSON/protocol/transport EOF validation,
         // happens before any selectable archive or new retention decision.
@@ -202,8 +198,7 @@ impl Store {
         anyhow::ensure!(!token.is_cancelled(), "archive encoding cancelled");
 
         Ok(StagedArchive {
-            staging,
-            _lease: lease,
+            _storage: storage,
             staged,
             verified,
             content,
@@ -222,8 +217,7 @@ impl Store {
     ) -> anyhow::Result<SnapshotCopy> {
         let copy = prepared.target(self, shard, id);
         let StagedArchive {
-            staging,
-            _lease,
+            _storage,
             staged,
             verified,
             content: _,
@@ -297,10 +291,10 @@ impl Store {
             }
             Err(error) => return Err(error.into()),
         }
-        // TempDir also removes staging on normal failure/cancellation. Abrupt
-        // process death may leave an unselected staging directory; it is never
-        // a restore base or a permanent pack pin. No new cleanup/GC policy here.
-        tokio::task::spawn_blocking(move || staging.close()).await??;
+        // Own cleanup on a blocking worker through caller cancellation too.
+        // Native scratch has a bounded collector path after abrupt death;
+        // standalone legacy directories preserve their existing behavior.
+        tokio::task::spawn_blocking(move || _storage.close()).await??;
         let meta = backend.head(&key).await?;
         Ok(SnapshotCopy {
             stored_ms: meta.last_modified.timestamp_millis(),

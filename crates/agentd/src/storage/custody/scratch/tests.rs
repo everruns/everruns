@@ -75,3 +75,92 @@ fn scratch_drop_never_unlinks_a_replacement_inode() {
     drop(scratch);
     assert_eq!(std::fs::read(path).unwrap(), b"replacement");
 }
+
+fn checkpoint(directory: &std::path::Path) -> std::fs::File {
+    let state = crate::state::ShardState {
+        last_applied: Some(openraft::LogId::new(
+            openraft::CommittedLeaderId::new(1, 1),
+            1,
+        )),
+        ..Default::default()
+    };
+    let meta = crate::sm::Meta {
+        last_log_id: state.last_applied,
+        last_membership: state.membership.clone(),
+        snapshot_id: "scratch-fixture".into(),
+    };
+    crate::sm::write_snapshot_using(directory, &meta, |output| {
+        serde_json::to_writer(output, &state).map_err(io::Error::other)
+    })
+    .unwrap();
+    File::open(directory.join("current.snap")).unwrap()
+}
+
+#[tokio::test]
+async fn actual_compressed_encoder_uses_leased_scratch_and_abandoned_body_is_reclaimed() {
+    let root = tempfile::tempdir().unwrap();
+    let local = tempfile::tempdir().unwrap();
+    let raw =
+        crate::store::Store::open(url::Url::from_directory_path(root.path()).unwrap().as_str())
+            .unwrap();
+    let catalog = Catalog::create(&root.path().join(".custody"))
+        .unwrap()
+        .scoped(0, 0);
+    let input = checkpoint(local.path());
+    let binding = catalog.gate().unwrap().frame_identity().unwrap();
+    let scratch = super::prepare(&catalog, &raw, binding).await.unwrap();
+    let staged = raw
+        .stage_compressed_using(0, 1, 0, &input, Some(scratch))
+        .await
+        .unwrap();
+    let gate = catalog.gate().unwrap();
+    let mut scan = Scan::default();
+    let live = scan.reap(&gate, 128).unwrap();
+    assert_eq!(live.active, 1);
+    assert_eq!(live.removed, 0);
+    drop(gate);
+    let path = staged.abandon_for_test();
+    let bytes = path.metadata().unwrap().len();
+    assert!(bytes > 0);
+    assert!(raw.snapshot_copies(0).await.unwrap().is_empty());
+    let gate = catalog.gate().unwrap();
+    let dead = scan.reap(&gate, 128).unwrap();
+    assert_eq!(dead.removed, 1);
+    assert_eq!(dead.unlinked_logical_bytes, bytes);
+    assert!(!path.exists());
+}
+
+#[tokio::test]
+async fn native_archive_refuses_a_scratch_file_from_another_physical_root() {
+    let root = tempfile::tempdir().unwrap();
+    let foreign = tempfile::tempdir().unwrap();
+    let local = tempfile::tempdir().unwrap();
+    let raw =
+        crate::store::Store::open(url::Url::from_directory_path(root.path()).unwrap().as_str())
+            .unwrap();
+    let other = crate::store::Store::open(
+        url::Url::from_directory_path(foreign.path())
+            .unwrap()
+            .as_str(),
+    )
+    .unwrap();
+    let catalog = Catalog::create(&root.path().join(".custody"))
+        .unwrap()
+        .scoped(0, 0);
+    let input = checkpoint(local.path());
+    let binding = catalog.gate().unwrap().frame_identity().unwrap();
+    let scratch = super::prepare(&catalog, &raw, binding).await.unwrap();
+    assert!(
+        other
+            .stage_compressed_using(0, 1, 0, &input, Some(scratch))
+            .await
+            .is_err()
+    );
+    assert_eq!(std::fs::read_dir(foreign.path()).unwrap().count(), 0);
+    assert_eq!(
+        std::fs::read_dir(root.path().join(".custody/publications-v1"))
+            .unwrap()
+            .count(),
+        0
+    );
+}

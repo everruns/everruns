@@ -6,7 +6,9 @@ impl Gate {
         self.identity()?;
         self.anchors.require_root(root)
     }
-    pub(in crate::storage::custody) fn scratch_directory(&self) -> anyhow::Result<(File, PathBuf)> {
+    pub(in crate::storage::custody) fn scratch_directory(
+        &self,
+    ) -> anyhow::Result<(File, PathBuf, (u64, u64))> {
         self.identity()?;
         let path = self.directory.join(super::super::scratch::DIRECTORY);
         let file = OpenOptions::new()
@@ -18,6 +20,6 @@ impl Gate {
             meta.is_dir() && meta.mode() & 0o077 == 0,
             "scratch namespace must be private"
         );
-        Ok((file, path))
+        Ok((file, path, self.anchors.root_identity()))
     }
 }

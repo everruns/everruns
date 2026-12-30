@@ -113,6 +113,10 @@ impl Anchors {
             .check(&directory.join(super::super::scratch::DIRECTORY), true)
     }
 
+    pub(super) fn root_identity(self) -> (u64, u64) {
+        (self.root.device, self.root.inode)
+    }
+
     pub(super) fn require_root(self, file: &File) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.root == Id::metadata(&file.metadata()?, true)?,

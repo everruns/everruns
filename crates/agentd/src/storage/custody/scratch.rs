@@ -19,10 +19,11 @@ pub(crate) struct Scratch {
     name: CString,
     relative: String,
     linked: bool,
+    root: (u64, u64),
 }
 impl Scratch {
     pub(super) fn new(gate: &Gate) -> anyhow::Result<Self> {
-        let (parent, path) = gate.scratch_directory()?;
+        let (parent, path, root) = gate.scratch_directory()?;
         let name = format!("{}.tmp", uuid::Uuid::new_v4());
         let file = OpenOptions::new()
             .read(true)
@@ -44,7 +45,19 @@ impl Scratch {
             name: CString::new(name.clone())?,
             relative: format!("{metadata}/{DIRECTORY}/{name}"),
             linked: true,
+            root,
         })
+    }
+    pub(crate) fn check_root(&self, path: &std::path::Path) -> anyhow::Result<()> {
+        let meta = std::fs::symlink_metadata(path)?;
+        anyhow::ensure!(
+            meta.is_dir() && (meta.dev(), meta.ino()) == self.root,
+            "archive scratch belongs to another native root"
+        );
+        Ok(())
+    }
+    pub(crate) fn sync_parent(&self) -> io::Result<()> {
+        self.parent.sync_all()
     }
     pub(crate) fn file(&self) -> &File {
         &self.file
@@ -58,7 +71,7 @@ impl Scratch {
     pub(super) fn name(&self) -> &CString {
         &self.name
     }
-    pub(super) fn finish(mut self) -> anyhow::Result<()> {
+    pub(crate) fn finish(mut self) -> anyhow::Result<()> {
         self.unlink()?;
         self.parent.sync_all()?;
         Ok(())
@@ -94,7 +107,7 @@ impl Scratch {
         Ok(())
     }
     #[cfg(test)]
-    pub(super) fn abandon(mut self) -> String {
+    pub(crate) fn abandon(mut self) -> String {
         self.linked = false;
         self.relative.clone()
     }
@@ -124,7 +137,7 @@ impl Scan {
             (1..=128).contains(&budget),
             "scratch cleanup budget exceeded"
         );
-        let (parent, path) = gate.scratch_directory()?;
+        let (parent, path, _) = gate.scratch_directory()?;
         let meta = parent.metadata()?;
         let identity = (meta.dev(), meta.ino());
         anyhow::ensure!(
@@ -227,3 +240,21 @@ impl Scan {
 
 #[cfg(test)]
 mod tests;
+
+pub(super) async fn prepare(
+    catalog: &super::catalog::Catalog,
+    store: &crate::store::Store,
+    binding: ([u8; 16], i64, [u8; 12]),
+) -> anyhow::Result<Scratch> {
+    let gate = catalog.acquire().await?;
+    let store = store.clone();
+    tokio::task::spawn_blocking(move || {
+        gate.require_store(&store)?;
+        anyhow::ensure!(
+            gate.frame_identity()? == binding,
+            "archive scratch generation differs"
+        );
+        Scratch::new(&gate)
+    })
+    .await?
+}
