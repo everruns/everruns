@@ -15,6 +15,7 @@ struct Live {
     shared: Arc<Shared>,
     catalog: Catalog,
     store: Store,
+    checkpoint: crate::sm::StateMachine,
 }
 impl Live {
     async fn open(local: &std::path::Path, primary: &std::path::Path) -> Self {
@@ -28,6 +29,7 @@ impl Live {
             .with_custody(super::AppendCustody::new(catalog.clone()));
         let machine =
             crate::sm::StateMachine::open(local.join("snapshots"), shared.clone()).unwrap();
+        let checkpoint = machine.clone();
         let config = openraft::Config {
             heartbeat_interval: 50,
             election_timeout_min: 150,
@@ -67,6 +69,7 @@ impl Live {
             shared,
             catalog,
             store,
+            checkpoint,
         }
     }
     async fn write(&self, command: Command, at: i64) -> (uuid::Uuid, u64) {
@@ -117,6 +120,180 @@ impl Live {
         publication::snapshot(&self.catalog, &self.store, captured)
             .await
             .unwrap()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn archived_actual_multipart_prefix_recovers_completed_history_after_outage_and_native_purge()
+{
+    use openraft::{RaftSnapshotBuilder, storage::RaftLogStorage};
+    let primary = tempfile::tempdir().unwrap();
+    let local = tempfile::tempdir().unwrap();
+    let local_path = local.path().to_owned();
+    let mut live = Live::open(local.path(), primary.path()).await;
+    let session = SessionId::new();
+    let mut pack = crate::packs::PackBuilder::new(crate::packs::PackId::new(0, 0, 1));
+    let segment = pack.add(&[event(session, 1)], 0).unwrap();
+    live.store.put_pack(pack).await.unwrap();
+    let command = Command::Import {
+        session,
+        image: Box::new(crate::state::SessionState {
+            generation: 1,
+            segments: vec![segment],
+            definition: Arc::new(serde_json::json!({"synthetic":"a".repeat(2048)})),
+            ..Default::default()
+        }),
+    };
+    let (id, frames) = {
+        let mut gate = live.catalog.gate().unwrap();
+        let stream = PreparedCommand::encode(&command, 10, 100, 1 << 20, 100)
+            .unwrap()
+            .framed(&live.store, &mut gate, 10, 100, 64, 1000)
+            .unwrap();
+        (stream.intent.id, stream.collect::<Vec<_>>())
+    };
+    assert!(frames.len() > 4);
+    let cut = frames.len() / 2;
+    let (_, prefix) = dispatch::write(
+        &live.catalog,
+        &live.store,
+        &live.raft,
+        frames[..cut].to_vec(),
+        11,
+    )
+    .await
+    .unwrap();
+    publication::log(
+        &live.catalog,
+        &live.store,
+        0,
+        0,
+        live.wal
+            .clone()
+            .try_get_log_entries(0..=prefix)
+            .await
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(live.shared.state.read().parts.contains_key(&id));
+    assert!(!live.shared.state.read().sessions.contains_key(&session));
+    let base = live.archive(&local.path().join("capture")).await;
+    assert_eq!(base.index, prefix);
+    assert!(
+        live.catalog.gate().unwrap().transfer(id, 12).is_err(),
+        "the partial prefix cannot discharge remaining frames"
+    );
+    let (_, last) = dispatch::write(
+        &live.catalog,
+        &live.store,
+        &live.raft,
+        frames[cut..].to_vec(),
+        13,
+    )
+    .await
+    .unwrap();
+    publication::log(
+        &live.catalog,
+        &live.store,
+        0,
+        0,
+        live.wal
+            .clone()
+            .try_get_log_entries(prefix + 1..=last)
+            .await
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    live.catalog.gate().unwrap().transfer(id, 14).unwrap();
+    assert!(!live.shared.state.read().parts.contains_key(&id));
+    assert_eq!(
+        live.shared.state.read().sessions[&session].segments,
+        [segment]
+    );
+    let captured = {
+        let state = live.shared.state.read();
+        let gate = live.catalog.gate().unwrap();
+        let context = snapshot::prepare(&gate, 0, &state, 100, 10, 1 << 20).unwrap();
+        drop(gate);
+        context
+            .write(
+                &local.path().join("failed-capture"),
+                &crate::sm::Meta {
+                    last_log_id: state.last_applied,
+                    last_membership: state.membership.clone(),
+                    snapshot_id: "outage".into(),
+                },
+            )
+            .unwrap()
+    };
+    let (faulty, faults) = live.store.clone().with_test_faults("get::503:100").unwrap();
+    assert!(
+        publication::snapshot(&live.catalog, &faulty, captured)
+            .await
+            .is_err(),
+        "failed replacement readback cannot be selected"
+    );
+    assert!(
+        faults.remaining() < 100,
+        "real archive verification outage was injected"
+    );
+    assert_eq!(live.store.snapshot_copies(0).await.unwrap(), [base]);
+    let swept = collector::packs(
+        &live.catalog,
+        &live.store,
+        Duration::from_secs(7 * 86400),
+        crate::node::now_ms() + 9 * 86_400_000,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        swept.deleted, 0,
+        "the archived opaque prefix and retained suffix own the exact pack"
+    );
+    // A newer real local checkpoint is not archived. Its actual purge must
+    // still leave the older primary base + complete suffix recoverable.
+    let snapshot = live.checkpoint.build_snapshot().await.unwrap();
+    let through = snapshot.meta.last_log_id.unwrap();
+    assert_eq!(through.index, last);
+    drop(snapshot);
+    live.raft.shutdown().await.unwrap();
+    live.wal.clone().purge(through).await.unwrap();
+    assert!(
+        live.wal
+            .clone()
+            .try_get_log_entries(..)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    drop((faulty, faults, live));
+    local.close().unwrap();
+    assert!(!local_path.exists());
+    for _ in 0..2 {
+        let store = Store::open(
+            url::Url::from_directory_path(primary.path())
+                .unwrap()
+                .as_str(),
+        )
+        .unwrap();
+        let restored = crate::restore::state_at_known_tip(
+            &store,
+            0,
+            crate::restore::ShippedTip {
+                incarnation: 0,
+                last_index: last,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(restored.state.sessions[&session].segments, [segment]);
+        assert!(!restored.state.parts.contains_key(&id));
+        assert_eq!(
+            store.load(session, &[segment], 1, 1).await.unwrap().len(),
+            1
+        );
     }
 }
 

@@ -12,6 +12,7 @@ mod coverage;
 mod fences;
 mod frames;
 mod objects;
+mod pins;
 mod selection;
 mod sources;
 pub(super) use sources::WalPublication;
@@ -114,6 +115,7 @@ impl Catalog {
         fences::schema(&tx)?;
         bases::schema(&tx)?;
         coverage::schema(&tx)?;
+        pins::schema(&tx)?;
         let store = *Uuid::new_v4().as_bytes();
         tx.execute("INSERT INTO metadata VALUES(1,?1,1)", params![&store])?;
         tx.commit()?;
@@ -205,6 +207,7 @@ impl Catalog {
             fences::validate(&db)?;
             bases::validate(&db)?;
             coverage::validate(&db)?;
+            pins::validate(&db)?;
         }
         let gate = Gate {
             _lock: lock,
@@ -368,7 +371,8 @@ impl Gate {
                 "SELECT EXISTS(SELECT 1 FROM dependencies d JOIN intents i ON i.id=d.intent
              WHERE d.object=?1 AND i.phase IN (1,2)) OR
              EXISTS(SELECT 1 FROM source_refs WHERE object=?1) OR
-             EXISTS(SELECT 1 FROM base_refs WHERE object=?1)",
+             EXISTS(SELECT 1 FROM base_refs WHERE object=?1) OR
+             EXISTS(SELECT 1 FROM pin_refs WHERE object=?1)",
                 params![object],
                 |row| row.get(0),
             )

@@ -351,20 +351,13 @@ fn bind_command(
             );
             gate.bind_frame(command, log)?;
         }
-        _ => {
-            // Keep unframed internal, ref-free control commands compatible.
-            // Any typed collectible ref must come through the producer's
-            // complete registered command before it can enter an active WAL.
-            let captured = crate::storage::replay_manifest::capture::encode_with_legacy(
-                command,
-                std::io::sink(),
-                crate::storage::replay_manifest::Limits { pages: 1 },
-                0,
-            )?;
-            captured.visit(|_| {
-                anyhow::bail!("unframed collectible references cannot enter custody WAL")
-            })?;
-        }
+        // This one fixed-size upkeep command names only an acknowledged
+        // position. Every other domain command, even one without pack refs
+        // today, must use the prepared producer. In particular, reconstructing
+        // typed maps/sets on a different replica must not give a supposedly
+        // immutable WAL range different JSON bytes or an incomplete closure.
+        Command::FeedAcked { .. } => {}
+        _ => anyhow::bail!("domain commands require source-bound custody frames"),
     }
     Ok(())
 }

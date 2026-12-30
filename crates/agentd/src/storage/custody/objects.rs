@@ -213,15 +213,26 @@ impl LocalObjects {
             return Err(std::io::Error::last_os_error().into());
         }
         parent.sync_all()?;
+        let before = self.verify(key, payload.content_length() as u64, expected)?;
+        drop(temp);
+        parent.sync_all()?;
+        Ok(before)
+    }
+
+    /// Bounded streaming integrity/readback for a known immutable descriptor.
+    pub(super) fn verify(
+        &self,
+        key: &str,
+        bytes: u64,
+        expected: [u8; 32],
+    ) -> anyhow::Result<Stamp> {
+        let (parent, name) = self.parent(key)?;
         let mut actual = open_at(&parent, &name, false)?;
         let before = Stamp::of(&actual)?;
-        anyhow::ensure!(
-            before.bytes == payload.content_length() as u64,
-            "existing publication length differs"
-        );
+        anyhow::ensure!(before.bytes == bytes, "existing publication length differs");
         let mut hash = Sha256::new();
         let mut buffer = [0; 64 << 10];
-        let mut remaining = before.bytes;
+        let mut remaining = bytes;
         while remaining > 0 {
             let take = buffer
                 .len()
@@ -234,9 +245,7 @@ impl LocalObjects {
             <[u8; 32]>::from(hash.finalize()) == expected && before == Stamp::of(&actual)?,
             "existing publication differs"
         );
-        // No full readback buffer and no overwrite on retry/conflict.
         actual.sync_all()?;
-        drop(temp);
         parent.sync_all()?;
         Ok(before)
     }

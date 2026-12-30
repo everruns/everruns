@@ -12,6 +12,13 @@ pub(super) async fn packs(
     window: Duration,
     now: i64,
 ) -> anyhow::Result<Swept> {
+    let gate = catalog.acquire().await?;
+    let local = store.clone();
+    tokio::task::spawn_blocking(move || {
+        let mut gate = gate;
+        gate.reap_pins(&local, window, now)
+    })
+    .await??;
     store
         .sweep_packs_using(window, now, HashSet::new(), |meta| {
             let catalog = catalog.clone();

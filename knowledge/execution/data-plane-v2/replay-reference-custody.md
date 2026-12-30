@@ -53,6 +53,43 @@ remote/NFS behavior. Its operation bound covers manifest metadata, not the
 caller's existing full-state allocation, source serialization or backend chunk
 allocation.
 
+## Native handoff qualification in progress
+
+The private [native custody implementation](../../../crates/agentd/src/storage/custody/mod.rs)
+now exercises source-bound preparation, the actual Raft append boundary, durable
+local publication and a final collector fence. It is not selected by ordinary
+`Store::open` or `Node::start`. Legacy/default archive and collection behavior
+remain unchanged; this is not an activation or a completed mixed-writer contract.
+
+The [real lifecycle fixtures](../../../crates/agentd/src/storage/custody/lifecycle_tests.rs)
+cover an archived multipart prefix followed by a committed suffix, an unavailable
+replacement archive, a newer local checkpoint and actual native WAL purge. They
+then remove every original local checkpoint/WAL and repeat primary-only recovery.
+A separate real compaction replaces an old pack, advances selection using actual
+durable bases, physically reclaims the obsolete pack and repeats recovery with
+the replacement. A newer local index alone cannot release a root.
+
+[Purge qualification](../../../crates/agentd/src/storage/custody/purge_tests.rs)
+waits for continuous verified primary coverage rather than a maximum index.
+Cancellation keeps the local log, an independent append can progress while purge
+waits, and the missing middle range must arrive before purge completes. This
+does not turn a store listing into an independent tail witness.
+
+[Pin qualification](../../../crates/agentd/src/storage/custody/pins/tests.rs)
+covers the mark-to-unlink race, interrupted publication and actual reclamation
+after timed-pin expiration. Existing history/feed custody keeps its explicit
+release contract. Feed pins may precede upload: pin publication is not a receipt
+that the final pack, index, manifest or accepted feed prefix exists. Never infer
+those receipts from the presence of a pin file.
+
+These local Unix synthetic fixtures do not establish all ordinary producer,
+rebuild/seed, installed-snapshot or mixed old-writer coverage. Advisory locks
+cannot fence old code that ignores them. Complete source selection, recovery of
+its metadata, all-mutator exclusion, bounded metadata reclamation, normal Node
+integration and the full transition matrix remain required before activation.
+No native custody option, sparse timer, network-filesystem contract or remote
+store behavior is enabled by these helpers.
+
 ## What must be live
 
 The deletion proof is the union of every retained snapshot, the WAL needed from

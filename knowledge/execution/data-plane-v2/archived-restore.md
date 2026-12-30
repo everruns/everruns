@@ -70,12 +70,14 @@ filesystem, backup coverage and disk-capacity margins need qualification before
 activation. Readers older than the envelope cannot read compressed archives;
 turning the option off changes only future writes and is not a format rollback.
 
-Readback stages a complete decoded body in an unlinked file in the process temporary directory, with no full-state
-memory buffer. That temporary disk space coexists with the compressed staging
-file, and conflict validation can stage a second decoded body. Compression and
-readback add CPU and I/O; tiny synthetic evidence is not a production restore
-objective. No compression ratio or storage savings for a real installation is
-claimed.
+Writer readback streams the decoded native bytes through seal, syntax, protocol
+and EOF validation. Its digest must match the exact frozen input consumed by the
+encoder; another internally valid snapshot is not sufficient. It does not stage
+a full decoded body in memory or on disk. An existing conflicting archive is
+checked through the same bounded reader. Seed retains its separate full-body
+temporary-file path described above. Compression and readback add CPU and I/O;
+tiny synthetic evidence is not a production restore objective. No compression
+ratio or storage savings for a real installation is claimed.
 
 Normal cancellation or errors remove the private staging directory. Abrupt
 process death may leave an unselected directory; no new automatic cleanup policy

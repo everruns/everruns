@@ -1,5 +1,38 @@
 use super::*;
 
+#[test]
+fn ref_free_domain_commands_cannot_bypass_the_frozen_producer() {
+    let root = tempfile::tempdir().unwrap();
+    let catalog = Catalog::create(&root.path().join("custody"))
+        .unwrap()
+        .scoped(0, 0);
+    let gate = catalog.gate().unwrap();
+    let command = Command::Redefine {
+        session: everruns_contracts::typed_id::SessionId::new(),
+        definition: serde_json::json!({"nested":{"synthetic":true}}),
+    };
+    // The former generic capture sees no packs. That is insufficient to
+    // authorize an unframed/off-path writer in the managed generation.
+    crate::storage::replay_manifest::encode_command(
+        &command,
+        std::io::sink(),
+        crate::storage::replay_manifest::Limits { pages: 1 },
+    )
+    .unwrap()
+    .visit(|_| panic!())
+    .unwrap();
+    let entry = crate::types::Entry {
+        log_id: log(1),
+        payload: openraft::EntryPayload::Normal(command),
+    };
+    assert!(gate.bind_entries(&[entry]).is_err());
+    let upkeep = crate::types::Entry {
+        log_id: log(1),
+        payload: openraft::EntryPayload::Normal(Command::FeedAcked { through: (1, 0) }),
+    };
+    gate.bind_entries(&[upkeep]).unwrap();
+}
+
 fn prepared(gate: &mut Gate, json: &str) -> Intent {
     gate.prepare(
         Sha256::digest(json.as_bytes()).into(),

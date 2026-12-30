@@ -20,6 +20,7 @@ mod collector;
 mod dispatch;
 mod filesystem;
 mod objects;
+mod pins;
 mod publication;
 mod snapshot;
 pub(crate) use append::AppendCustody;
