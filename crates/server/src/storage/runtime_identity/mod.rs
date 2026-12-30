@@ -438,13 +438,15 @@ impl StorageBackend {
         Ok(())
     }
 
-    /// Whether the turn runs as a person who is not there.
+    /// Whether the turn runs as a person who is not there, or took in a
+    /// message of one: a schedule that fires while a turn is going (or waits
+    /// for an answer) joins it, and what it reads could steer the rest.
     pub async fn runtime_invocation_unattended(
         &self,
         session: SessionId,
         message: Uuid,
     ) -> Result<bool> {
-        Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM runtime_invocations WHERE session_id=$1 AND input_message_id=$2 AND unattended)")
+        Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM runtime_invocations turn JOIN runtime_invocations joined ON joined.session_id=turn.session_id AND joined.unattended AND (joined.input_message_id=turn.input_message_id OR joined.created_at>=turn.created_at) WHERE turn.session_id=$1 AND turn.input_message_id=$2)")
             .bind(session).bind(message).fetch_one(self.database().pool()).await?)
     }
 

@@ -50,7 +50,9 @@ decide cost and what the agent may do.
   what the agent may do (`PROTECTED_CAPABILITIES`).
 - **An unattended turn changes nothing.** A person's schedule runs as them, so
   their MCP servers work, but its text and what it reads cannot change the
-  setup or the MCP server list. The run is recorded as unattended.
+  setup or the MCP server list. The run is recorded as unattended. When it fires
+  into a turn the person started, that whole turn counts as unattended from
+  then on; their next message starts a clean one.
 - **Personal schedules are not the agent's triggers.** Agent-level listings and
   commands leave them out. They answer in the person's Slack direct messages,
   or in a session of their own outside channels.

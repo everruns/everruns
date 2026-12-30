@@ -344,11 +344,26 @@ async fn a_schedule_is_its_persons_alone_and_its_run_changes_nothing() {
             "{operation}"
         );
     }
+    // It may have joined a turn she started, whose every call names her
+    // message: that turn has read what the schedule read.
+    assert!(
+        call(
+            &cp,
+            anns,
+            from_ann,
+            "delete_my_schedule",
+            json!({ "name": "morning" })
+        )
+        .await
+        .is_err()
+    );
 
+    // She writes again.
+    let back = says(&cp, anns, ann).await;
     call(
         &cp,
         anns,
-        from_ann,
+        back,
         "delete_my_schedule",
         json!({ "name": "morning" }),
     )
@@ -503,8 +518,12 @@ async fn private_notes_in_a_channel_are_the_speakers_not_the_channel_owners() {
     let (cp, _, _) = control_plane().await;
     let agent = assistant(&cp).await;
     let owner = cp.db.create_test_user(Uuid::now_v7()).await;
-    let principal = everruns_contracts::typed_id::PrincipalId::from_seed(1);
-    cp.db.create_test_principal(principal).await;
+    // The agent owns what its channel opens, and is listed as a member of it.
+    let (_, principal) =
+        crate::domains::actors::lifecycle::ensure_identity_for_agent(&cp.db, ORG, &agent)
+            .await
+            .unwrap();
+    let principal = principal.id;
     let channel = cp
         .db
         .create_agent_channel(
@@ -529,6 +548,7 @@ async fn private_notes_in_a_channel_are_the_speakers_not_the_channel_owners() {
     let mut row = crate::storage::test_database::test_session_row(ORG);
     row.agent_id = Some(agent.id);
     row.channel_id = Some(channel.channel_id);
+    row.owner_principal_id = principal;
     row.resolved_owner_user_id = Some(owner);
     let session = cp.db.create_session(row).await.unwrap();
 

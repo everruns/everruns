@@ -69,18 +69,31 @@ pub async fn limits(db: &StorageBackend, agent: Uuid) -> anyhow::Result<Option<S
     Ok(config.map(|config| SelfSetupLimits::from_config(&config)))
 }
 
-/// The one person in `session`, or `None` with nobody, with several, or in a
-/// Playground. A session nobody has joined is its owner's, unless a channel
-/// opened it.
-pub async fn person(
+/// Up to two of the people in `session`; one who is not an active person comes
+/// back as `None`. A session nobody has joined is its owner's, unless a
+/// channel opened it.
+///
+/// Every session lists its owner as a member (`create_session`), so three of
+/// those are not people here: the organization, an agent, which owns what its
+/// channels and triggers open, and whoever set a channel up, who is not in
+/// what others say in it. When they talk to it themselves they join as a
+/// sender of their own.
+async fn people(
     db: &StorageBackend,
     org_id: i64,
     session: SessionId,
-) -> anyhow::Result<Option<ActorId>> {
-    let people: Vec<Option<Uuid>> = sqlx::query_scalar(
+) -> anyhow::Result<Vec<Option<Uuid>>> {
+    Ok(sqlx::query_scalar(
         "WITH joined AS (
-             SELECT principal_id FROM session_participants
-              WHERE org_id = $1 AND session_id = $2 AND kind = 'user' AND left_at IS NULL
+             SELECT m.principal_id FROM session_participants m
+               JOIN sessions s ON s.org_id = m.org_id AND s.id = m.session_id
+               LEFT JOIN principals p ON p.org_id = m.org_id AND p.id = m.principal_id
+               LEFT JOIN actors a ON p.kind = 'actor' AND a.org_id = p.org_id AND a.id = p.subject_id
+              WHERE m.org_id = $1 AND m.session_id = $2 AND m.kind = 'user' AND m.left_at IS NULL
+                AND a.usage IS DISTINCT FROM 'service'
+                AND p.kind IS DISTINCT FROM 'organization'
+                AND (s.channel_id IS NULL OR m.principal_id <> s.owner_principal_id
+                     OR a.usage IS NOT DISTINCT FROM 'end_user')
          ), people AS (
              SELECT principal_id FROM joined
              UNION
@@ -96,8 +109,7 @@ pub async fn person(
                                       AND b.status = 'active' LIMIT 1)
                  END AS actor_id
                FROM people JOIN principals p ON p.org_id = $1 AND p.id = people.principal_id
-              WHERE EXISTS (SELECT 1 FROM sessions s
-                             WHERE s.id = $2 AND s.org_id = $1 AND s.playground_user_id IS NULL)
+              WHERE p.kind <> 'organization'
          )
          SELECT (SELECT a.id FROM actors a
                   WHERE a.org_id = $1 AND a.id = o.actor_id
@@ -107,11 +119,42 @@ pub async fn person(
     .bind(org_id)
     .bind(session)
     .fetch_all(db.pool())
+    .await?)
+}
+
+/// The one person in `session`, or `None` with nobody, with several, or in a
+/// Playground.
+pub async fn person(
+    db: &StorageBackend,
+    org_id: i64,
+    session: SessionId,
+) -> anyhow::Result<Option<ActorId>> {
+    let playground: Option<bool> = sqlx::query_scalar(
+        "SELECT playground_user_id IS NOT NULL FROM sessions WHERE org_id = $1 AND id = $2",
+    )
+    .bind(org_id)
+    .bind(session)
+    .fetch_optional(db.pool())
     .await?;
-    Ok(match people.as_slice() {
+    if playground != Some(false) {
+        return Ok(None);
+    }
+    Ok(match people(db, org_id, session).await?.as_slice() {
         [Some(only)] => Some(ActorId::from_uuid(*only)),
         _ => None,
     })
+}
+
+/// Whether nobody but `speaker`, who wrote this turn's message, is in
+/// `session`.
+pub async fn is_alone(
+    db: &StorageBackend,
+    org_id: i64,
+    session: SessionId,
+    speaker: ActorId,
+) -> anyhow::Result<bool> {
+    let people = people(db, org_id, session).await?;
+    Ok(people.iter().all(|person| *person == Some(speaker.uuid())))
 }
 
 /// Whose turn this is, when they are the only one in the conversation, or
@@ -130,9 +173,9 @@ pub async fn alone_with(
     let Some(speaker) = speaker else {
         return Ok(Err("Nobody is talking to you in this turn."));
     };
-    Ok(match person(db, org_id, session).await? {
-        Some(only) if only == speaker => Ok(speaker),
-        _ => Err(
+    Ok(match person(db, org_id, session).await? == Some(speaker) {
+        true => Ok(speaker),
+        false => Err(
             "Several people are in this conversation. Ask the person to write to you directly for this.",
         ),
     })

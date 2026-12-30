@@ -42,9 +42,11 @@ CREATE UNIQUE INDEX agent_triggers_personal_name_idx
     WHERE owner_actor_id IS NOT NULL AND archived_at IS NULL AND deleted_at IS NULL;
 
 -- A turn that runs as a person who is not there: their schedule fired. It may
--- use what they connected and may not change it.
+-- use what they connected and may not change it. The time tells whether one
+-- arrived while a turn the person started was still going.
 ALTER TABLE public.runtime_invocations
-    ADD COLUMN unattended boolean DEFAULT false NOT NULL;
+    ADD COLUMN unattended boolean DEFAULT false NOT NULL,
+    ADD COLUMN created_at timestamp with time zone DEFAULT now() NOT NULL;
 
 -- A person's own browser, connected with `everruns browser`. One row per
 -- connection; the newest open one is theirs to use.

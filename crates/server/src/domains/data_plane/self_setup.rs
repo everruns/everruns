@@ -128,7 +128,7 @@ impl<'a> Setup<'a> {
         let person = self.person.map_err(CommandError::forbidden)?;
         if self.unattended {
             return Err(CommandError::forbidden(
-                "A schedule started this run, so the person is not here to agree to a change. Tell them what you would change instead.",
+                "A schedule started this run or fired during it, so nothing can be changed in it. Tell the person what you would change; they can ask again in a new message.",
             ));
         }
         match operation {

@@ -63,7 +63,7 @@ use everruns_core::{SessionMcpServer, SessionMcpServerSource};
 const SETUP_URL: &str = "/settings/connections";
 
 const NO_PERSON: &str = "No person is chatting in this turn, so there is no MCP server list to change. The tools work only while a person is talking to the agent.";
-const UNATTENDED: &str = "This run was started by the person's schedule, so they are not here to agree to a change. Tell them what you would change instead.";
+const UNATTENDED: &str = "The person's schedule started this run or fired during it, so nothing can be changed in it. Tell them what you would change; they can ask again in a new message.";
 const SHARED: &str = "This conversation has several people in it, so the agent cannot change one person's MCP servers here.";
 const NOT_MANAGED: &str =
     "This agent is not allowed to manage MCP servers (user_mcp `manage` is off).";
@@ -468,16 +468,15 @@ async fn initiating_person(turn: &UserMcpManageTurn<'_>) -> UserMcpStoreResult<U
         .await
         .map_err(internal)?
         .ok_or_else(|| UserMcpStoreError::Unavailable(NO_PERSON.into()))?;
-    let people = turn
-        .db
-        .list_session_participants(turn.org_id, turn.session.id)
-        .await
-        .map_err(internal)?
-        .into_iter()
-        .filter(|p| p.kind == "user" && p.left_at.is_none())
-        .map(|p| p.principal_id)
-        .collect::<HashSet<_>>();
-    if people.len() > 1 {
+    if !crate::domains::data_plane::personal::is_alone(
+        turn.db,
+        turn.org_id,
+        turn.session.id,
+        person,
+    )
+    .await
+    .map_err(internal)?
+    {
         return Err(UserMcpStoreError::Unavailable(SHARED.into()));
     }
     Ok(person.uuid())

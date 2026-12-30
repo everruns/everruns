@@ -63,12 +63,21 @@ list also takes it out of the setups people already saved.
 The cards follow [Permissions](/capabilities/permissions/). Only the person
 whose setup it is can answer them.
 
+In Slack, that takes an Everruns account linked to the person's Slack user, so
+schedules, instructions and capabilities need one. Memory and conversation do
+not. Someone without a link who clicks the card is told how to link it.
+
 ## Where it applies
 
 A person's layer applies while they are the only person in the conversation:
 their chats in the console and their direct messages in Slack. As soon as
-someone else joins, the agent goes back to the base, so a private instruction
-does not show up in a shared channel. Changes apply from the next message.
+someone else writes in it, the agent goes back to the base. Changes apply from
+the next message.
+
+Only people who write count. When someone mentions the agent in a Slack channel
+and nobody else has written in that conversation, it answers with their setup,
+and everyone in the channel can read the answer. Keep private work in direct
+messages.
 
 A scheduled run can read the setup but not change it, so text the agent reads
 while nobody is there cannot rewrite how it works.

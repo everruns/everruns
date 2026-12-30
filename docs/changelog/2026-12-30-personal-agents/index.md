@@ -12,8 +12,9 @@ links:
 
 Tell an agent "every weekday at 8, go through my open issues" or "always answer
 me in Ukrainian", and it sets that up for you alone. The agent its owner wrote
-stays as it is, and so does everyone else's. This works in Slack too, also for
-people without an Everruns account.
+stays as it is, and so does everyone else's. This works in Slack too: link your
+Everruns account there once, then answer the agent's permission cards in the
+chat.
 
 ```toml
 capabilities = [
