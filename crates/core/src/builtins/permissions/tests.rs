@@ -696,3 +696,15 @@ fn a_config_that_cannot_be_read_asks_for_everything() {
         .effective(&PermissionSettings::new(), &ToolPermission::new("a.b"));
     assert_eq!(setting.mode, PermissionMode::Ask);
 }
+
+#[test]
+fn a_card_says_when_it_shows_only_part_of_a_text() {
+    use super::gate::shown;
+    assert_eq!(shown(" short "), "short");
+    let long = shown(&"ї".repeat(2_005));
+    assert!(long.starts_with("її"), "{long}");
+    assert!(
+        long.ends_with("[5 more characters are not shown here]"),
+        "{long}"
+    );
+}

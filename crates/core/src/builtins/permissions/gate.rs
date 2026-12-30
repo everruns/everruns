@@ -29,6 +29,23 @@ use crate::builtins::tool_review::{ReviewVerdict, ToolReviewer, build_review_req
 use crate::builtins::tool_types::{ToolCall, ToolDefinition, ToolResult};
 use crate::tool_context::ToolContext;
 
+/// Longest text of one argument on a card. Long enough for the ones people
+/// have to read, such as a skill or a script.
+const MAX_FIELD_CHARS: usize = 2_000;
+
+/// An argument as the card shows it. A cut is marked: nobody should allow a
+/// text believing they have seen all of it.
+pub(super) fn shown(text: &str) -> String {
+    let text = text.trim();
+    match text.chars().count().saturating_sub(MAX_FIELD_CHARS) {
+        0 => text.to_string(),
+        more => format!(
+            "{}\n[{more} more characters are not shown here]",
+            clip(text, MAX_FIELD_CHARS)
+        ),
+    }
+}
+
 /// Longest a capability may take to say what a call is about.
 const DETAILS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
 
@@ -425,8 +442,8 @@ impl PermissionGate {
             .filter_map(|field| {
                 let value = match call.arguments.get(&field.argument)? {
                     Value::Null => return None,
-                    Value::String(text) => clip(text, 300),
-                    other => clip(&other.to_string(), 300),
+                    Value::String(text) => shown(text),
+                    other => shown(&other.to_string()),
                 };
                 (!value.is_empty()).then(|| DetailField {
                     label: field.label.clone(),

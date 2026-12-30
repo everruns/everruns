@@ -95,7 +95,8 @@ and everyone in the channel can read the answer. Keep private work in direct
 messages.
 
 Asked to install a skill from a link, the agent reads the page and saves what it
-says; the card shows the text before you allow it. A plugin's skill files are
+says; the card shows the text before you allow it, and says so when it is too
+long to show in full. A plugin's skill files are
 read through `read_my_skill`, not copied into the workspace, so a script in one
 runs only after the agent writes it there.
 
