@@ -108,7 +108,7 @@ pub struct Executor {
     pub restart_wanted: tokio::sync::Notify,
     /// Sessions mirrored but not running, least recently run first.
     recent: Mutex<VecDeque<SessionId>>,
-    draining: AtomicBool,
+    pub(super) draining: AtomicBool,
     pub tenants: crate::tenants::TenantView,
     pub stats: crate::prom::Counters,
     /// The data plane's key (`AGENTD_DP_KEY`), which opens org data keys.
@@ -117,6 +117,8 @@ pub struct Executor {
     pub mcp: Arc<crate::mcp::OrgMcp>,
     /// Managed sandboxes of the sessions whose turns run here.
     pub sandboxes: Arc<crate::sandbox::OrgSandboxes>,
+    /// The model drivers of this build, for listing a provider's models.
+    pub(super) drivers: Arc<everruns::hosting::services::DriverRegistry>,
 }
 
 impl Executor {
@@ -186,6 +188,8 @@ impl Executor {
             controller: cfg.control_plane.clone(),
             services: cfg.services.clone(),
         };
+        let drivers = Arc::new(crate::providers::drivers(host.as_ref()));
+        gateway.set_driver_registry(drivers.clone());
         gateway.set_capability_registry(host.capability_registry());
         gateway.set_capability_catalog(host.capability_catalog());
         let engine = crate::node::engine(hosting.clone(), host, Some(services));
@@ -208,6 +212,7 @@ impl Executor {
             dp_key: Mutex::new(data_plane_key()?),
             mcp,
             sandboxes,
+            drivers,
         });
         let material: Arc<dyn crate::providers::OrgMaterial> = executor.clone();
         orgs.bind(Arc::downgrade(&material));
@@ -247,6 +252,10 @@ impl Executor {
     pub fn spawn(self: &Arc<Self>) {
         tokio::spawn(self.clone().tenants_loop());
         tokio::spawn(self.clone().leases_loop());
+        // A quarantined executor may be taken down by its one turn.
+        if !self.cfg.quarantine {
+            tokio::spawn(self.clone().listings_loop());
+        }
         tokio::spawn(self.clone().memory_loop());
         let executor = self.clone();
         tokio::spawn(async move {

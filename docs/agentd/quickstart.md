@@ -78,16 +78,33 @@ helm install agentd oci://ghcr.io/everruns/charts/agentd --set apiKeys.existingS
 
 ## 2. Push a model key and an agent
 
-A secret stores a sensitive value; binding it to a model provider tells `agentd`
-which key to use when calling that provider. Here we push a default OpenAI key
-(with `serve --dev`, `OPENAI_API_KEY` from your shell is already loaded for
-you):
+A secret holds the key. A provider says which driver talks to the vendor and
+which secret it uses, and agents refer to the provider by name. With
+`serve --dev`, `OPENAI_API_KEY` from your shell is already set up as the
+provider `openai`, so you can skip this step:
 
 ```bash
 curl -fsS -X PUT http://localhost:7700/v1/secrets/openai-key \
   -H "Authorization: Bearer $AGENTD_KEY" -H 'content-type: application/json' \
-  -d "{\"value\": \"$OPENAI_API_KEY\", \"bind\": {\"model\": \"openai\"}}"
+  -d "{\"value\": \"$OPENAI_API_KEY\"}"
+curl -fsS -X PUT http://localhost:7700/v1/providers/openai \
+  -H "Authorization: Bearer $AGENTD_KEY" -H 'content-type: application/json' \
+  -d '{"driver": "openai", "secret": "openai-key"}'
 ```
+
+The command line does the same, and `providers models` lists the models the key
+can use, which also checks it:
+
+```bash
+export AGENTD_API_KEY="$AGENTD_KEY"
+agentd secrets set openai-key --from-env OPENAI_API_KEY
+agentd providers set openai --secret openai-key
+agentd providers models openai
+```
+
+`secrets set` reads the value from a named variable or standard input, never
+from an argument. To give one agent its own key, use `agentd providers set-key`.
+See [Providers](/agentd/api/#providers) for other vendors and endpoints.
 
 Next, push an [agent definition](/reference/agent-package/) under an id:
 

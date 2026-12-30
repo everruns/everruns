@@ -74,7 +74,8 @@ and adds to each customer's spend.
 for customer in customers:
     ns = f"/v1/namespaces/{customer}"
     call("PUT", ns, {"open": True})
-    call("PUT", f"{ns}/secrets/openai", {"value": openai_key, "bind": {"model": "openai"}})
+    call("PUT", f"{ns}/secrets/openai-key", {"value": openai_key})
+    call("PUT", f"{ns}/providers/openai", {"driver": "openai", "secret": "openai-key"})
     for agent_id, definition in agents():
         call("PUT", f"{ns}/agents/{agent_id}", definition)
 ```

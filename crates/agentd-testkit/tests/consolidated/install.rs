@@ -67,6 +67,8 @@ mod memory;
 mod namespaces;
 #[path = "../install/permissions.rs"]
 mod permissions;
+#[path = "../install/providers.rs"]
+mod providers;
 #[path = "../install/stream_batches.rs"]
 mod stream_batches;
 #[path = "../install/triggers.rs"]

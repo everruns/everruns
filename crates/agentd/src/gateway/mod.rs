@@ -87,6 +87,7 @@ pub struct Gateway {
         Arc<everruns_contracts::runtime::capability_catalog::CapabilityCatalog>,
     >,
     capabilities: std::sync::OnceLock<Arc<everruns_core::capabilities::CapabilityRegistry>>,
+    drivers: std::sync::OnceLock<Arc<everruns::hosting::services::DriverRegistry>>,
     topology: TopologySource,
     /// The directory shard's shard registry, refreshed every second.
     registry: Mutex<crate::api::Registry>,
@@ -124,6 +125,7 @@ impl Gateway {
         let gateway = Arc::new(Self {
             runtime_catalog: Default::default(),
             capabilities: Default::default(),
+            drivers: Default::default(),
             topology,
             registry: Mutex::default(),
             loads: Mutex::default(),
@@ -210,6 +212,17 @@ impl Gateway {
             .get()
             .cloned()
             .unwrap_or_else(crate::host::portable_registry)
+    }
+
+    /// The model drivers of the host's build, which its providers may name.
+    pub fn set_driver_registry(&self, drivers: Arc<everruns::hosting::services::DriverRegistry>) {
+        let _ = self.drivers.set(drivers);
+    }
+
+    pub(crate) fn driver_registry(&self) -> Arc<everruns::hosting::services::DriverRegistry> {
+        self.drivers
+            .get_or_init(|| Arc::new(crate::providers::drivers(&crate::host::StandardHost::new())))
+            .clone()
     }
 
     pub fn set_link_token(&self, token: Option<String>) {

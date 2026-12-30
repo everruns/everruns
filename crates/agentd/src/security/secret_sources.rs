@@ -64,7 +64,7 @@ enum Source {
 pub fn record(body: &crate::install::SecretBody) -> Result<(Vec<u8>, SecretSource), String> {
     let source = match (&body.value, &body.env, &body.resolve) {
         (Some(value), None, None) => {
-            return Ok((value.clone().into_bytes(), SecretSource::Stored));
+            return Ok((value.document()?.into_bytes(), SecretSource::Stored));
         }
         (None, Some(var), None) if !var.is_empty() => Source::Env { var: var.clone() },
         (None, None, Some(resolve)) if !resolve.reference.is_empty() => {
@@ -321,6 +321,26 @@ mod tests {
         assert_eq!(plain, b"sk-1");
         assert_eq!(kind, SecretSource::Stored);
         assert_eq!(open(plain, kind, "g", "k").await.unwrap(), b"sk-1");
+    }
+
+    #[test]
+    fn a_value_with_fields_is_sealed_as_the_document_drivers_read() {
+        let sealed = |value: serde_json::Value| {
+            let body: SecretBody = serde_json::from_value(serde_json::json!({ "value": value }))?;
+            record(&body)
+                .map(|(plain, _)| String::from_utf8(plain).unwrap())
+                .map_err(serde::de::Error::custom)
+        };
+        let keys = serde_json::json!({ "access_key_id": "a", "secret_access_key": "b" });
+        let document: Result<String, serde_json::Error> = sealed(keys.clone());
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&document.unwrap()).unwrap(),
+            keys
+        );
+        // The one field every simple driver has is the key itself.
+        assert_eq!(sealed(serde_json::json!({ "api_key": "k" })).unwrap(), "k");
+        assert!(sealed(serde_json::json!({})).is_err());
+        assert!(sealed(serde_json::json!({ "port": 1 })).is_err());
     }
 
     #[tokio::test]
