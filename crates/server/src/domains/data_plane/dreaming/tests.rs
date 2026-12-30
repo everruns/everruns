@@ -85,3 +85,74 @@ async fn a_stale_lease_cannot_release_the_session() {
     );
     assert_eq!(state(&db, session).await.0, 0);
 }
+
+use crate::worker_link::direct_worker_adapters::tests as fixtures;
+
+fn encrypted_adapters() -> DirectWorkerAdapters {
+    let encryption = crate::storage::EncryptionService::new(
+        "v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        &[],
+    )
+    .unwrap();
+    fixtures::test_adapters().with_encryption(Some(Arc::new(encryption)))
+}
+
+async fn session_without_a_person(adapters: &DirectWorkerAdapters) -> SessionId {
+    let org = everruns_core::DEFAULT_ORG_ID;
+    let db = &adapters.db;
+    let harness = fixtures::seed_harness_for_platform_store(db, org, "platform-chat", true).await;
+    fixtures::seed_platform_session(db, org, harness, None).await
+}
+
+fn destination(mount: &str) -> Value {
+    serde_json::json!({"destinations": [{"mount": mount, "path": "/learned"}]})
+}
+
+/// Prod, 2026-12-30: Worker's default destination on a session no person
+/// started was retried for as long as the session existed.
+#[tokio::test]
+async fn a_session_without_a_person_is_refused_private_memory_before_any_history_is_read() {
+    let adapters = encrypted_adapters();
+    let org = everruns_core::DEFAULT_ORG_ID;
+    let session = session_without_a_person(&adapters).await;
+    let ask = |config| refusal(&adapters, org, session, config);
+
+    assert!(ask(destination("/memory/user")).await.unwrap().is_some());
+    assert_eq!(ask(destination("/memory/shared")).await.unwrap(), None);
+    // A config nobody can read is a failure, not a refusal.
+    assert!(ask(serde_json::json!({"destinations": 1})).await.is_err());
+}
+
+#[tokio::test]
+async fn stopping_ends_a_queued_job_and_keeps_proposals_awaiting_review() {
+    let adapters = encrypted_adapters();
+    let org = everruns_core::DEFAULT_ORG_ID;
+    let store = adapters.dreaming_store().unwrap();
+    for completed in [false, true] {
+        let session = adapters.db.create_test_session().await;
+        let key = runner::job_key(session);
+        let output =
+            serde_json::json!({"notes": [{"text": "t", "kind": "fact", "evidence": ["e"]}]});
+        let state = serde_json::json!({"job": {
+            "session_id": session, "config": destination("/memory/user"), "source_end": "e",
+            "evidence": [], "due_at": 5, "operation_id": "op", "destination_index": 0,
+            "output": null, "proposals": {"0": output}, "completed": completed, "attempts": 0,
+        }});
+        let due = (!completed).then_some(5);
+        store
+            .compare_exchange(org, &key, None, &state.to_string(), Some(session), due)
+            .await
+            .unwrap();
+
+        stop_unwritable(&adapters, org, session).await.unwrap();
+
+        let row = store.get(org, &key).await.unwrap().unwrap();
+        let state: runner::DreamSessionState = serde_json::from_str(&row.value).unwrap();
+        let job = state.job.unwrap();
+        assert!(job.completed);
+        assert_eq!(job.proposals.len(), 1);
+        assert_eq!(row.due_at, None);
+        // Work that had already ended is left untouched.
+        assert_eq!(row.revision, if completed { 1 } else { 2 });
+    }
+}

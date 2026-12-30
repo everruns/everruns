@@ -81,6 +81,10 @@ process, never to the console or the API.
   installations the dedicated file service owns the store connection for
   mounts. The edge has no default store credentials.
 
+- Without a container memory limit, the shard sheds load by the machine's
+  memory (three quarters of it), not by its session budget: the API server and
+  executor live in the same process, so the budget cannot say when memory runs
+  out. A container limit takes precedence.
 - **The app's own services are not tenant traffic.** The API and the data plane
   share one process, so a deployment's outbound policy and tenant proxy also see
   the data plane's calls to the API's injected services (memory files, saved

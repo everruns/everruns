@@ -1477,6 +1477,6 @@ pub struct DirectPlatformStore {
 mod platform_store;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub(crate) mod decision_models;

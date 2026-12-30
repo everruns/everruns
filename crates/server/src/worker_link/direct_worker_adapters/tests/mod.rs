@@ -15,7 +15,7 @@ fn string_to_provider_type_maps_unknown_to_external() {
 // =========================================================================
 
 /// Build a DirectWorkerAdapters with in-memory backends for unit tests.
-pub(super) fn test_adapters() -> DirectWorkerAdapters {
+pub(crate) fn test_adapters() -> DirectWorkerAdapters {
     let db = Arc::new(crate::storage::StorageBackend::test_database());
     let event_service = Arc::new(crate::services::EventService::new(
         db.clone(),
@@ -307,7 +307,7 @@ async fn grep_files_returns_bounded_merged_context() {
     assert_eq!(result.blocks[0].lines.len(), 5);
 }
 
-pub(super) async fn seed_harness_for_platform_store(
+pub(crate) async fn seed_harness_for_platform_store(
     db: &StorageBackend,
     org_id: i64,
     name: &str,
@@ -340,7 +340,7 @@ pub(super) async fn seed_harness_for_platform_store(
     .id
 }
 
-async fn seed_platform_session(
+pub(crate) async fn seed_platform_session(
     db: &StorageBackend,
     org_id: i64,
     harness_id: HarnessId,
