@@ -466,15 +466,13 @@ impl Wal {
         self.blocking(move |wal| {
             let inner = wal.inner.lock();
             inner.ensure_healthy()?;
-            let mut next = first;
-            for (&index, _) in inner.entries.range(first..=last) {
+            for (next, (&index, _)) in (first..=last).zip(inner.entries.range(first..=last)) {
                 if index != next {
                     return Ok(false);
                 }
                 if index == last {
                     return Ok(true);
                 }
-                next += 1;
             }
             Ok(false)
         })

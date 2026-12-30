@@ -18,12 +18,14 @@ fn bounded_group_planning_preserves_order_and_does_not_admit_or_repeat_parents()
         .scoped(0, 0);
     let mut gate = catalog.gate().unwrap();
     let a = gate
-        .prepare([1; 32], ["packs/a".into(), "packs/b".into()], 1, 3)
+        .fixture_prepare([1; 32], ["packs/a".into(), "packs/b".into()], 1, 3)
         .unwrap();
     let b = gate
-        .prepare([2; 32], ["packs/c".into(), "packs/d".into()], 1, 3)
+        .fixture_prepare([2; 32], ["packs/c".into(), "packs/d".into()], 1, 3)
         .unwrap();
-    let c = gate.prepare([3; 32], ["packs/e".into()], 1, 3).unwrap();
+    let c = gate
+        .fixture_prepare([3; 32], ["packs/e".into()], 1, 3)
+        .unwrap();
     let input = vec![
         part(a.id, 0),
         part(a.id, 1),

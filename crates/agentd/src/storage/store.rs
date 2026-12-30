@@ -212,6 +212,8 @@ pub struct Store {
     pub(crate) sorted_listing: bool,
     pub(crate) archive_encoding: ArchiveEncoding,
     pub(crate) native_custody: bool,
+    #[cfg(unix)]
+    pub(crate) native_profile: Option<Arc<crate::NativePrimary>>,
     /// Separate durable backend for the opt-in local archive publication path.
     pub(crate) local_archives: Option<Arc<object_store::local::LocalFileSystem>>,
 }
@@ -359,6 +361,11 @@ impl Store {
     /// Normal binaries do not expose this feature-only fixture hook.
     #[cfg(any(test, feature = "store-faults"))]
     pub fn with_test_faults(mut self, spec: &str) -> anyhow::Result<(Self, StoreFaults)> {
+        #[cfg(unix)]
+        if let Some(profile) = self.native_profile.take() {
+            let (profile, faults) = (*profile).clone().with_source_faults(spec)?;
+            return Ok((profile.view()?, faults));
+        }
         let wrapper = Arc::new(
             crate::storage::store_throttle::Slow::new(self.inner, Duration::ZERO)
                 .with_faults(spec)?,
@@ -369,6 +376,10 @@ impl Store {
 
     /// Open `url`: `file:///dir`, `memory://`, or `s3://bucket/prefix`.
     pub fn open(url: &str) -> anyhow::Result<Self> {
+        #[cfg(unix)]
+        if url.starts_with("native-v1+") {
+            return crate::NativePrimary::open_or_initialize(url)?.view();
+        }
         let parsed = url::Url::parse(url)?;
         if parsed.scheme() == "file" {
             std::fs::create_dir_all(parsed.path())?;
@@ -386,6 +397,8 @@ impl Store {
             sorted_listing,
             archive_encoding: ArchiveEncoding::Plain,
             native_custody: false,
+            #[cfg(unix)]
+            native_profile: None,
             local_archives: (parsed.scheme() == "file")
                 .then(|| Arc::new(object_store::local::LocalFileSystem::new().with_fsync(true))),
         })
@@ -394,6 +407,16 @@ impl Store {
     /// Keep up to `bytes` of immutable objects read through this store.
     pub fn with_cache(mut self, bytes: usize) -> Self {
         self.cache = Some(Arc::new(ByteCache::new(bytes)));
+        #[cfg(unix)]
+        if let Some(profile) = self.native_profile.take() {
+            self.native_profile = Some(Arc::new((*profile).clone().with_view_cache(&self)));
+        }
+        self
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn reuse_cache_from(mut self, source: &Self) -> Self {
+        self.cache = source.cache.clone();
         self
     }
 
@@ -1224,6 +1247,8 @@ mod tests {
             sorted_listing: true,
             archive_encoding: Default::default(),
             native_custody: false,
+            #[cfg(unix)]
+            native_profile: None,
             local_archives: None,
         };
         let bytes = b"retry-safe blob";

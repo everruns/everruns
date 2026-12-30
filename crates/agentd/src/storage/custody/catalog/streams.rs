@@ -36,7 +36,8 @@ impl Gate {
         };
         let shard = u32::from_le_bytes(scope[..4].try_into()?);
         let incarnation = u64::from_le_bytes(scope[4..].try_into()?);
-        let active: Option<(i64, Option<Vec<u8>>, Option<Vec<u8>>)> = self
+        type StreamFence = (i64, Option<Vec<u8>>, Option<Vec<u8>>);
+        let active: Option<StreamFence> = self
             .db
             .query_row(
                 "SELECT incarnation,frozen,frozen_lock FROM streams WHERE shard=?1",
@@ -82,12 +83,23 @@ impl Gate {
         Ok(())
     }
 
+    pub(in crate::storage::custody) fn joinable_stream(&self) -> anyhow::Result<bool> {
+        let (_, _, scope) = self.frame_identity()?;
+        self.db.query_row("SELECT EXISTS(SELECT 1 FROM streams WHERE shard=?1 AND incarnation=?2 AND initialized=1)",params![u32::from_le_bytes(scope[..4].try_into()?),i64::try_from(u64::from_le_bytes(scope[4..].try_into()?))?],|r|r.get(0)).map_err(Into::into)
+    }
     pub(in crate::storage::custody) fn register_stream(
         &self,
         members: &[u64],
     ) -> anyhow::Result<()> {
         self.require_live_writes()?;
         let (_, _, scope) = self.frame_identity()?;
+        if members.is_empty() {
+            anyhow::ensure!(
+                self.joinable_stream()?,
+                "empty native membership may only join an initialized group"
+            );
+            return Ok(());
+        }
         anyhow::ensure!(
             !members.is_empty()
                 && members.len() <= 128

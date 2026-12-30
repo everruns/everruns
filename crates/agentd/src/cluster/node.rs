@@ -223,10 +223,10 @@ impl Node {
             return Ok(());
         }
         #[cfg(unix)]
-        if let Some(storage) = &self.custody {
-            if !storage.bootstrap_needed().await? {
-                return Ok(());
-            }
+        if let Some(storage) = &self.custody
+            && !storage.bootstrap_needed().await?
+        {
+            return Ok(());
         }
         let members: BTreeMap<NodeId, BasicNode> = self
             .cfg

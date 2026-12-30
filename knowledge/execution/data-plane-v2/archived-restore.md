@@ -46,8 +46,10 @@ Default archive creation remains plain. The separate opt-in local writer in
 [`archive_write`](../../../crates/agentd/src/storage/archive_write.rs) is selected
 per Store instance; there is no environment or CLI activation. Only natural
 file-backed copies use it. Local Raft checkpoints and rebuild's generated base
-remain in their existing format. Archive cadence, retention and GC remain
-unchanged.
+remain in their existing format. Ordinary archive cadence, retention and GC
+remain unchanged. The separate [native-local custody profile](replay-reference-custody.md)
+adds explicit namespace/ownership gates and opt-in archive spacing; that does not
+activate a legacy store or change this writer's default.
 
 ## Opt-in local writer boundary
 
@@ -82,15 +84,16 @@ ratio or storage savings for a real installation is claimed.
 Normal cancellation or errors remove the private staging directory. Abrupt
 process death may leave an unselected directory; no new automatic cleanup policy
 or permanent reference pin is introduced. Recovery/transition qualification must
-bound that capacity risk. No sparse cadence, remote chronology or WAL/pack GC
-change is bundled with this writer.
+bound that capacity risk. No sparse cadence, remote chronology or WAL/pack GC change is bundled with this
+ordinary writer alone; the native-local profile owns those separate contracts.
 
 ## Memory and performance boundary
 
 Bounded transport buffers do not bound the whole restore. The resulting state,
 Serde's largest-token scratch space, definition resolution, backend chunks and
-allocator behavior still consume memory. Rebuild also retains its existing full
-output serialization buffer. Seed stages a full decoded body on disk.
+allocator behavior still consume memory. Ordinary legacy rebuild retains its
+existing output serialization behavior; the native-local rebuild streams encoding
+to a leased file. Seed stages a full decoded body on disk.
 
 The focused synthetic tests measure the real file-store `state_at` and seed
 paths in separate processes, with a byte-buffer control. A single large JSON

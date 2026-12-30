@@ -268,3 +268,41 @@ async fn spaced_archives_keep_local_checkpoints_and_primary_only_replay_during_o
         .unwrap();
     assert_eq!(recovered.state.sessions[&session].segments, [segment]);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn normal_native_collection_reaps_unadmitted_preparation_but_not_unknown_dispatch() {
+    let primary = tempfile::tempdir().unwrap();
+    let local = private_dir();
+    let catalog = Catalog::create(&primary.path().join(".custody"))
+        .unwrap()
+        .scoped(0, 0);
+    let cfg = config(
+        local.path(),
+        store(primary.path()),
+        1,
+        BTreeMap::from([(1, "127.0.0.1:1".into())]),
+    );
+    let storage = NodeStorage::prepare(catalog.clone(), &cfg).await.unwrap();
+    let (prepared, queued) = {
+        let mut gate = catalog.gate().unwrap();
+        let prepared = gate
+            .fixture_prepare([1; 32], std::iter::empty(), 0, 10)
+            .unwrap();
+        let queued = gate
+            .fixture_prepare([2; 32], std::iter::empty(), 0, 10)
+            .unwrap();
+        gate.fixture_queued(&queued, 0).unwrap();
+        (prepared.id, queued.id)
+    };
+    storage
+        .collect(Duration::from_secs(7 * 86400), 8 * 86_400_000, false)
+        .await
+        .unwrap();
+    let gate = catalog.gate().unwrap();
+    assert!(gate.phase(prepared).unwrap().is_none());
+    assert_eq!(
+        gate.phase(queued).unwrap(),
+        Some(crate::storage::custody::catalog::Phase::Queued),
+        "age is never proof of a failed dispatch"
+    );
+}

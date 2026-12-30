@@ -92,3 +92,60 @@ async fn retirement_resumes_on_both_sides_of_native_unlink_without_phantom_pins(
 }
 
 mod pending;
+
+#[test]
+fn boundary_parent_pruning_is_bounded_and_keeps_suffix_and_other_scope_roots() {
+    let root = tempfile::tempdir().unwrap();
+    let catalog = Catalog::create(&root.path().join("custody"))
+        .unwrap()
+        .scoped(0, 0);
+    let gate = catalog.gate().unwrap();
+    let scope = scope_for(0, 0);
+    let other = scope_for(0, 1);
+    // Metadata-only cut: real source publication/replay is covered separately.
+    // A valid range can contain many intents in batches; no data objects here.
+    for (name, source_scope, first, last) in [
+        ("boundary", scope, 100i64, 200i64),
+        ("expired", scope, 0, 99),
+        ("other", other, 100, 200),
+    ] {
+        gate.db
+            .execute(
+                "INSERT INTO sources VALUES(?1,?2,1,?3,?4,?5,1,0)",
+                params![name, &[0u8; 32], &source_scope, first, last],
+            )
+            .unwrap();
+    }
+    for n in 0..602 {
+        let id = Uuid::new_v4();
+        gate.db.execute("INSERT INTO intents(id,source,phase,prepared_at,touched_at,store,epoch,scope) VALUES(?1,?2,4,0,0,(SELECT store FROM metadata),(SELECT epoch FROM metadata),?3)",params![id.as_bytes(),&[0u8;32],&scope]).unwrap();
+        let (name, through) = match n {
+            600 => ("boundary", 151),
+            601 => ("other", 120),
+            _ => ("boundary", 120),
+        };
+        gate.db
+            .execute(
+                "INSERT INTO source_parents VALUES(?1,?2,?3)",
+                params![name, id.as_bytes(), through],
+            )
+            .unwrap();
+    }
+    assert_eq!(
+        prune_boundary_parents(&gate.db, &scope, 150, 512).unwrap(),
+        512
+    );
+    assert_eq!(
+        prune_boundary_parents(&gate.db, &scope, 150, 512).unwrap(),
+        88
+    );
+    assert_eq!(
+        prune_boundary_parents(&gate.db, &scope, 150, 512).unwrap(),
+        0
+    );
+    let remaining: i64 = gate
+        .db
+        .query_row("SELECT count(*) FROM source_parents", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(remaining, 2);
+}

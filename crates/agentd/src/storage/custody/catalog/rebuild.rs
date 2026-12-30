@@ -1,6 +1,5 @@
-//! Actual guarded rebuild-base writer. Still no activation/configuration path:
-//! the linear prepared result must qualify local seeds and a closed-scope/GC
-//! handoff before it can become a running generation.
+//! Guarded rebuild-base writer. A linear prepared result must verify every
+//! fresh seed before the atomic generation handoff; it is not process readiness.
 use super::{freezing::Frozen, recovery_plan::RebuildPlan, *};
 use crate::{restore_points::SnapshotCopy, store::Store};
 use object_store::ObjectStoreExt;
@@ -9,6 +8,7 @@ mod activate;
 #[cfg(test)]
 mod fixture;
 mod seed;
+pub(in crate::storage::custody) use seed::SeededRebuild;
 
 pub(in crate::storage::custody) struct PreparedRebuild {
     _frozen: Frozen,

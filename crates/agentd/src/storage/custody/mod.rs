@@ -1,6 +1,6 @@
 //! Local primary-store custody. This is not enabled by opening a legacy store.
 //! The complete opt-in path must mediate admission, source selection and deletion.
-//! Keep this private while integrating those paths and the recovery matrix.
+//! Activated only by the explicit native-local profile; legacy stores stay unchanged.
 mod catalog;
 pub(crate) use catalog::{Actor, ActorToken};
 mod command;
@@ -53,3 +53,11 @@ pub(crate) async fn transport_test_actors(root: &std::path::Path) -> (Actor, Act
         catalog.actor(2).await.unwrap(),
     )
 }
+
+mod profile;
+pub use catalog::Phase as NativeIntentPhase;
+pub use checkpoints::ArchiveCadence;
+pub use profile::{
+    NativeActivation, NativeHandoff, NativePrepared, NativePrimary, NativeRecovery, NativeSeeded,
+    NativeStatus,
+};

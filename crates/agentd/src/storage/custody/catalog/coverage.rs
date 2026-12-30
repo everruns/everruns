@@ -72,6 +72,7 @@ impl Gate {
     }
     /// Every registered native Node, including coupled members during a
     /// policy transition, preserves intermediate PITR before selecting a base.
+    // THREAT[TM-DURABLE-022]: a newer image cannot hide unshipped retained WAL.
     pub(in crate::storage::custody) fn require_native_archive_prefix(
         &self,
         through: LogId,

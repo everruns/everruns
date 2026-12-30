@@ -82,15 +82,6 @@ pub(super) fn refs(bytes: &[u8]) -> anyhow::Result<Vec<PackId>> {
     Ok(result)
 }
 
-pub(super) async fn put(
-    catalog: &Catalog,
-    store: &Store,
-    name: String,
-    bytes: Vec<u8>,
-) -> anyhow::Result<()> {
-    put_with_mode(catalog, store, name, bytes, false).await
-}
-
 pub(super) async fn put_with_mode(
     catalog: &Catalog,
     store: &Store,

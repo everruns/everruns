@@ -1,5 +1,5 @@
-//! The real checkpoint encoder/archiver adapter. Private until the complete
-//! Node/store generation transition and sparse-cadence matrix qualify.
+//! Native checkpoint encoder/archiver adapter. The explicit archive policy
+//! never changes local Raft checkpoint generation or legacy defaults.
 use super::{
     catalog::Catalog,
     snapshot::{self, Captured},

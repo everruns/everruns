@@ -1,6 +1,5 @@
-//! Ordinary Node wiring, still private and not an activation/configuration API.
-//! All new-generation open/recovery and off-path producer gates must qualify
-//! before exposing this constructor to a deployment.
+//! Ordinary Node wiring behind the explicit native-local profile.
+//! Private startup capability binds cache, actor and source identities.
 use super::{AppendCustody, Checkpoints, backend, catalog::Catalog, collector};
 use crate::{node::NodeConfig, store::Store};
 use std::io::{Read, Write};
@@ -56,7 +55,8 @@ impl NodeStorage {
                 gate.verify_scope(cfg.shard, incarnation)?;
                 let members: Vec<_> = cfg.members.keys().copied().collect();
                 anyhow::ensure!(
-                    members.contains(&cfg.node_id),
+                    members.contains(&cfg.node_id)
+                        || (members.is_empty() && gate.joinable_stream()?),
                     "native Node not in seed membership"
                 );
                 let local = local(&cfg.data_dir, owner.token().local_identity())?;
@@ -183,6 +183,16 @@ impl NodeStorage {
         now: i64,
         packs: bool,
     ) -> anyhow::Result<crate::restore_points::Collected> {
+        let before = now.saturating_sub(i64::try_from(window.as_millis())?);
+        let gate = self.catalog.acquire().await?;
+        let expired = tokio::task::spawn_blocking(move || {
+            let mut gate = gate;
+            gate.expire_prepared(before, 512)
+        })
+        .await??;
+        if expired > 0 {
+            tracing::info!(expired, "unadmitted custody preparation metadata collected");
+        }
         let mut result = collector::bases(&self.catalog, &self.raw, window, now).await?;
         if packs {
             result.packs = collector::packs(&self.catalog, &self.raw, window, now)

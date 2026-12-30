@@ -110,11 +110,11 @@ pub(crate) fn opaque<S: serde::Serializer>(text: &str, serializer: S) -> Result<
             if let Some(builder) = capture.borrow_mut().as_mut() {
                 if let Some(expected) = builder.opaque.as_mut() {
                     let hash = Sha256::digest(text.as_bytes());
-                    if let Some(count) = expected.get_mut(hash.as_slice()) {
-                        if *count > 0 {
-                            *count -= 1;
-                            return false;
-                        }
+                    if let Some(count) = expected.get_mut(hash.as_slice())
+                        && *count > 0
+                    {
+                        *count -= 1;
+                        return false;
                     }
                 }
                 builder.failed = true;

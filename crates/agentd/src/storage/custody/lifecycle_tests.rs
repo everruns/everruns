@@ -785,9 +785,7 @@ async fn ordinary_snapshot_builder_archives_its_frozen_custody_and_reopens_from_
     let local_path = local.path().to_owned();
     let mut live = Live::open(local.path(), primary.path()).await;
     let actor = live.catalog.actor(1).await.unwrap();
-    let owned = super::AppendCustody::new(live.catalog.clone())
-        .with_actor(actor)
-        .unwrap();
+    let owned = super::AppendCustody::new(live.catalog.clone().with_actor(actor).unwrap());
     assert!(
         owned.checkpoints(live.store.clone()).is_err(),
         "must not silently enable a codec on a Plain handle"
@@ -937,9 +935,7 @@ async fn cold_checkpoint_reopen_requests_fresh_capture_instead_of_unwitnessed_ar
     let local = tempfile::tempdir().unwrap();
     let mut live = Live::open(local.path(), primary.path()).await;
     let actor = live.catalog.actor(1).await.unwrap();
-    let owned = super::AppendCustody::new(live.catalog.clone())
-        .with_actor(actor)
-        .unwrap();
+    let owned = super::AppendCustody::new(live.catalog.clone().with_actor(actor).unwrap());
     let compressed = live
         .store
         .clone()
@@ -970,9 +966,7 @@ async fn cold_checkpoint_reopen_requests_fresh_capture_instead_of_unwitnessed_ar
         .unwrap()
         .scoped(0, 0);
     let actor = catalog.actor(1).await.unwrap();
-    let owned = super::AppendCustody::new(catalog)
-        .with_actor(actor)
-        .unwrap();
+    let owned = super::AppendCustody::new(catalog.with_actor(actor).unwrap());
     let custody = owned
         .checkpoints(
             raw.clone()

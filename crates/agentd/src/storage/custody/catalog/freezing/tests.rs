@@ -21,9 +21,9 @@ async fn every_live_owner_blocks_pause_and_new_node_ids_cannot_enter_a_paused_st
     let unknown = {
         let mut gate = catalog.gate().unwrap();
         let intent = gate
-            .prepare([1; 32], ["packs/unknown".into()], 1, 10)
+            .fixture_prepare([1; 32], ["packs/unknown".into()], 1, 10)
             .unwrap();
-        gate.queued(&intent, 2).unwrap();
+        gate.fixture_queued(&intent, 2).unwrap();
         intent.id
     };
     assert!(catalog.freeze().await.is_err());
@@ -176,9 +176,8 @@ async fn wal_owned_io_keeps_its_native_actor_after_the_last_wal_caller_drops() {
     let local = tempfile::tempdir().unwrap();
     let catalog = catalog(root.path());
     let actor = catalog.actor(1).await.unwrap();
-    let custody = crate::storage::custody::AppendCustody::new(catalog.clone())
-        .with_actor(actor)
-        .unwrap();
+    let custody =
+        crate::storage::custody::AppendCustody::new(catalog.clone().with_actor(actor).unwrap());
     let wal = crate::wal::Wal::open(local.path().join("wal"))
         .unwrap()
         .with_custody(custody);

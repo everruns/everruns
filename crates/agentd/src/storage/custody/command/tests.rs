@@ -51,7 +51,7 @@ fn actual_producer_encoding_registers_large_mixed_closure_and_preserves_wire_byt
             )
             .unwrap()
     );
-    gate.queued(&intent, 2).unwrap();
+    gate.fixture_queued(&intent, 2).unwrap();
     for seg in match &command {
         Command::Import { image, .. } => &image.segments,
         _ => unreachable!(),
@@ -125,7 +125,7 @@ fn durable_metadata_uses_logical_keys_after_primary_root_relocation() {
             .unwrap()
             .register(&source_store, &mut gate, 1, 10)
             .unwrap();
-        gate.queued(&intent, 2).unwrap();
+        gate.fixture_queued(&intent, 2).unwrap();
     }
     // Quiesced metadata-copy fixture, not an off-host backup/restore claim.
     std::fs::create_dir(&copy).unwrap();

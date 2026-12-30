@@ -133,3 +133,10 @@ pub use storage::store_check;
 pub use storage::wal;
 pub use stream::event_custody;
 pub use stream::event_pages;
+
+/// Explicit native-local custody profile; never selected by legacy Store::open.
+#[cfg(unix)]
+pub use storage::custody::{
+    ArchiveCadence, NativeActivation, NativeHandoff, NativeIntentPhase, NativePrepared,
+    NativePrimary, NativeRecovery, NativeSeeded, NativeStatus,
+};

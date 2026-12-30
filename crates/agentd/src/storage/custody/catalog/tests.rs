@@ -110,21 +110,24 @@ fn preparation_is_atomic_bounded_and_not_a_data_pin() {
     let catalog = Catalog::create(&parent.path().join("custody")).unwrap();
     let mut gate = catalog.gate().unwrap();
     assert!(
-        gate.prepare([1; 32], ["packs/a".into(), "packs/b".into()], 1, 1)
+        gate.fixture_prepare([1; 32], ["packs/a".into(), "packs/b".into()], 1, 1)
             .is_err()
     );
     assert_eq!(count(&gate, "intents"), 0);
     assert_eq!(count(&gate, "dependencies"), 0);
-    assert!(gate.prepare([1; 32], ["/packs/a".into()], 1, 1).is_err());
+    assert!(
+        gate.fixture_prepare([1; 32], ["/packs/a".into()], 1, 1)
+            .is_err()
+    );
     assert_eq!(count(&gate, "intents"), 0);
     let intent = gate
-        .prepare([1; 32], ["packs/a".into(), "packs/a".into()], 1, 2)
+        .fixture_prepare([1; 32], ["packs/a".into(), "packs/a".into()], 1, 2)
         .unwrap();
     assert_eq!(count(&gate, "dependencies"), 1);
     assert_eq!(gate.phase(intent.id).unwrap(), Some(Phase::Prepared));
     assert!(!gate.protected("packs/a").unwrap());
     assert_eq!(gate.expire_prepared(2, 1).unwrap(), 1);
-    assert!(gate.queued(&intent, 3).is_err());
+    assert!(gate.fixture_queued(&intent, 3).is_err());
     assert_eq!(count(&gate, "dependencies"), 0);
 }
 
@@ -136,25 +139,27 @@ fn an_ambiguous_dispatch_survives_reopen_and_cannot_be_cleared_by_retry_or_age()
     let intent;
     {
         let mut gate = catalog.gate().unwrap();
-        intent = gate.prepare([1; 32], ["packs/a".into()], 1, 1).unwrap();
+        intent = gate
+            .fixture_prepare([1; 32], ["packs/a".into()], 1, 1)
+            .unwrap();
         let wrong = Intent {
             id: intent.id,
             source: [2; 32],
         };
-        assert!(gate.queued(&wrong, 2).is_err());
-        gate.queued(&intent, 2).unwrap();
+        assert!(gate.fixture_queued(&wrong, 2).is_err());
+        gate.fixture_queued(&intent, 2).unwrap();
     }
     let reopened = Catalog::open(&path).unwrap();
     let mut gate = reopened.gate().unwrap();
     assert_eq!(gate.phase(intent.id).unwrap(), Some(Phase::Queued));
     assert!(gate.protected("packs/a").unwrap());
     assert!(!gate.protected("packs/orphan").unwrap());
-    assert!(gate.queued(&intent, 3).is_err());
+    assert!(gate.fixture_queued(&intent, 3).is_err());
     assert_eq!(gate.expire_prepared(i64::MAX, 100).unwrap(), 0);
     gate.fencing(intent.id, 4).unwrap();
     assert_eq!(gate.phase(intent.id).unwrap(), Some(Phase::Fencing));
     assert!(gate.protected("packs/a").unwrap());
-    assert!(gate.queued(&intent, 5).is_err());
+    assert!(gate.fixture_queued(&intent, 5).is_err());
     assert_eq!(gate.expire_prepared(i64::MAX, 100).unwrap(), 0);
 }
 
@@ -187,11 +192,13 @@ fn bounded_orphan_preparation_cleanup_preserves_live_dispatches() {
     let catalog = Catalog::create(&parent.path().join("custody")).unwrap();
     let mut gate = catalog.gate().unwrap();
     for at in 0..4 {
-        gate.prepare([1; 32], ["packs/orphan".into()], at, 1)
+        gate.fixture_prepare([1; 32], ["packs/orphan".into()], at, 1)
             .unwrap();
     }
-    let live = gate.prepare([2; 32], ["packs/live".into()], 0, 1).unwrap();
-    gate.queued(&live, 1).unwrap();
+    let live = gate
+        .fixture_prepare([2; 32], ["packs/live".into()], 0, 1)
+        .unwrap();
+    gate.fixture_queued(&live, 1).unwrap();
     assert_eq!(gate.expire_prepared(3, 2).unwrap(), 2);
     assert_eq!(gate.expire_prepared(3, 2).unwrap(), 1);
     assert_eq!(gate.expire_prepared(3, 2).unwrap(), 0);

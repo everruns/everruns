@@ -72,8 +72,10 @@ async fn killing_the_actual_owner_process_releases_liveness_but_not_queued_custo
     assert!(catalog.actor(1).await.is_err());
     let intent = {
         let mut gate = catalog.gate().unwrap();
-        let intent = gate.prepare([1; 32], ["packs/known".into()], 1, 1).unwrap();
-        gate.queued(&intent, 2).unwrap();
+        let intent = gate
+            .fixture_prepare([1; 32], ["packs/known".into()], 1, 1)
+            .unwrap();
+        gate.fixture_queued(&intent, 2).unwrap();
         intent
     };
     child.0.kill().unwrap();
@@ -125,8 +127,10 @@ async fn actor_proof_requires_the_real_live_owner_and_never_clears_a_durable_unk
     assert!(first.observe_async(token).await.unwrap());
     let intent = {
         let mut gate = catalog.gate().unwrap();
-        let intent = gate.prepare([1; 32], ["packs/known".into()], 1, 1).unwrap();
-        gate.queued(&intent, 2).unwrap();
+        let intent = gate
+            .fixture_prepare([1; 32], ["packs/known".into()], 1, 1)
+            .unwrap();
+        gate.fixture_queued(&intent, 2).unwrap();
         intent
     };
     drop(retained);
@@ -225,9 +229,9 @@ async fn guarded_wal_owner_cannot_silently_change_its_native_stream() {
         .scoped(0, 0);
     let actor = catalog.actor(1).await.unwrap();
     let token = actor.token();
-    let owned = crate::storage::custody::AppendCustody::new(catalog.clone())
-        .with_actor(actor.clone())
-        .unwrap();
+    let owned = crate::storage::custody::AppendCustody::new(
+        catalog.clone().with_actor(actor.clone()).unwrap(),
+    );
     assert_eq!(owned.actor().unwrap().token(), token);
     assert!(
         catalog

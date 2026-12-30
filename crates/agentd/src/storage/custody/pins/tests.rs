@@ -29,11 +29,12 @@ async fn timed_pin_closes_a_stale_mark_then_expires_and_the_actual_pack_is_recla
     let key = super::super::relative(&store, &store.pack_key(seg.pack.unwrap())).unwrap();
     let objects = LocalObjects::open(&store).unwrap();
     let old_mark = objects.durable(&key).unwrap();
-    put(
+    put_with_mode(
         &catalog,
         &store,
         "packs-pinned/10.json".into(),
         serde_json::to_vec(&[seg.pack.unwrap()]).unwrap(),
+        false,
     )
     .await
     .unwrap();
@@ -62,18 +63,21 @@ async fn feed_pins_can_precede_future_upload_without_claiming_that_data_is_alrea
     let (future, seg) = pack();
     let bytes = serde_json::to_vec(&[seg.pack.unwrap()]).unwrap();
     assert!(
-        put(
+        put_with_mode(
             &catalog,
             &store,
             "packs-pinned/11.json".into(),
-            bytes.clone()
+            bytes.clone(),
+            false
         )
         .await
         .is_err(),
         "timed/history restore pins require data already durable"
     );
     let name = format!("feed-custody/{}.json", "1".repeat(64));
-    put(&catalog, &store, name, bytes).await.unwrap();
+    put_with_mode(&catalog, &store, name, bytes, false)
+        .await
+        .unwrap();
     let key = super::super::relative(&store, &store.pack_key(seg.pack.unwrap())).unwrap();
     assert!(
         !root.path().join(&key).exists(),

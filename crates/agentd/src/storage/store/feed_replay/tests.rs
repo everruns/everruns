@@ -140,6 +140,8 @@ fn store_listing(ordered: bool) -> (Store, Arc<Unordered>) {
             sorted_listing: ordered,
             archive_encoding: Default::default(),
             native_custody: false,
+            #[cfg(unix)]
+            native_profile: None,
             local_archives: None,
         },
         inner,

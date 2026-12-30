@@ -848,7 +848,13 @@ async fn native_rebuild_intent_survives_retry_and_cannot_thaw_after_arming() {
             .await
             .is_err()
     );
-    assert!(target.gate().unwrap().prepare([0; 32], [], 1, 1).is_err());
+    assert!(
+        target
+            .gate()
+            .unwrap()
+            .fixture_prepare([0; 32], [], 1, 1)
+            .is_err()
+    );
     assert_eq!(
         crate::restore::state_at_known_tip(
             &owned_target,
@@ -1128,12 +1134,7 @@ async fn native_group_join(rebuild: bool) {
     let address = listener.local_addr().unwrap().to_string();
     let newcomer = start(
         catalog.clone(),
-        config(
-            data.path(),
-            store(primary.path()),
-            4,
-            BTreeMap::from([(4, address.clone())]),
-        ),
+        config(data.path(), store(primary.path()), 4, BTreeMap::new()),
     )
     .await;
     let (router, owner) = crate::network::router(&newcomer, None);

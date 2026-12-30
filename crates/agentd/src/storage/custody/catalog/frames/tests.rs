@@ -34,7 +34,7 @@ fn ref_free_domain_commands_cannot_bypass_the_frozen_producer() {
 }
 
 fn prepared(gate: &mut Gate, json: &str) -> Intent {
-    gate.prepare(
+    gate.fixture_prepare(
         Sha256::digest(json.as_bytes()).into(),
         ["packs/synthetic".into()],
         1,
@@ -188,7 +188,22 @@ fn a_new_store_or_recovery_epoch_cannot_reuse_old_frame_admission() {
             gate.admit_frames(&commands(&intent, json, 7, 10), 11)
                 .is_err()
         );
-        assert_eq!(gate.phase(intent.id).unwrap(), Some(Phase::Prepared));
+        assert!(
+            gate.phase(intent.id).is_err(),
+            "stale scope cannot read a new identity"
+        );
+        let stored: i64 = gate
+            .db
+            .query_row(
+                "SELECT phase FROM intents WHERE id=?1",
+                params![intent.id.as_bytes()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            stored, 0,
+            "rejected admission leaves the original metadata unchanged"
+        );
     }
 }
 
@@ -204,7 +219,7 @@ fn a_stale_actor_cannot_rebind_an_unsealed_preparation_in_a_new_epoch() {
         .execute("UPDATE metadata SET epoch=epoch+1", [])
         .unwrap();
     assert!(old.seal_frames(&stale, json, 7, 10, 100).is_err());
-    assert!(old.queued(&stale, 10).is_err());
+    assert!(old.fixture_queued(&stale, 10).is_err());
     drop(old);
     assert!(
         catalog.gate().is_err(),
@@ -213,7 +228,7 @@ fn a_stale_actor_cannot_rebind_an_unsealed_preparation_in_a_new_epoch() {
     let current = Catalog::open(&path).unwrap().scoped(0, 0);
     let mut gate = current.gate().unwrap();
     assert!(gate.seal_frames(&stale, json, 7, 10, 100).is_err());
-    assert!(gate.queued(&stale, 10).is_err());
+    assert!(gate.fixture_queued(&stale, 10).is_err());
     let fresh = prepared(&mut gate, json);
     gate.seal_frames(&fresh, json, 7, 10, 100).unwrap();
     gate.admit_frames(&commands(&fresh, json, 7, 10), 11)

@@ -57,7 +57,6 @@ impl Gate {
             binding,
             meta,
             clock_ms,
-            file: _,
             ..
         } = captured;
         anyhow::ensure!(
@@ -135,10 +134,7 @@ impl Gate {
         }
         for (id, prefix_sha) in parents {
             let (source,phase):(Vec<u8>,i64)=tx.query_row("SELECT source,phase FROM intents WHERE id=?1 AND scope=?2 AND store=?3 AND epoch=?4",params![id.as_bytes(),&binding.2,&binding.0,binding.1],|r|Ok((r.get(0)?,r.get(1)?)))?;
-            anyhow::ensure!(
-                matches!(phase, 1 | 2 | 3 | 4),
-                "snapshot parent is not admitted"
-            );
+            anyhow::ensure!(matches!(phase, 1..=4), "snapshot parent is not admitted");
             let terminal = terminal(&tx, *id, phase, log)?;
             tx.execute(
                 "INSERT OR IGNORE INTO base_parents VALUES(?1,?2,?3,?4,?5)",

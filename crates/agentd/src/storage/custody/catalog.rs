@@ -20,11 +20,14 @@ pub(in crate::storage::custody) use dispatch_leases::ActiveDispatch;
 mod fences;
 mod frames;
 mod freezing;
+pub(super) use freezing::Frozen;
 use freezing::RecoveryOwner;
+pub(super) use rebuild::{PreparedRebuild, SeededRebuild};
 mod closed;
 mod indirect;
 mod objects;
 mod pins;
+mod profile;
 mod rebuild;
 mod recovery_plan;
 mod scratch;
@@ -66,11 +69,16 @@ pub(super) struct Gate {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i64)]
-pub(super) enum Phase {
+pub enum Phase {
+    /// Encoded metadata only; no command admission.
     Prepared = 0,
+    /// Admission may have executed. Never infer failure from age.
     Queued = 1,
+    /// New frame assignments blocked; barrier/prefix still needs proof.
     Fencing = 2,
+    /// Admission root retired after a verified fence, not a domain failure.
     Retired = 3,
+    /// Every frame has exact primary WAL custody, not a domain success.
     Complete = 4,
 }
 
@@ -347,21 +355,6 @@ impl Gate {
         Ok(current)
     }
 
-    pub(super) fn prepare(
-        &mut self,
-        source: [u8; 32],
-        references: impl IntoIterator<Item = String>,
-        now_ms: i64,
-        max_references: usize,
-    ) -> anyhow::Result<Intent> {
-        self.prepare_with(source, now_ms, max_references, |visit| {
-            for object in references {
-                visit(object)?;
-            }
-            Ok(())
-        })
-    }
-
     /// Consume a bounded private manifest without building a second complete
     /// vector. Failure rolls back the entire preparation, including its refs.
     pub(super) fn prepare_with(
@@ -405,20 +398,6 @@ impl Gate {
         Ok(intent)
     }
 
-    /// This commit precedes client_write_ff while the same Gate remains held.
-    /// Validate all referents under this gate before calling it. A caller must
-    /// never send after failing this transition or automatically retry Queued.
-    pub(super) fn queued(&mut self, intent: &Intent, now_ms: i64) -> anyhow::Result<()> {
-        self.require_live_writes()?;
-        self.identity()?;
-        let changed = self.db.execute(
-            "UPDATE intents SET phase=1,touched_at=?3 WHERE id=?1 AND source=?2 AND phase=0 AND store=(SELECT store FROM metadata) AND epoch=(SELECT epoch FROM metadata) AND scope IS ?4",
-            params![intent.id.as_bytes(), &intent.source, now_ms, self.scope.as_ref().map(|scope| scope.as_slice())],
-        )?;
-        anyhow::ensure!(changed == 1, "custody intent cannot be dispatched");
-        Ok(())
-    }
-
     /// Reject later parts/dispatches before enqueueing the ordered Raft barrier.
     /// Data remains protected while that barrier or primary shipment is unknown.
     pub(super) fn fencing(&mut self, id: Uuid, now_ms: i64) -> anyhow::Result<()> {
@@ -436,10 +415,11 @@ impl Gate {
     }
 
     pub(super) fn phase(&self, id: Uuid) -> anyhow::Result<Option<Phase>> {
+        self.identity()?;
         self.db
             .query_row(
-                "SELECT phase FROM intents WHERE id=?1",
-                params![id.as_bytes()],
+                "SELECT phase FROM intents WHERE id=?1 AND scope IS ?2 AND store=(SELECT store FROM metadata) AND epoch=(SELECT epoch FROM metadata)",
+                params![id.as_bytes(),self.scope.as_ref().map(|s|s.as_slice())],
                 |row| {
                     let phase: i64 = row.get(0)?;
                     match phase {
@@ -474,7 +454,7 @@ impl Gate {
     }
 
     /// Safe orphan metadata reclamation: Prepared never admitted anything.
-    /// If the row disappears before dispatch, queued() refuses that attempt.
+    /// If the row disappears before dispatch, actual frame admission refuses it.
     pub(super) fn expire_prepared(
         &mut self,
         before_ms: i64,
@@ -555,3 +535,6 @@ impl Gate {
         require_store_root(&self.directory, store)
     }
 }
+
+#[cfg(test)]
+mod fixtures;

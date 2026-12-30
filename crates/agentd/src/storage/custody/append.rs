@@ -13,6 +13,22 @@ pub(crate) struct AppendCustody {
     catalog: Catalog,
 }
 impl AppendCustody {
+    pub(super) async fn catalog_for(
+        &self,
+        store: &crate::store::Store,
+        shard: u32,
+        incarnation: u64,
+    ) -> anyhow::Result<Catalog> {
+        let gate = self.catalog.acquire().await?;
+        let store = store.clone();
+        tokio::task::spawn_blocking(move || {
+            gate.require_store(&store)?;
+            gate.verify_scope(shard, incarnation)?;
+            gate.require_live_writes()
+        })
+        .await??;
+        Ok(self.catalog.clone())
+    }
     pub(crate) async fn primary_witness(&self) -> anyhow::Result<Option<PrimaryWitness>> {
         let gate = self.catalog.acquire().await?;
         tokio::task::spawn_blocking(move || gate.primary_witness()).await?
@@ -25,13 +41,6 @@ impl AppendCustody {
     }
     pub(crate) fn actor(&self) -> Option<&super::Actor> {
         self.catalog.owner()
-    }
-    pub(in crate::storage::custody) fn with_actor(
-        mut self,
-        actor: super::Actor,
-    ) -> anyhow::Result<Self> {
-        self.catalog = self.catalog.with_actor(actor)?;
-        Ok(self)
     }
     pub(super) fn new(catalog: Catalog) -> Self {
         Self { catalog }

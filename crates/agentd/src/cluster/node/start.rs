@@ -6,6 +6,10 @@ use openraft::{Config, SnapshotPolicy};
 impl Node {
     /// Open storage, start Raft and the background loops.
     pub async fn start(cfg: NodeConfig, host: Arc<dyn Host>) -> anyhow::Result<Arc<Self>> {
+        #[cfg(unix)]
+        if let Some(profile) = cfg.store.native_profile.clone() {
+            return profile.start_node(cfg, host, profile.cadence()).await;
+        }
         Self::start_using(
             cfg,
             host,
@@ -35,6 +39,10 @@ impl Node {
         if let Some(storage) = &custody {
             cfg.store = storage.managed.clone();
         } else {
+            anyhow::ensure!(
+                !cfg.store.native_custody,
+                "managed native Store requires the explicit native profile constructor"
+            );
             for name in ["native-node-v1.json", "native-node-v1.lock"] {
                 match std::fs::symlink_metadata(cfg.data_dir.join(name)) {
                     Ok(_) => anyhow::bail!("legacy Node cannot open a native custody cache"),

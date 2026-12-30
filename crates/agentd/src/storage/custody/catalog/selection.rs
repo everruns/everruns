@@ -83,6 +83,7 @@ impl Gate {
         let has_active_base = selected.get(&active).is_some_and(|v| !v.is_empty());
         let mut done = Collected::default();
         let mut budget = 512usize;
+        let mut parent_budget = 512usize;
         for scope in scopes {
             if budget == 0 {
                 break;
@@ -139,7 +140,11 @@ impl Gate {
                 }
                 // A physical boundary file may remain after its logical prefix
                 // is subsumed by the qualified retained base in the SAME scope.
-                tx.execute("DELETE FROM source_parents WHERE through_index<=?2 AND source IN(SELECT name FROM sources WHERE scope=?1)",params![&scope,first])?;
+                if !expired && parent_budget > 0 {
+                    parent_budget -= prune_boundary_parents(&tx, &scope, first, parent_budget)?;
+                }
+                // Fully obsolete source rows are removed in bounded physical
+                // batches below; their parent roots disappear by FK cascade.
             }
             if expired {
                 tx.execute(
@@ -164,3 +169,27 @@ impl Gate {
 }
 #[cfg(test)]
 mod tests;
+
+/// stage_log admits at most 4096 contiguous entries. Only ranges crossing this
+/// floor need logical prefix pruning; never scan all historical source roots.
+// THREAT[TM-DOS-068]: bounded indexed deletion, not a historical parent scan.
+fn prune_boundary_parents(
+    db: &sqlite::QueryConnection,
+    scope: &Scope,
+    floor: i64,
+    budget: usize,
+) -> anyhow::Result<usize> {
+    Ok(db.execute(
+        "DELETE FROM source_parents WHERE rowid IN (
+            SELECT p.rowid FROM sources s INDEXED BY source_scope_start
+            JOIN source_parents p ON p.source=s.name
+            WHERE s.scope=?1 AND s.first_index BETWEEN ?3 AND ?2
+            AND s.last_index>=?2 AND s.live=1 AND p.through_index<=?2 LIMIT ?4)",
+        params![
+            scope,
+            floor,
+            floor.saturating_sub(4095),
+            i64::try_from(budget)?
+        ],
+    )?)
+}

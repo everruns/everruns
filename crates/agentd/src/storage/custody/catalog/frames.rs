@@ -150,7 +150,7 @@ impl Gate {
             "SELECT source,frame_count,next_frame,frame_at,phase FROM intents WHERE id=?1 AND scope=?2 AND store=?3 AND epoch=?4",
             params![id.as_bytes(),&identity.2,&identity.0,identity.1],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?;
         anyhow::ensure!(
-            matches!(phase, 1 | 2 | 3 | 4)
+            matches!(phase, 1..=4)
                 && assembly.next > 0
                 && assembly.next < assembly.total
                 && assembly.total == total
@@ -260,7 +260,8 @@ impl Gate {
         self.require_live_writes()?;
         let identity = self.frame_identity()?;
         let frame = Frame::of(command)?;
-        let (source, expected, count, next, at, phase, assigned): (Vec<u8>, Vec<u8>, u32, u32, i64, i64, Option<Vec<u8>>) = self.db.query_row(
+        type AssignedFrame = (Vec<u8>, Vec<u8>, u32, u32, i64, i64, Option<Vec<u8>>);
+        let (source, expected, count, next, at, phase, assigned): AssignedFrame = self.db.query_row(
             "SELECT i.source,f.sha256,i.frame_count,i.next_frame,i.frame_at,i.phase,f.assigned FROM intents i JOIN frames f ON f.intent=i.id JOIN metadata m ON i.store=m.store AND i.epoch=m.epoch WHERE i.id=?1 AND f.seq=?2 AND i.scope=?3",
             params![frame.id.as_bytes(), frame.seq, &identity.2], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?,row.get(6)?)),
         ).optional()?.ok_or_else(|| anyhow::anyhow!("custody frame is not admitted"))?;
@@ -268,7 +269,7 @@ impl Gate {
             .try_into()
             .map_err(|_| anyhow::anyhow!("invalid custody source binding"))?;
         anyhow::ensure!(
-            matches!(phase, 1 | 2 | 3 | 4)
+            matches!(phase, 1..=4)
                 && frame.seq < next
                 && frame.total == count
                 && frame.at_ms == at

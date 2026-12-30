@@ -15,9 +15,9 @@ fn shared_live_senders_never_split_the_inode_lock_domain() {
     let root = tempfile::tempdir().unwrap();
     let catalog = Catalog::create(&root.path().join("custody")).unwrap();
     let mut gate = catalog.gate().unwrap();
-    let intent = gate.prepare([1; 32], [], 1, 1).unwrap();
+    let intent = gate.fixture_prepare([1; 32], [], 1, 1).unwrap();
     let first = gate.dispatch_leases(&[frame(intent.id)]).unwrap();
-    gate.queued(&intent, 2).unwrap();
+    gate.fixture_queued(&intent, 2).unwrap();
     let second = gate.dispatch_leases(&[frame(intent.id)]).unwrap();
     let path = gate.directory.join("dispatch").join(intent.id.to_string());
     let inode = std::fs::metadata(&path).unwrap().ino();
@@ -51,8 +51,8 @@ fn bounded_prepared_reaping_removes_abandoned_files_but_not_live_senders() {
     let root = tempfile::tempdir().unwrap();
     let catalog = Catalog::create(&root.path().join("custody")).unwrap();
     let mut gate = catalog.gate().unwrap();
-    let abandoned = gate.prepare([1; 32], [], 1, 1).unwrap();
-    let live = gate.prepare([2; 32], [], 1, 1).unwrap();
+    let abandoned = gate.fixture_prepare([1; 32], [], 1, 1).unwrap();
+    let live = gate.fixture_prepare([2; 32], [], 1, 1).unwrap();
     drop(gate.dispatch_leases(&[frame(abandoned.id)]).unwrap());
     let sending = gate.dispatch_leases(&[frame(live.id)]).unwrap();
     assert!(gate.expire_prepared(2, 513).is_err());
