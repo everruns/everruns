@@ -225,13 +225,18 @@ jobs:
           fi
           # The generic agentd, built on its own so no product feature
           # unifies into it. It is the data plane image's entrypoint for
-          # shard nodes, executors and the file service; only the edge runs
-          # from the server binary (`everruns-server agentd edge`).
+          # shard nodes, executors and the file service. The platform edge
+          # (`agentd edge` hands over to `everruns-edge`) is built after it:
+          # its graph is agentd's plus the edge crate, no other crate or
+          # feature (compared with cargo tree, 2026-12-31), so this costs one
+          # more link, not another compile.
           if [ "$GROUP" = shard ]; then
             cargo tree --locked -p everruns-agentd --edges normal,features --prefix none > "$RUNNER_TEMP/agentd-generic-tree.txt"
             python3 .github/scripts/ci/runtime_composition.py --check-tree "$RUNNER_TEMP/agentd-generic-tree.txt"
             cargo build --locked --release -p everruns-agentd --bin agentd
             cp target/release/agentd "out/$ARCH/agentd"
+            cargo build --locked --release -p everruns-edge --bin everruns-edge
+            cp target/release/everruns-edge "out/$ARCH/everruns-edge"
             exit 0
           fi
           case "$GROUP" in
@@ -375,8 +380,8 @@ jobs:
           tags: ${{ steps.meta-admin.outputs.tags }}
           labels: ${{ steps.meta-admin.outputs.labels }}
 
-      # Data plane v2 (shards, executors, file service, edge router): the
-      # server binary's `agentd` roles. Self-hosted installs run it by default.
+      # Data plane v2 (shards, executors, file service, edge router): plain
+      # agentd plus the small everruns-edge. Self-hosted installs run it by default.
       - name: Extract metadata (shard)
         id: meta-shard
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
@@ -406,7 +411,7 @@ jobs:
   # Kept apart from the compile jobs so only this short job holds a token that
   # can write to the release.
   upload-release-binaries:
-    name: Upload Server, Worker, agentd & Sandbox Guest Binaries
+    name: Upload Server, agentd, Edge & Sandbox Guest Binaries
     needs: [resolve-source, build-binaries]
     if: needs.resolve-source.outputs.is_release == 'true'
     runs-on: ubuntu-latest
@@ -439,8 +444,9 @@ jobs:
               amd64) target=x86_64-unknown-linux-gnu; musl=x86_64-unknown-linux-musl ;;
               arm64) target=aarch64-unknown-linux-gnu; musl=aarch64-unknown-linux-musl ;;
             esac
-            # agentd: the single binary `agentd serve` runs a whole install from.
-            for bin in everruns-server agentd everruns-sandbox-guest; do
+            # agentd: the single binary `agentd serve` runs a whole install from;
+            # everruns-edge: the platform router a split deployment puts in front.
+            for bin in everruns-server agentd everruns-edge everruns-sandbox-guest; do
               triple="$target"
               # The Dev Container Feature downloads this one by its musl name.
               [ "$bin" = everruns-sandbox-guest ] && triple="$musl"

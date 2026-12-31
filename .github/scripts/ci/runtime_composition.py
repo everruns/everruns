@@ -190,13 +190,16 @@ def check_product_image(root):
     shard = dockerfile.split(' AS shard\n', 1)[1].split('\nFROM ', 1)[0]
     entries = [json.loads(line.removeprefix('ENTRYPOINT ')) for line in shard.splitlines() if line.startswith('ENTRYPOINT ')]
     # Every data plane role is plain agentd; `agentd edge` hands over to the
-    # server beside it (`everruns-server agentd edge`, crates/agentd/src/main.rs).
+    # small edge binary beside it (`everruns-edge`, crates/agentd/src/main.rs).
+    # The server binary stays out of this image.
     if entries != [['/app/agentd']]:
         raise RuntimeError('data plane image must start plain agentd')
-    for binary in ('agentd', 'everruns-server'):
+    for binary in ('agentd', 'everruns-edge'):
         copy = 'COPY --chmod=0755 bin/${TARGETARCH}/' + binary + ' /app/' + binary
         if copy not in shard.splitlines():
-            raise RuntimeError('product image must carry the generic agentd and the server')
+            raise RuntimeError('data plane image must carry the generic agentd and the edge')
+    if 'everruns-server' in shard:
+        raise RuntimeError('data plane image must not carry the server binary')
     # Both images run the file service, which hands sandboxes the mount client.
     # Without it sandboxes silently fall back to copying the session's files.
     all_in_one = dockerfile.split(' AS everruns\n', 1)[1].split('\nFROM ', 1)[0]
@@ -243,6 +246,8 @@ fi'''
         'python3 .github/scripts/ci/runtime_composition.py --check-tree',
         'cargo build --locked --release -p everruns-agentd --bin agentd',
         'cp target/release/agentd "out/$ARCH/agentd"',
+        'cargo build --locked --release -p everruns-edge --bin everruns-edge',
+        'cp target/release/everruns-edge "out/$ARCH/everruns-edge"',
         'exit 0',
         'server) bins=(everruns-server); pkg=everruns-server ;;',
     ]

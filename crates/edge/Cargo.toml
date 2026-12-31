@@ -12,6 +12,10 @@ homepage.workspace = true
 [lints]
 workspace = true
 
+[[bin]]
+name = "everruns-edge"
+path = "src/main.rs"
+
 [dependencies]
 # One-way client dependency: the platform edge uses the generic gateway,
 # tokens and file service. agentd and the server never depend on this crate.

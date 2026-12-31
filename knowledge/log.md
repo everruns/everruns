@@ -6,6 +6,10 @@
   `/dp/v1` routes. Nodes deliver feed, Health and spend questions to their own install on
   cluster-internal `/install/v1` routes, and a node takes `AGENTD_CONTROL_PLANE` only with
   `AGENTD_INSTALL`. TM-API-034 retired; TM-DOS-062 and TM-AUTH-042 updated.
+- [Data plane design](execution/data-plane-v2/design.md) and [release process](project/release-process.md#how-images-are-built):
+  the platform edge is its own `everruns-edge` binary again, built in the agentd group; the data
+  plane image carries `agentd` and `everruns-edge`, no server binary. Replaces the 2026-12-16
+  one-binary decision for the edge only.
 
 ## 2026-12-30
 
