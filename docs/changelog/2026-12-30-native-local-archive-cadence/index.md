@@ -27,7 +27,8 @@ agentd node --topology /etc/agentd/topology.json --shard 0 --node 1 \
 The primary namespace must be new, the node directory private, and all writers must
 share the qualified local filesystem and native profile. Ordinary stores keep their
 format and cadence by default. Existing local stores can separately opt into
-compressed full archives with `everruns-server all-in-one --archive-encoding zstd`,
+[compressed full archives](/agentd/operations/#compress-archives-without-changing-a-legacy-store)
+with `everruns-server all-in-one --archive-encoding zstd`,
 without changing their namespace, archive cadence or restore window. Recovery and
 rollback images must contain the compressed-archive reader. This does not migrate existing data or activate a production
 configuration. Read the [native local archive prerequisites and recovery boundary](/agentd/operations/#native-local-archive-profile)
