@@ -31,6 +31,7 @@
 //! - Its pinned managed sandbox goes with the create (step 11.3,
 //!   `sandboxes.rs`), so the record is pinned before the create.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::session_commands;
 use everruns_contracts::typed_id::{AgentId, HarnessId, MessageId, SessionId};
 
@@ -218,7 +219,7 @@ pub async fn redefine(cp: &ControlPlane, org_id: i64, session: SessionId) -> any
     // Housekeeping's sessions onto the worker harness but skipped their
     // sandbox, so the main session kept its Daytona box.
     if let Err(error) = super::follow::follow_sandbox(cp, org_id, &row).await {
-        tracing::warn!(org_id, %session, %error, "session did not follow its agent's sandbox");
+        tracing::warn!(org_id, %session, error = %error.with_causes(), "session did not follow its agent's sandbox");
     }
     let Some(plane) = super::session_plane::SessionPlane::with(cp, org_id, session).await? else {
         return Ok(false);
@@ -274,7 +275,7 @@ pub fn redefine_agent_sessions(
                 match redefine(cp, org_id, id).await {
                     Ok(changed) => changed,
                     Err(error) => {
-                        tracing::warn!(org_id, %session, %error, "an edited agent did not reach a v2 session");
+                        tracing::warn!(org_id, %session, error = %error.with_causes(), "an edited agent did not reach a v2 session");
                         false
                     }
                 }

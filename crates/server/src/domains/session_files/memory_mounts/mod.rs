@@ -25,6 +25,7 @@
 // session row, and therefore gets no mounts at all. A shared workspace can
 // never route into a private Memory.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -216,7 +217,7 @@ impl MemoryMountRouter {
             // "no mounts", which is the pre-write-through behavior.
             tracing::warn!(
                 workspace_id = %workspace_id,
-                error = %error,
+                error = %error.with_causes(),
                 "failed to resolve memory mounts; serving workspace files only"
             );
             (Vec::new(), true)
@@ -357,7 +358,7 @@ impl MemoryMountRouter {
     ) -> Result<Option<AgentMemoryConfig>> {
         let parse = |value: &serde_json::Value| {
             AgentMemoryConfig::from_value(value).unwrap_or_else(|error| {
-                tracing::warn!(error = %error, "invalid agent_memory config; using defaults");
+                tracing::warn!(error = %error.with_causes(), "invalid agent_memory config; using defaults");
                 AgentMemoryConfig::default()
             })
         };

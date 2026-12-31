@@ -2,6 +2,7 @@
 //! (session fork, or `spawn_agent` with `sandbox: "fork"`).
 
 use super::*;
+use everruns_contracts::error_causes::WithCauses as _;
 
 /// Copy the sandbox of the session this one was forked or spawned from, when
 /// a copy was requested and the provider can make one.
@@ -21,7 +22,7 @@ pub(super) async fn fork_from_source(
         Ok(Some(source)) => source,
         Ok(None) => return None,
         Err(error) => {
-            tracing::warn!(%error, "could not read the sandbox copy request; starting fresh");
+            tracing::warn!(error = %error.with_causes(), "could not read the sandbox copy request; starting fresh");
             return None;
         }
     };
@@ -39,7 +40,7 @@ pub(super) async fn fork_from_source(
             return None;
         }
         Err(error) => {
-            tracing::warn!(%error, "could not load the source sandbox; starting fresh");
+            tracing::warn!(error = %error.with_causes(), "could not load the source sandbox; starting fresh");
             return None;
         }
     };
@@ -74,7 +75,7 @@ pub(super) async fn fork_from_source(
         Err(error) => {
             tracing::warn!(
                 provider = %config.provider,
-                error = ?error,
+                error = %error.with_causes(),
                 "sandbox copy failed; starting fresh"
             );
             None

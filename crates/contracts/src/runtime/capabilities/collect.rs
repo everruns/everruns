@@ -20,6 +20,7 @@
 //!
 //! Each capability is in its own file with collocated tools.
 
+use crate::error_causes::WithCauses as _;
 use crate::runtime::capability_mcp_server::capability_mcp_servers_to_scoped_with_context;
 use crate::runtime::events::TokenUsage;
 use crate::runtime::mcp_server::{ScopedMcpServers, merge_scoped_mcp_servers};
@@ -513,7 +514,7 @@ pub async fn collect_capabilities(
     let resolved_ids = match resolve_dependencies(capability_ids, registry) {
         Ok(resolved) => resolved.resolved_ids,
         Err(e) => {
-            tracing::warn!(error = %e, "Failed to resolve capability dependencies");
+            tracing::warn!(error = %e.with_causes(), "Failed to resolve capability dependencies");
             capability_ids.to_vec()
         }
     };
@@ -865,7 +866,7 @@ async fn collect(
                 Err(error) => {
                     tracing::warn!(
                         capability_id = %cap_id,
-                        error = %error,
+                        error = %error.with_causes(),
                         "Skipping invalid declarative/plugin capability config"
                     );
                 }

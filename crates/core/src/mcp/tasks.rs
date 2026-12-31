@@ -30,6 +30,7 @@
 //! Decision: a task id is sent back exactly as received, as the `taskId` param
 //! and the `Mcp-Name` header the HTTP binding requires on `tasks/*`.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -229,7 +230,7 @@ async fn send_cancel(connection: TaskConnection, task_id: String) {
         .request(0, "tasks/cancel", &task_id, json!({}))
         .await
     {
-        tracing::debug!(url = %connection.url, error = %error, "MCP tasks/cancel failed");
+        tracing::debug!(url = %connection.url, error = %error.with_causes(), "MCP tasks/cancel failed");
     }
 }
 

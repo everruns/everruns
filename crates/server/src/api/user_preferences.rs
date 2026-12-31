@@ -16,6 +16,7 @@ use axum::{
     routing::{get, post},
 };
 use chrono::{DateTime, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::tool_approval_policy::{
     PERSONAL_APPROVAL_PREFERENCE_KEY, PersonalToolApproval,
 };
@@ -102,7 +103,7 @@ pub async fn list_preferences(
         .list_user_preferences(auth.id, MAX_PREFERENCES_PER_USER)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to list user preferences");
+            tracing::error!(error = %e.with_causes(), "Failed to list user preferences");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
 
@@ -120,7 +121,7 @@ pub async fn get_preference(
         .get_user_preference(auth.id, &key)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to get user preference");
+            tracing::error!(error = %e.with_causes(), "Failed to get user preference");
             StatusCode::INTERNAL_SERVER_ERROR
         })?
         .ok_or(StatusCode::NOT_FOUND)?;
@@ -136,7 +137,7 @@ pub async fn set_preference(
     Json(body): Json<SetPreferenceRequest>,
 ) -> Result<Json<PreferenceResponse>, StatusCode> {
     let serialized = serde_json::to_string(&body.value).map_err(|e| {
-        tracing::error!(error = %e, "Failed to serialize preference value");
+        tracing::error!(error = %e.with_causes(), "Failed to serialize preference value");
         StatusCode::BAD_REQUEST
     })?;
 
@@ -150,7 +151,7 @@ pub async fn set_preference(
             if e.to_string() == USER_PREFERENCE_LIMIT_EXCEEDED {
                 return StatusCode::CONFLICT;
             }
-            tracing::error!(error = %e, "Failed to set user preference");
+            tracing::error!(error = %e.with_causes(), "Failed to set user preference");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
 
@@ -168,7 +169,7 @@ pub async fn delete_preference(
         .delete_user_preference(auth.id, &key)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to delete user preference");
+            tracing::error!(error = %e.with_causes(), "Failed to delete user preference");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
 

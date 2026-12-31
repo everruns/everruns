@@ -17,6 +17,7 @@ use crate::storage::CreateAuditLogRow;
 use crate::storage::StorageBackend;
 use axum::extract::{ConnectInfo, Extension};
 use axum::http::HeaderMap;
+use everruns_contracts::error_causes::WithCauses as _;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -81,7 +82,7 @@ pub fn emit(
             })
             .await
         {
-            tracing::warn!(event_type = %event_type, error = %e, "Failed to write audit log");
+            tracing::warn!(event_type = %event_type, error = %e.with_causes(), "Failed to write audit log");
         }
     });
 }
@@ -104,7 +105,7 @@ pub fn emit_event(db: Arc<StorageBackend>, mut event: AuditEvent) {
             })
             .await
         {
-            tracing::warn!(error = %e, "Failed to write audit log");
+            tracing::warn!(error = %e.with_causes(), "Failed to write audit log");
         }
     });
 }

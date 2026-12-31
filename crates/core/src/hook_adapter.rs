@@ -11,6 +11,7 @@
 // for `session_*`, `user_prompt_submit`, `turn_end` land alongside their
 // respective runtime wire-in PRs.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -250,7 +251,7 @@ pub fn build_post_tool_use_hooks(
             let hook_id_for_log = spec.resolve_id(index);
             tracing::warn!(
                 hook_id = %hook_id_for_log.as_str(),
-                error = %e,
+                error = %e.with_causes(),
                 "skipping invalid post_tool_use hook spec"
             );
             continue;
@@ -492,7 +493,7 @@ pub fn build_pre_tool_use_hooks(
             let hook_id_for_log = spec.resolve_id(index);
             tracing::warn!(
                 hook_id = %hook_id_for_log.as_str(),
-                error = %e,
+                error = %e.with_causes(),
                 "skipping invalid pre_tool_use hook spec"
             );
             continue;

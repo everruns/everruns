@@ -1,4 +1,5 @@
 use super::{AppState, ResolvedOrg, dispatch_command};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::events::{CONVERSATION_MESSAGE, OUTPUT_MESSAGE_COMPLETED};
 use serde_json::json;
 
@@ -91,7 +92,9 @@ async fn needs_from_person(
             );
         }
         Ok(_) => {}
-        Err(error) => tracing::warn!(%error, "could not read the turn's sign-ins"),
+        Err(error) => {
+            tracing::warn!(error = %error.with_causes(), "could not read the turn's sign-ins")
+        }
     }
     if let Ok(pending) =
         crate::domains::agent_channels::api_sessions::session_pending_input(&state.db, &session)

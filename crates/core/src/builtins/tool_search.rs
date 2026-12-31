@@ -63,6 +63,7 @@ use crate::builtins::tool_types::{DeferrablePolicy, ToolDefinition, ToolHints};
 use crate::builtins::tools::{Tool, ToolExecutionResult};
 use crate::tool_context::ToolContext;
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::capabilities::ToolDisclosure;
 use everruns_contracts::runtime::message::{ContentPart, RuntimeMessage, RuntimeMessageRole};
 use everruns_contracts::runtime::tool_catalog::ToolSearchSourceKind;
@@ -1183,7 +1184,9 @@ async fn reveal_deferred_servers(context: &ToolContext, loaded: &[String]) -> Ve
         match crate::reveal_deferred_mcp_server(storage.as_ref(), context.session_id, &prefix).await
         {
             Ok(()) => revealed.push(prefix),
-            Err(error) => tracing::warn!(%error, prefix, "Failed to reveal deferred MCP server"),
+            Err(error) => {
+                tracing::warn!(error = %error.with_causes(), prefix, "Failed to reveal deferred MCP server")
+            }
         }
     }
     revealed

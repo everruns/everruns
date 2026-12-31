@@ -14,6 +14,7 @@ use axum::{
     http::StatusCode,
     routing::{get, post},
 };
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::McpServerId;
 use everruns_core::{Caller, ResourceConfigResponse, evaluate_policies_with};
 
@@ -220,7 +221,7 @@ pub async fn list_mcp_server_catalog(
         .list_mcp_server_catalog_page(org.org_id, cursor, i64::from(limit) + 1)
         .await
         .map_err(|error| {
-            tracing::error!(%error, "failed to list MCP catalog");
+            tracing::error!(error = %error.with_causes(), "failed to list MCP catalog");
             ErrorResponse::internal_error()
         })?;
     let has_more = servers.len() > limit as usize;
@@ -246,7 +247,7 @@ pub async fn list_mcp_server_catalog(
         .list_mcp_server_agent_usage_for_ids(org.org_id, &server_ids)
         .await
         .map_err(|error| {
-            tracing::error!(%error, "failed to load MCP catalog usage");
+            tracing::error!(error = %error.with_causes(), "failed to load MCP catalog usage");
             ErrorResponse::internal_error()
         })?
         .into_iter()
@@ -300,7 +301,7 @@ pub async fn get_mcp_server_usage(
         .get_mcp_server(org.org_id, server_id.uuid())
         .await
         .map_err(|error| {
-            tracing::error!(%error, "failed to load MCP server for usage");
+            tracing::error!(error = %error.with_causes(), "failed to load MCP server for usage");
             ErrorResponse::internal_error()
         })?
         .filter(|server| server.status != "deleted")
@@ -310,7 +311,7 @@ pub async fn get_mcp_server_usage(
         .get_mcp_server_agent_names(org.org_id, server_id, USAGE_AGENT_NAME_LIMIT)
         .await
         .map_err(|error| {
-            tracing::error!(%error, "failed to load MCP server usage");
+            tracing::error!(error = %error.with_causes(), "failed to load MCP server usage");
             ErrorResponse::internal_error()
         })?;
     Ok(Json(McpServerUsageResponse {

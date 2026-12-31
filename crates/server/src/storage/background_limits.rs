@@ -8,6 +8,7 @@
 //! patch keeps its shape. NULL means the code defaults.
 use super::{BudgetRow, CreateBudgetRow, StorageBackend};
 use anyhow::Result;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::session_schedule::BackgroundLimits;
 use uuid::Uuid;
 
@@ -32,7 +33,7 @@ impl StorageBackend {
         .await?;
         Ok(match stored.flatten() {
             Some(value) => serde_json::from_value(value).unwrap_or_else(|error| {
-                tracing::warn!(%error, org_id, "Stored background limits do not parse; using defaults");
+                tracing::warn!(error = %error.with_causes(), org_id, "Stored background limits do not parse; using defaults");
                 BackgroundLimits::default()
             }),
             None => BackgroundLimits::default(),

@@ -1,5 +1,6 @@
 //! Daytona implementation of the provider-neutral session_sandbox contract.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::computer_use::{ComputerSession, ComputerUseConfig, DisplaySize};
 use everruns_contracts::runtime::exec_tool_result::ExecToolResultPayload;
 use everruns_contracts::session_sandbox::{
@@ -327,7 +328,7 @@ async fn ensure_sandbox_started(
                 if let Err(err) = client.wait_for_ready(sandbox_id).await {
                     warn!(
                         sandbox_id = %sandbox_id,
-                        error = %err,
+                        error = %err.with_causes(),
                         "Daytona sandbox readiness check failed after start"
                     );
                 }
@@ -593,7 +594,7 @@ async fn create_daytona_instance(
     if let Err(err) = client.wait_for_ready(&sandbox_info.id).await {
         warn!(
             sandbox_id = %sandbox_info.id,
-            error = %err,
+            error = %err.with_causes(),
             "Daytona sandbox readiness check failed"
         );
     }
@@ -617,7 +618,7 @@ async fn create_daytona_instance(
         if let Err(delete_err) = client.delete_sandbox(&sandbox_info.id).await {
             warn!(
                 sandbox_id = %sandbox_info.id,
-                error = %delete_err,
+                error = %delete_err.with_causes(),
                 "Failed to delete Daytona sandbox after setup failure"
             );
         }
@@ -753,7 +754,7 @@ impl SessionSandboxProvider for DaytonaSessionSandboxProvider {
             if let Err(release_err) = release_sandbox_lease(context, &instance.external_id).await {
                 warn!(
                     sandbox_id = %instance.external_id,
-                    error = ?release_err,
+                    error = %release_err.with_causes(),
                     "Failed to release lease for lost Daytona sandbox"
                 );
             }
@@ -821,7 +822,7 @@ impl SessionSandboxProvider for DaytonaSessionSandboxProvider {
             )
             .await
         {
-            warn!(sandbox_id = %instance.external_id, %error, "Daytona desktop recording did not start");
+            warn!(sandbox_id = %instance.external_id, error = %error.with_causes(), "Daytona desktop recording did not start");
         }
         Ok(Box::new(session))
     }
@@ -974,7 +975,7 @@ impl SessionSandboxProvider for DaytonaSessionSandboxProvider {
                 )
                 .await
                 {
-                    warn!(error = ?err, "Daytona session sandbox heartbeat failed");
+                    warn!(error = %err.with_causes(), "Daytona session sandbox heartbeat failed");
                 }
                 tokio::time::sleep(LEASE_HEARTBEAT_INTERVAL).await;
             }

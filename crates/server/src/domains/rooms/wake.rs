@@ -42,6 +42,7 @@ use crate::storage::{
     StorageBackend,
 };
 use chrono::{Duration, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::InputContentPart;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -157,7 +158,7 @@ pub async fn wake_agents(
                         tracing::warn!(
                             room_id = %room.id,
                             member_id = %member.id,
-                            %error,
+                            error = %error.with_causes(),
                             "rooms: could not wake an agent member"
                         );
                         RoomWake {
@@ -196,7 +197,7 @@ pub async fn wake_agents(
         let message = message.clone();
         tokio::spawn(async move {
             if let Err(error) = consider_all(db, run, room, message, considered).await {
-                tracing::warn!(%error, "rooms: relevance checks failed");
+                tracing::warn!(error = %error.with_causes(), "rooms: relevance checks failed");
             }
         });
     }
@@ -293,7 +294,7 @@ async fn consider_one(
             verdict.respond,
         ),
         Err(error) => {
-            tracing::info!(room_id = %room.id, member_id = %member.id, %error, "rooms: relevance check unavailable");
+            tracing::info!(room_id = %room.id, member_id = %member.id, error = %error.with_causes(), "rooms: relevance check unavailable");
             (
                 json!({ "decision": "quiet", "error": "unavailable" }),
                 false,
@@ -311,10 +312,10 @@ async fn consider_one(
         })
         .await
     {
-        tracing::warn!(room_id = %room.id, %error, "rooms: could not record a relevance check");
+        tracing::warn!(room_id = %room.id, error = %error.with_causes(), "rooms: could not record a relevance check");
     }
     if respond && let Err(error) = wake_one(waker, view, member, message, "relevant").await {
-        tracing::warn!(room_id = %room.id, member_id = %member.id, %error, "rooms: could not wake a relevant agent member");
+        tracing::warn!(room_id = %room.id, member_id = %member.id, error = %error.with_causes(), "rooms: could not wake a relevant agent member");
     }
 }
 
@@ -485,7 +486,7 @@ async fn wake_one(
         match super::memory::recall_for_wake(db, view, message).await {
             Ok(block) => text.push_str(&block),
             Err(error) => {
-                tracing::info!(room_id = %room.id, %error, "rooms: recall at wake failed")
+                tracing::info!(room_id = %room.id, error = %error.with_causes(), "rooms: recall at wake failed")
             }
         }
     }

@@ -17,6 +17,7 @@
 //! - A read failure fails open, as the rest of the gate does.
 
 use chrono::{DateTime, Duration, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::budget::{RateAction, RateRule};
 use tracing::warn;
 
@@ -86,7 +87,7 @@ impl BudgetService {
                         }
                         Ok(false) => {}
                         Err(error) => {
-                            warn!(budget_id = %budget.id, %error, "Failed to record a rate steer");
+                            warn!(budget_id = %budget.id, error = %error.with_causes(), "Failed to record a rate steer");
                         }
                     }
                 }
@@ -138,7 +139,7 @@ impl BudgetService {
         match self.db.usage_ledger_sum_since(budget.id, since).await {
             Ok(spent) => Some(spent),
             Err(error) => {
-                warn!(budget_id = %budget.id, %error, "Failed to read rate-rule spend; skipping the rule");
+                warn!(budget_id = %budget.id, error = %error.with_causes(), "Failed to read rate-rule spend; skipping the rule");
                 None
             }
         }
@@ -161,7 +162,7 @@ impl BudgetService {
             Err(error) => {
                 // Counts as not approved: asks again rather than spending
                 // past the rule unasked.
-                warn!(budget_id = %budget.id, %error, "Failed to read rate-rule approvals");
+                warn!(budget_id = %budget.id, error = %error.with_causes(), "Failed to read rate-rule approvals");
                 false
             }
         }

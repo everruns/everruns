@@ -12,6 +12,7 @@
 //   cookie.
 // THREAT[TM-AGENTKEY-008]: cross-origin reach of a channel's browser origins.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use axum::http::HeaderValue;
@@ -44,7 +45,7 @@ impl ApiChannelOrigins {
             Ok(Some((_, channel))) if channel.channel_type == ChannelType::Api => channel,
             Ok(_) => return false,
             Err(error) => {
-                tracing::warn!(?error, "api channel CORS lookup failed");
+                tracing::warn!(error = %error.with_causes(), "api channel CORS lookup failed");
                 return false;
             }
         };

@@ -15,6 +15,7 @@
 //!   to no one shard. Deleting is idempotent, so two leaders overlapping
 //!   during an election do no harm.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -98,7 +99,7 @@ impl Node {
                         tracing::info!(shard = self.cfg.shard, ?done, "restore points collected")
                     }
                     Err(error) => {
-                        tracing::warn!(shard = self.cfg.shard, %error, "collecting restore points failed")
+                        tracing::warn!(shard = self.cfg.shard, error = %error.with_causes(), "collecting restore points failed")
                     }
                 }
             }
@@ -122,7 +123,7 @@ impl Node {
             .propose(crate::state::Command::Batch { commands })
             .await
         {
-            tracing::debug!(%error, "recording stored workspace lists failed");
+            tracing::debug!(error = %error.with_causes(), "recording stored workspace lists failed");
         }
     }
 
@@ -147,7 +148,7 @@ impl Node {
             .propose(crate::state::Command::Batch { commands })
             .await
         {
-            tracing::debug!(%error, "recording stored segments failed");
+            tracing::debug!(error = %error.with_causes(), "recording stored segments failed");
             return;
         }
         // Decision: retire only what the applied state no longer names. A
@@ -183,7 +184,7 @@ impl Node {
                     let store = store.clone();
                     async move {
                         if let Err(error) = store.retire_segments(session, &gone).await {
-                            tracing::debug!(%session, %error, "retiring replaced segments failed");
+                            tracing::debug!(%session, error = %error.with_causes(), "retiring replaced segments failed");
                         }
                     }
                 })
@@ -220,7 +221,7 @@ impl Node {
                 self.prom.ship_lag_window.observe(lag);
             }
             if let Err(error) = shipped {
-                tracing::warn!(shard = self.cfg.shard, %error, "log shipping failed; retrying");
+                tracing::warn!(shard = self.cfg.shard, error = %error.with_causes(), "log shipping failed; retrying");
             }
         }
     }
@@ -254,7 +255,7 @@ impl Node {
                 Err(error) if Instant::now() >= deadline => {
                     return Err(error.context("ship before answering"));
                 }
-                Err(error) => tracing::debug!(%error, "ship-first retry"),
+                Err(error) => tracing::debug!(error = %error.with_causes(), "ship-first retry"),
             }
             tokio::time::sleep(backoff).await;
             backoff = (backoff * 2).min(Duration::from_millis(500));

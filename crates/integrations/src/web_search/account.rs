@@ -7,6 +7,7 @@
 //! for [`ORG_SETTINGS_TTL`] per organization, so a changed default reaches
 //! running sessions within that window without one lookup per search.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -84,7 +85,7 @@ impl DriverBases {
                 let options = match CloudflareSearchOptions::from_value(options?) {
                     Ok(options) => options,
                     Err(error) => {
-                        debug!("cloudflare search account options rejected: {error}");
+                        debug!(error = %error.with_causes(), "cloudflare search account options rejected");
                         return None;
                     }
                 };
@@ -184,7 +185,7 @@ impl SearchDriver for AccountDriver {
                 ));
             }
             Err(error) => {
-                debug!("search account key lookup failed: {error}");
+                debug!(error = %error.with_causes(), "search account key lookup failed");
                 return Err(SearchFailure::new(
                     SearchFailureKind::Unavailable,
                     "The search account key could not be read",

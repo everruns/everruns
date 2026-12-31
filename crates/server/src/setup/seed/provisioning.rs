@@ -24,7 +24,7 @@ pub(super) async fn provision_connected_providers(
     cp.encryption = Some(encryption.clone());
     crate::domains::data_plane::providers::sync_logged(&cp, DEFAULT_ORG_ID).await;
     if let Err(error) = seed_models_with_host_composition(db, host_composition).await {
-        tracing::warn!(%error, "Seeding models for env-connected providers failed (non-fatal)");
+        tracing::warn!(error = %error.with_causes(), "Seeding models for env-connected providers failed (non-fatal)");
     }
     let sync = crate::domains::models::ModelSyncService::new(
         db.clone(),
@@ -46,7 +46,7 @@ pub(super) async fn provision_connected_providers(
             ),
             Ok(Err(error)) => tracing::warn!(
                 %provider_id,
-                %error,
+                error = %error.with_causes(),
                 "Model sync for env-connected provider failed (non-fatal)"
             ),
             Err(_) => tracing::warn!(
@@ -60,7 +60,7 @@ pub(super) async fn provision_connected_providers(
         {
             tracing::warn!(
                 %provider_id,
-                %error,
+                error = %error.with_causes(),
                 "Intelligence bootstrap for env-connected provider failed (non-fatal)"
             );
         }
@@ -84,7 +84,7 @@ pub(super) async fn ensure_default_org_default_model(
     let resolved = match db.get_default_model(DEFAULT_ORG_ID).await {
         Ok(model) => model.is_some(),
         Err(error) => {
-            tracing::warn!(%error, "Default model check failed (non-fatal)");
+            tracing::warn!(error = %error.with_causes(), "Default model check failed (non-fatal)");
             return;
         }
     };
@@ -94,7 +94,7 @@ pub(super) async fn ensure_default_org_default_model(
     let providers = match db.list_providers(DEFAULT_ORG_ID).await {
         Ok(providers) => providers,
         Err(error) => {
-            tracing::warn!(%error, "Default model repair: listing providers failed (non-fatal)");
+            tracing::warn!(error = %error.with_causes(), "Default model repair: listing providers failed (non-fatal)");
             return;
         }
     };
@@ -126,7 +126,7 @@ pub(super) async fn ensure_default_org_default_model(
                 ),
                 Ok(Err(error)) => tracing::warn!(
                     provider_id = %provider.id,
-                    %error,
+                    error = %error.with_causes(),
                     "Model sync before default model repair failed (non-fatal)"
                 ),
                 Err(_) => tracing::warn!(
@@ -149,7 +149,7 @@ pub(super) async fn ensure_default_org_default_model(
             Ok(_) => {}
             Err(error) => tracing::warn!(
                 provider_id = %provider.id,
-                %error,
+                error = %error.with_causes(),
                 "Default model repair: bootstrap failed (non-fatal)"
             ),
         }

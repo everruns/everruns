@@ -3,6 +3,7 @@ use super::service::owner_key;
 use crate::domains::common::{CommandError, Ctx};
 use crate::domains::resource_access::{self as access, AccessRecord};
 use chrono::{DateTime, Utc};
+use everruns_contracts::error_causes::LogFault as _;
 use everruns_contracts::runtime::resource_access::*;
 use everruns_contracts::runtime::{SecretBinding, credential_http::validate_name};
 use everruns_contracts::typed_id::{AgentId, SessionId};
@@ -625,9 +626,11 @@ pub async fn grants(ctx: &Ctx, id: Uuid) -> Result<Vec<ManagedResourceGrant>, Co
         .bind(ctx.org_id()).bind(id).fetch_all(ctx.db.pool()).await.map_err(error)?;
     rows.into_iter()
         .map(|v| {
-            serde_json::from_value(v).map_err(|_| {
-                CommandError::internal(anyhow::anyhow!("Invalid resource grant metadata"))
-            })
+            serde_json::from_value(v)
+                .log_fault("read resource grants")
+                .map_err(|_| {
+                    CommandError::internal(anyhow::anyhow!("Invalid resource grant metadata"))
+                })
         })
         .collect()
 }

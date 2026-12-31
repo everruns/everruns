@@ -16,6 +16,7 @@
 //! left the org has the subscription deleted. Platform Chat sessions are never
 //! announced, because they are private to their owner (TM-AGENT-017).
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -347,7 +348,7 @@ impl McpEventsService {
             })
             .await
             .map_err(|e| {
-                tracing::error!(error = %e, "Failed to store MCP event subscription");
+                tracing::error!(error = %e.with_causes(), "Failed to store MCP event subscription");
                 EventsError::internal("Failed to store the subscription")
             })?;
         Ok(Subscribed {
@@ -422,7 +423,7 @@ impl McpEventsService {
         match self.dispatch_classified(event, name, data).await {
             Ok(delivered) => delivered,
             Err(error) => {
-                tracing::warn!(error = %error, session_id = %event.session_id, "MCP event dispatch failed");
+                tracing::warn!(error = %error.with_causes(), session_id = %event.session_id, "MCP event dispatch failed");
                 0
             }
         }
@@ -601,7 +602,7 @@ impl McpEventsService {
             .as_ref()?
             .decrypt_to_string(&subscription.secret_encrypted)
             .inspect_err(
-                |error| tracing::warn!(error = %error, "Failed to decrypt MCP event secret"),
+                |error| tracing::warn!(error = %error.with_causes(), "Failed to decrypt MCP event secret"),
             )
             .ok()?;
         decode_secret(&secret).ok()

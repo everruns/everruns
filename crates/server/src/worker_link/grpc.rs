@@ -8,6 +8,7 @@
 //! (`custom_workers`), which never shared the trusted listener.
 
 use crate::domains::common::{CommandError, CommandErrorKind};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_internal_protocol::proto::CommandError as ProtoCommandError;
 
 /// Connection-level receive window. Since h2 0.4.16 a connection holds a
@@ -83,7 +84,7 @@ pub(crate) fn command_error_to_proto(error: CommandError) -> ProtoCommandError {
     let message = match &error.kind {
         CommandErrorKind::Internal(inner) => {
             // THREAT[TM-API-005]: command callers receive no internal diagnostics.
-            tracing::error!(error = %inner, "command failed");
+            tracing::error!(error = %inner.with_causes(), "command failed");
             "Internal server error".to_string()
         }
         _ => error.to_string(),

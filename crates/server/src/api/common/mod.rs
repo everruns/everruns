@@ -15,6 +15,7 @@ use axum::http::{StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Utc};
+use everruns_contracts::error_causes::WithCauses;
 use everruns_contracts::typed_id::SessionId;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -150,14 +151,14 @@ pub(crate) use impl_auth_state;
 ///
 /// Use this in handlers that return `Result<T, (StatusCode, String)>` to avoid
 /// leaking internal error details to clients.
-pub fn sanitized_internal_error(
-    context: &str,
-    error: &dyn std::fmt::Display,
+pub fn sanitized_internal_error<Kind>(
+    operation: &str,
+    error: &impl WithCauses<Kind>,
 ) -> (StatusCode, String) {
-    tracing::error!("{context}: {error}");
+    tracing::error!(operation, error = %error.with_causes(), "API operation failed");
     (
         StatusCode::INTERNAL_SERVER_ERROR,
-        "Internal server error".to_string(),
+        crate::middleware::internal_error_message(),
     )
 }
 
@@ -167,7 +168,7 @@ fn classify_anyhow_error(error: &anyhow::Error) -> Option<(StatusCode, Json<Erro
 
     if crate::errors::is_database_unique_violation(error) {
         // THREAT[TM-API-005]: Keep storage diagnostics in server logs only.
-        tracing::warn!(error = ?error, "database uniqueness conflict");
+        tracing::warn!(error = %error.with_causes(), "database uniqueness conflict");
         return Some(
             ErrorResponse::new(crate::errors::ALREADY_EXISTS_DETAIL)
                 .with_code(crate::errors::ALREADY_EXISTS_CODE)
@@ -241,7 +242,7 @@ impl<T> ApiPolicyResultExt<T> for Result<T, anyhow::Error> {
             } else if let Some(response) = classify_anyhow_error(&e) {
                 response
             } else {
-                tracing::error!(operation, error = %e, "API operation failed");
+                tracing::error!(operation, error = %e.with_causes(), "API operation failed");
                 ErrorResponse::internal_error()
             }
         })
@@ -266,7 +267,7 @@ impl<T> ApiPolicyResultExt<T> for Result<T, anyhow::Error> {
 /// // After:
 /// let agent = state.service.get(id).await.log_internal_error("get agent")?;
 /// ```
-pub trait ApiResultExt<T> {
+pub trait ApiResultExt<T, Kind> {
     /// Log the error and convert to internal server error (StatusCode only).
     ///
     /// Use this for endpoints that return `Result<T, StatusCode>`.
@@ -281,10 +282,10 @@ pub trait ApiResultExt<T> {
     ) -> Result<T, (StatusCode, Json<ErrorResponse>)>;
 }
 
-impl<T, E: std::fmt::Display> ApiResultExt<T> for Result<T, E> {
+impl<T, Kind, E: WithCauses<Kind>> ApiResultExt<T, Kind> for Result<T, E> {
     fn log_internal_error(self, operation: &str) -> Result<T, StatusCode> {
         self.map_err(|e| {
-            tracing::error!(operation, error = %e, "API operation failed");
+            tracing::error!(operation, error = %e.with_causes(), "API operation failed");
             StatusCode::INTERNAL_SERVER_ERROR
         })
     }
@@ -294,7 +295,7 @@ impl<T, E: std::fmt::Display> ApiResultExt<T> for Result<T, E> {
         operation: &str,
     ) -> Result<T, (StatusCode, Json<ErrorResponse>)> {
         self.map_err(|e| {
-            tracing::error!(operation, error = %e, "API operation failed");
+            tracing::error!(operation, error = %e.with_causes(), "API operation failed");
             ErrorResponse::internal_error()
         })
     }
@@ -418,7 +419,7 @@ pub async fn decorate_json_response_links(
     let bytes = match to_bytes(body, LINK_DECORATION_MAX_RESPONSE_BYTES as usize).await {
         Ok(bytes) => bytes,
         Err(err) => {
-            tracing::warn!(error = %err, "failed to read JSON response body for link decoration");
+            tracing::warn!(error = %err.with_causes(), "failed to read JSON response body for link decoration");
             return ErrorResponse::internal_error().into_response();
         }
     };
@@ -440,7 +441,7 @@ pub async fn decorate_json_response_links(
             Response::from_parts(parts, Body::from(body))
         }
         Err(err) => {
-            tracing::warn!(error = %err, "failed to serialize link-decorated JSON response");
+            tracing::warn!(error = %err.with_causes(), "failed to serialize link-decorated JSON response");
             Response::from_parts(parts, Body::from(bytes))
         }
     }
@@ -473,7 +474,7 @@ pub async fn decorate_pagination_links(builder: UrlBuilder, req: Request, next: 
     let bytes = match to_bytes(body, LINK_DECORATION_MAX_RESPONSE_BYTES as usize).await {
         Ok(bytes) => bytes,
         Err(err) => {
-            tracing::warn!(error = %err, "failed to read JSON response body for pagination links");
+            tracing::warn!(error = %err.with_causes(), "failed to read JSON response body for pagination links");
             return ErrorResponse::internal_error().into_response();
         }
     };
@@ -496,7 +497,7 @@ pub async fn decorate_pagination_links(builder: UrlBuilder, req: Request, next: 
             Response::from_parts(parts, Body::from(body))
         }
         Err(err) => {
-            tracing::warn!(error = %err, "failed to serialize pagination-decorated JSON response");
+            tracing::warn!(error = %err.with_causes(), "failed to serialize pagination-decorated JSON response");
             Response::from_parts(parts, Body::from(bytes))
         }
     }

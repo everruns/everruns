@@ -23,6 +23,7 @@
 // channel config, durable engine details). Error bodies tell the caller
 // what to do next, not what failed inside us.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -152,7 +153,7 @@ async fn resolve_context(state: &FcpState, target: FcpTarget) -> Result<FcpConte
                 Ok(Some(endpoint)) => endpoint,
                 Ok(None) => return Err(not_found_response()),
                 Err(err) => {
-                    tracing::error!(error = %err, "FCP endpoint lookup failed");
+                    tracing::error!(error = %err.with_causes(), "FCP endpoint lookup failed");
                     return Err(internal_error_response());
                 }
             }
@@ -403,7 +404,7 @@ async fn message(
     {
         Ok(turn) => turn,
         Err(err) => {
-            tracing::error!(error = %err, "FCP message create failed");
+            tracing::error!(error = %err.with_causes(), "FCP message create failed");
             return internal_error_response();
         }
     };
@@ -617,7 +618,7 @@ async fn resolve_conversation(
             .find_conversation(channel, &token.to_string())
             .await
             .map_err(|err| {
-                tracing::error!(error = %err, "FCP session lookup failed");
+                tracing::error!(error = %err.with_causes(), "FCP session lookup failed");
                 internal_error_response()
             })?;
         if let Some(session_id) = found {
@@ -645,7 +646,7 @@ async fn resolve_conversation(
                 // A binding whose session is gone: start over.
                 Ok(None) => {}
                 Err(err) => {
-                    tracing::error!(error = %err, "FCP session lookup failed");
+                    tracing::error!(error = %err.with_causes(), "FCP session lookup failed");
                     return Err(internal_error_response());
                 }
             }
@@ -663,7 +664,7 @@ async fn resolve_conversation(
         )
         .await
         .map_err(|err| {
-            tracing::error!(error = %err, "FCP session create failed");
+            tracing::error!(error = %err.with_causes(), "FCP session create failed");
             internal_error_response()
         })?;
     Ok(ResolvedConversation {

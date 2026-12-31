@@ -17,6 +17,7 @@
 //! - A transient refresh failure (network, 5xx) marks nothing: the next use
 //!   tries again.
 use chrono::{DateTime, Duration, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use uuid::Uuid;
 
 use super::{ActorConnectionRow, DbConnectionResolver, McpRefreshGrant, OAuthScope, Result};
@@ -168,7 +169,7 @@ impl DbConnectionResolver {
             Ok(false) => {}
             Err(error) => tracing::warn!(
                 connection_id = %row.id,
-                %error,
+                error = %error.with_causes(),
                 "Could not mark an MCP OAuth grant as needing sign-in"
             ),
         }

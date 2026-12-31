@@ -16,6 +16,7 @@ use crate::tools::Tool;
 use crate::{MCP_PROTOCOL_VERSION_2025_03, MCP_PROTOCOL_VERSION_2025_06};
 use anyhow::Result;
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::capabilities::Fact;
 use everruns_contracts::runtime::capabilities::injected::{
     InjectedCapabilityDefinition, SessionTokenClaims,
@@ -236,7 +237,7 @@ async fn dispatch(
     params: Value,
 ) -> std::result::Result<Value, (i64, String)> {
     let internal = |error: anyhow::Error| {
-        tracing::warn!(error = %error, method, "injected capability request failed");
+        tracing::warn!(error = %error.with_causes(), method, "injected capability request failed");
         (INTERNAL_ERROR, "internal error".to_string())
     };
     let definition = service.definition();

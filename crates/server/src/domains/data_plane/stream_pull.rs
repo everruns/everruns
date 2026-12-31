@@ -19,6 +19,7 @@
 //! - Health stays inline: a population too large for one record stops the
 //!   shard's reader with an error in the log rather than dropping it.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
@@ -66,7 +67,7 @@ pub async fn run(cp: ControlPlane) {
                         key,
                         tokio::spawn(async move {
                             if let Err(error) = read_shard(&cp, &row, shard, &holder).await {
-                                tracing::warn!(plane = %row.data_plane_id, shard, error = format!("{error:#}"), "data plane stream reader stopped");
+                                tracing::warn!(plane = %row.data_plane_id, shard, error = %error.with_causes(), "data plane stream reader stopped");
                             }
                         }),
                     );
@@ -74,7 +75,7 @@ pub async fn run(cp: ControlPlane) {
             }
             Err(error) => {
                 tracing::debug!(
-                    error = format!("{error:#}"),
+                    error = %error.with_causes(),
                     "data plane streams not listed"
                 )
             }
@@ -100,7 +101,7 @@ async fn shards(cp: &ControlPlane) -> anyhow::Result<Vec<(DataPlaneRow, u64)>> {
         let listed: Value = match request.send().await.and_then(|r| r.error_for_status()) {
             Ok(response) => response.json().await?,
             Err(error) => {
-                tracing::debug!(plane = %row.data_plane_id, %error, "data plane stream not served");
+                tracing::debug!(plane = %row.data_plane_id, error = %error.with_causes(), "data plane stream not served");
                 continue;
             }
         };

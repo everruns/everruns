@@ -13,6 +13,7 @@
 //! always last, so connecting an account changes Automatic from the next search
 //! without anyone editing the order.
 
+use crate::error_causes::WithCauses as _;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -412,7 +413,7 @@ pub async fn cached_web_search_settings(
     let settings = match resolver.get_web_search_settings(session_id).await {
         Ok(settings) => settings.map(std::sync::Arc::new),
         Err(error) => {
-            tracing::debug!(error = %error, "web search settings lookup failed");
+            tracing::debug!(error = %error.with_causes(), "web search settings lookup failed");
             return None;
         }
     };

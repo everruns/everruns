@@ -36,6 +36,7 @@
 //   starts from it.
 
 use chrono::{DateTime, Duration, SecondsFormat, SubsecRound, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 
 use crate::engine::error::{AgentLoopError, LlmErrorKind};
 use crate::engine::event_emitter::EventEmitter;
@@ -211,7 +212,7 @@ pub(crate) async fn schedule_check(
     let schedules = match store.list_schedules(session_id).await {
         Ok(schedules) => schedules,
         Err(error) => {
-            tracing::warn!(%session_id, %error, "credit wait: could not list schedules");
+            tracing::warn!(%session_id, error = %error.with_causes(), "credit wait: could not list schedules");
             return Wait::Unavailable;
         }
     };
@@ -261,7 +262,7 @@ pub(crate) async fn cancel_queued_checks(
         .filter(|s| is_queued_check(s, check.schedule_id))
     {
         if let Err(error) = store.cancel_schedule(session_id, schedule.id).await {
-            tracing::warn!(%session_id, %error, "credit wait: could not cancel a queued check");
+            tracing::warn!(%session_id, error = %error.with_causes(), "credit wait: could not cancel a queued check");
         }
     }
 }
@@ -275,7 +276,7 @@ pub(crate) async fn read_balance(driver: &dyn crate::engine::ChatDriver) -> Opti
     {
         Ok(status) => status,
         Err(error) => {
-            tracing::warn!(%error, "credit wait: could not read the provider balance");
+            tracing::warn!(error = %error.with_causes(), "credit wait: could not read the provider balance");
             Some(CreditStatus::Exhausted)
         }
     }
@@ -318,7 +319,7 @@ impl Record<'_> {
             data,
         );
         if let Err(error) = self.emitter.emit(request).await {
-            tracing::warn!(session_id = %self.session_id, %error, "credit shortfall: event not recorded");
+            tracing::warn!(session_id = %self.session_id, error = %error.with_causes(), "credit shortfall: event not recorded");
         }
     }
 }

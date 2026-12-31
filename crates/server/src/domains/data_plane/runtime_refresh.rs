@@ -1,6 +1,7 @@
 //! Existing sessions keep durable declarations across a fleet rollout. Refresh
 //! those bindings once, after capability negotiation, from CP-owned records.
 use super::ControlPlane;
+use everruns_contracts::error_causes::WithCauses as _;
 use futures::{StreamExt, stream};
 use std::time::Duration;
 async fn refresh_due(cp: &ControlPlane) -> anyhow::Result<()> {
@@ -22,7 +23,7 @@ async fn refresh_due(cp: &ControlPlane) -> anyhow::Result<()> {
         }).await.map_err(|_|anyhow::anyhow!("runtime definition refresh timed out")).and_then(|result|result);
         let error=result.err().map(|error|format!("{error:#}"));
         if let Err(error)=cp.db.dp_finish_runtime_refresh(&job,error.as_deref()).await {
-            tracing::warn!(session=%job.session_id,%error,"runtime refresh receipt was not saved");
+            tracing::warn!(session=%job.session_id,error = %error.with_causes(),"runtime refresh receipt was not saved");
         }
     }).await;
     }
@@ -36,7 +37,7 @@ pub(super) async fn run(cp: ControlPlane) {
     loop {
         tick.tick().await;
         if let Err(error) = refresh_due(&cp).await {
-            tracing::warn!(%error,"data plane runtime definitions not refreshed");
+            tracing::warn!(error = %error.with_causes(),"data plane runtime definitions not refreshed");
         }
     }
 }

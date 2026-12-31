@@ -34,6 +34,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post, put},
 };
+use everruns_contracts::error_causes::WithCauses;
 use everruns_contracts::typed_id::WorkspaceId;
 use everruns_core::{Caller, FileInfo, FileStat, GrepResult, Policy, SessionFile};
 use futures::StreamExt;
@@ -266,11 +267,11 @@ async fn resolve_for_write(
     workspace_access(state, org, &row).await
 }
 
-fn internal_error<E: std::fmt::Display>(e: E) -> (StatusCode, String) {
-    tracing::error!(error = %e, "workspace_files: internal error");
+fn internal_error<Kind>(e: impl WithCauses<Kind>) -> (StatusCode, String) {
+    tracing::error!(error = %e.with_causes(), "workspace_files: internal error");
     (
         StatusCode::INTERNAL_SERVER_ERROR,
-        "Internal server error".to_string(),
+        crate::middleware::internal_error_message(),
     )
 }
 
@@ -293,7 +294,7 @@ fn service_error<E: std::fmt::Display>(e: E) -> (StatusCode, String) {
         tracing::error!(error = %msg, "workspace_files: service error");
         (
             StatusCode::INTERNAL_SERVER_ERROR,
-            "Internal server error".to_string(),
+            crate::middleware::internal_error_message(),
         )
     }
 }

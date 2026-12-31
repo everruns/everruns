@@ -23,6 +23,7 @@
 // gap a crash between the generation insert and the per-call UPDATE left.
 
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::{Event, EventData, EventListener, LLM_GENERATION};
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -91,7 +92,7 @@ impl AgentTotals {
             return;
         }
         if let Err(e) = self.db.add_agent_usage_batch(&batch).await {
-            error!(error = %e, agents = batch.len(), "Failed to update agent usage; retrying next flush");
+            error!(error = %e.with_causes(), agents = batch.len(), "Failed to update agent usage; retrying next flush");
             let mut pending = self.pending.lock();
             for (agent_id, delta) in batch {
                 pending.entry(agent_id).or_default().add(&delta);
@@ -116,7 +117,7 @@ pub(crate) async fn served_by(
     let managed = match db.get_provider(org_id, id.uuid()).await {
         Ok(row) => row.is_some_and(|row| row.managed),
         Err(e) => {
-            error!(error = %e, provider_id = %id, "Failed to read provider for usage tracking");
+            error!(error = %e.with_causes(), provider_id = %id, "Failed to read provider for usage tracking");
             false
         }
     };
@@ -165,7 +166,7 @@ impl EventListener for UsageTrackingListener {
                 return;
             }
             Err(e) => {
-                error!(error = %e, "Failed to get session for usage tracking");
+                error!(error = %e.with_causes(), "Failed to get session for usage tracking");
                 return;
             }
         };
@@ -202,7 +203,7 @@ impl EventListener for UsageTrackingListener {
             )
             .await
         {
-            error!(error = %e, "Failed to insert llm_generation");
+            error!(error = %e.with_causes(), "Failed to insert llm_generation");
             return;
         }
 
@@ -221,7 +222,7 @@ impl EventListener for UsageTrackingListener {
             )
             .await
         {
-            error!(error = %e, "Failed to update session usage");
+            error!(error = %e.with_causes(), "Failed to update session usage");
         }
 
         // Agent totals (skip if no agent), written by the next flush.

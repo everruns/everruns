@@ -1,5 +1,6 @@
 //! Ownership history is diagnostic data, retained for one day in bounded batches.
 use super::cluster_jobs::ClusterJob;
+use everruns_contracts::error_causes::WithCauses as _;
 use sqlx::PgPool;
 use std::time::Duration;
 
@@ -21,7 +22,7 @@ pub fn retention_job(pool: PgPool) -> ClusterJob {
                         Ok(result) if result.rows_affected() < 10000 => break,
                         Ok(_) => {},
                         Err(error) => {
-                            tracing::error!(%error, "Actor ownership history retention failed");
+                            tracing::error!(error = %error.with_causes(), "Actor ownership history retention failed");
                             break;
                         }
                     }

@@ -27,6 +27,7 @@
 //   not on the echo of the personal agent's own message, so `wait` on a
 //   `POST` brings back the reply (spec 7.3).
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::time::Duration;
 
 use axum::{
@@ -881,7 +882,7 @@ pub(super) async fn close(
         )
         .await
         {
-            tracing::warn!(error = %err, "failed to cancel a closed Poppy conversation's turn");
+            tracing::warn!(error = %err.with_causes(), "failed to cancel a closed Poppy conversation's turn");
         }
     }
     json_response(

@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use everruns_capabilities::capabilities::personal_browser::{
     PersonalBrowserCall, PersonalBrowserCapability, PersonalBrowserExt, PersonalBrowserHost,
 };
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::personal_browser::BrowserAnswer;
 use everruns_contracts::typed_id::{OrgId, SessionId};
 use serde_json::json;
@@ -36,7 +37,7 @@ impl PersonalBrowserHost for Host {
             }
             Ok(Answer::Error { message, .. }) => Err(message),
             Err(error) => {
-                tracing::warn!(%error, "personal browser call failed");
+                tracing::warn!(error = %error.with_causes(), "personal browser call failed");
                 Err(UNAVAILABLE.into())
             }
         }

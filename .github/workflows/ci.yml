@@ -849,8 +849,10 @@ jobs:
       run: bash scripts/lib/check-integration-catalog.sh
     - name: Check no oversized file grew and no new file crossed the threshold
       run: bash scripts/lib/check-file-size.sh
-    - name: Check no file gained a log site that interpolates an error
-      run: bash scripts/lib/check-log-error-field.sh
+    - name: Check error log lines print the whole error in a field
+      run: |
+        python3 scripts/lib/check-log-error-field.py
+        bash scripts/test-log-error-field-guard.sh
     - name: Check nothing links the former docs host
       run: bash scripts/lib/check-docs-host.sh
     - name: Check runtime composition build and qualification policy

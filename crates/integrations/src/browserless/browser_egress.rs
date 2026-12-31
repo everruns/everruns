@@ -22,6 +22,7 @@
 //! fails, which keeps the persistent browser fail-closed between tool calls.
 //! WebSockets bypass `Fetch`; they also go to the dead proxy and fail.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -185,9 +186,8 @@ impl BrowserEgress {
                 .redirect(reqwest::redirect::Policy::none())
                 .dns_resolver(Arc::new(SsrfGuardResolver::system()))
                 .build()
-                .map_err(|error| {
-                    tracing::error!(error = %error, "failed to build guarded browser egress client");
-                    error
+                .inspect_err(|error| {
+                    tracing::error!(error = %error.with_causes(), "failed to build guarded browser egress client");
                 })
                 .ok()
         });

@@ -1,5 +1,6 @@
 //! Advisory title generation outside the turn path, using org-scoped models.
 //! THREAT[TM-LLM-050]: untrusted transcript data, bounded admission, exact tenant credentials.
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -349,7 +350,7 @@ impl EventListener for AutomaticSessionTitlesListener {
         tokio::spawn(async move {
             let _permit = permit;
             if let Err(error) = listener.generate_for_turn(session_id, sequence).await {
-                tracing::debug!(%session_id, %error, "automatic title not generated");
+                tracing::debug!(%session_id, error = %error.with_causes(), "automatic title not generated");
             }
         });
     }

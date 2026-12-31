@@ -12,6 +12,8 @@
 //! while `Err` means the catalog request itself failed.
 
 #[cfg(feature = "http")]
+use crate::error_causes::WithCauses as _;
+#[cfg(feature = "http")]
 use crate::http_transport::HttpClient;
 use chrono::{DateTime, Utc};
 
@@ -464,7 +466,7 @@ pub async fn list_openai_compatible_models_best_effort(
     match list_openai_compatible_models(endpoint).await {
         Ok(models) => models.filter(|models| !models.is_empty()),
         Err(error) => {
-            tracing::debug!(%error, "endpoint serves no OpenAI-compatible model listing");
+            tracing::debug!(error = %error.with_causes(), "endpoint serves no OpenAI-compatible model listing");
             None
         }
     }

@@ -5,6 +5,7 @@
 // Advisory only, on-demand: the Analyze action triggers these; they never
 // run implicitly with preview.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -393,7 +394,7 @@ pub async fn run_llm_checks(
         match result {
             Ok(batch) => findings.extend(batch),
             Err(e) => {
-                tracing::warn!(error = %e, "agent analysis checker failed");
+                tracing::warn!(error = %e.with_causes(), "agent analysis checker failed");
                 errors.push(e);
             }
         }
@@ -609,7 +610,7 @@ pub async fn run_custom_nl_rules(
         match result {
             Ok(Some(finding)) => findings.push(finding),
             Ok(None) => {}
-            Err(e) => tracing::warn!(error = %e, "custom NL rule failed"),
+            Err(e) => tracing::warn!(error = %e.with_causes(), "custom NL rule failed"),
         }
     }
     findings

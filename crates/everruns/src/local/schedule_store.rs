@@ -16,6 +16,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 use everruns_contracts::error::{AgentLoopError, Result};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::events::EventData;
 use everruns_contracts::typed_id::{PrincipalId, ScheduleId, SessionId};
 use everruns_core::host::EventLog;
@@ -166,7 +167,7 @@ impl LocalScheduleStore {
                         schedule.updated_at = Utc::now();
                     }
                     Err(error) => {
-                        tracing::warn!(schedule_id = %schedule.id, error = %error, "Local recurring schedule could not be migrated for execution");
+                        tracing::warn!(schedule_id = %schedule.id, error = %error.with_causes(), "Local recurring schedule could not be migrated for execution");
                     }
                 }
             }
@@ -642,7 +643,7 @@ impl LocalScheduleStore {
             let timers = match journal::read_timers(log.as_ref(), session_id).await {
                 Ok(timers) => timers,
                 Err(error) => {
-                    tracing::warn!(%session_id, %error, "Skipping schedule reconcile for a session whose log could not be read");
+                    tracing::warn!(%session_id, error = %error.with_causes(), "Skipping schedule reconcile for a session whose log could not be read");
                     continue;
                 }
             };

@@ -1,5 +1,6 @@
 //! Store-backed command context and completion implementation.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -200,7 +201,7 @@ impl StoreCommandHost {
         {
             Ok(map) => map,
             Err(e) => {
-                tracing::warn!("Failed to resolve file attachments: {e}");
+                tracing::warn!(error = %e.with_causes(), "Failed to resolve file attachments");
                 HashMap::new()
             }
         }

@@ -2,6 +2,7 @@
 
 use axum::Json;
 use axum::http::StatusCode;
+use everruns_contracts::error_causes::WithCauses as _;
 
 use super::{
     ApiError, InteractionPayload, SlackState, ack, respond_ephemeral, respond_private_resolution,
@@ -41,7 +42,7 @@ pub(super) async fn handle_permission_action(
             return Ok(ack());
         }
         Err(error) => {
-            tracing::error!(ingress_id = %ingress_id, %error, "Failed to load session for Slack permission click");
+            tracing::error!(ingress_id = %ingress_id, error = %error.with_causes(), "Failed to load session for Slack permission click");
             return Err(ErrorResponse::new("Internal server error")
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR));
         }

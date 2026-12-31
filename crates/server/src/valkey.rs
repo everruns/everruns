@@ -16,6 +16,7 @@
 //   ClusterIP can blackhole the old socket without a RST).
 
 use anyhow::{Context, Result};
+use everruns_contracts::error_causes::WithCauses as _;
 use fred::interfaces::{KeysInterface, LuaInterface};
 use fred::prelude::*;
 use fred::types::config::UnresponsiveConfig;
@@ -140,7 +141,7 @@ impl ValkeyClient {
                 // stopped enforcing: bounded, never dropped (EVE-1328).
                 everruns_core::report_repeated_failure!(
                     error,
-                    error = %e,
+                    error = %e.with_causes(),
                     key = %key,
                     "Valkey rate limit check failed"
                 );
@@ -178,7 +179,7 @@ impl ValkeyClient {
             Err(e) => {
                 everruns_core::report_repeated_failure!(
                     error,
-                    error = %e,
+                    error = %e.with_causes(),
                     key = %key,
                     "Valkey nonce SET NX failed"
                 );

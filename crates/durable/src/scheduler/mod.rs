@@ -18,6 +18,7 @@ pub use ensure::{
     next_trigger_after,
 };
 
+use crate::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -153,7 +154,7 @@ impl DurableScheduler {
         };
 
         if let Err(e) = self.store.register_scheduler_instance(instance_info).await {
-            error!(error = %e, "failed to register scheduler instance");
+            error!(error = %e.with_causes(), "failed to register scheduler instance");
         }
 
         let mut poll_interval = tokio::time::interval(self.config.poll_interval);
@@ -176,7 +177,7 @@ impl DurableScheduler {
                 }
                 _ = heartbeat_interval.tick() => {
                     if let Err(e) = self.send_heartbeat().await {
-                        warn!(error = %e, "failed to send heartbeat");
+                        warn!(error = %e.with_causes(), "failed to send heartbeat");
                     }
                 }
             }
@@ -188,7 +189,7 @@ impl DurableScheduler {
             .deregister_scheduler_instance(&self.instance_id)
             .await
         {
-            warn!(error = %e, "failed to deregister scheduler instance");
+            warn!(error = %e.with_causes(), "failed to deregister scheduler instance");
         }
 
         info!("scheduler stopped");
@@ -212,7 +213,7 @@ impl DurableScheduler {
                 error!(
                     schedule_id = %schedule.id,
                     schedule_name = %schedule.name,
-                    error = %e,
+                    error = %e.with_causes(),
                     "failed to trigger schedule"
                 );
             }
@@ -311,7 +312,7 @@ impl DurableScheduler {
                 self.store.update_next_trigger(schedule.id, next).await?;
 
                 warn!(
-                    error = %e,
+                    error = %e.with_causes(),
                     next_trigger = %next,
                     "schedule trigger failed"
                 );

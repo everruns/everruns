@@ -20,6 +20,7 @@ use crate::auth::mcp_client_policy::org_refusal_text;
 use crate::storage::{
     OAUTH_GRANT_ACCESS_READ_AND_RUN, OAUTH_GRANT_ACCESS_READ_ONLY, OAuthGrantRow,
 };
+use everruns_contracts::error_causes::LogFault as _;
 
 /// The read-only scope.
 pub(super) const SCOPE_READ: &str = "mcp:read";
@@ -67,7 +68,7 @@ pub(super) async fn consent_choices(
         .mcp_client_org_refusals(user.id, &client.client_id, &client.source, &org_ids)
         .await
         .map_err(|error| {
-            tracing::error!(%error, "MCP client org policy lookup failed");
+            tracing::error!(error = %error.with_causes(), "MCP client org policy lookup failed");
             AuthError::internal("Failed to start authorization")
         })?;
     let orgs = user
@@ -202,12 +203,14 @@ pub(super) async fn decide(
         .db
         .get_oauth_client_by_client_id(client_id)
         .await
+        .log_fault("get oauth client by client id")
         .map_err(|_| AuthError::internal("Failed to record authorization"))?
         .ok_or_else(|| AuthError::unauthorized("Invalid client_id"))?;
     let refused = state
         .db
         .mcp_client_org_refusals(user.id, client_id, &client.source, &allowed)
         .await
+        .log_fault("mcp client org refusals")
         .map_err(|_| AuthError::internal("Failed to record authorization"))?;
     if !refused.is_empty() {
         return Err(AuthError::bad_request(

@@ -1,5 +1,6 @@
 use async_trait::async_trait;
 use everruns_contracts::driver_helpers::shared_request_http_client;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::llm_retry::{LlmRetryConfig, is_transient_error};
 use everruns_contracts::{EmbedRequest, EmbedResponse, EmbeddingsDriver, EmbeddingsDriverError};
 use serde::{Deserialize, Serialize};
@@ -129,7 +130,7 @@ impl EmbeddingsDriver for OpenAIEmbeddingsDriver {
             tracing::warn!(
                 attempt,
                 backoff_secs = backoff.as_secs_f64(),
-                error = %transient_err,
+                error = %transient_err.with_causes(),
                 "embeddings request transient failure; retrying"
             );
             tokio::time::sleep(backoff).await;

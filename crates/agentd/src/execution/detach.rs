@@ -23,6 +23,7 @@
 //! - Settling the last record of a session makes it runnable: the turn
 //!   resumes with every call settled and goes on to its next reason.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -317,7 +318,7 @@ impl Runner {
                 // The session is gone or moved: its records went with it.
                 Err(AgentLoopError::SessionNotFound(_)) => Vec::new(),
                 Err(error) => {
-                    tracing::warn!(%session, %error, "renewing detached tool calls failed");
+                    tracing::warn!(%session, error = %error.with_causes(), "renewing detached tool calls failed");
                     continue;
                 }
             };
@@ -351,7 +352,7 @@ impl Runner {
                     holder: runner.holder.clone(),
                 };
                 if let Err(error) = runner.propose(session, op).await {
-                    tracing::warn!(%session, %error, "settling a detached call failed; its record expires and the turn resumes");
+                    tracing::warn!(%session, error = %error.with_causes(), "settling a detached call failed; its record expires and the turn resumes");
                 }
             }
             runner.calls.lock().remove(&task_key);
@@ -376,7 +377,7 @@ impl Runner {
                     calls,
                 };
                 if let Err(error) = runner.propose(session, op).await {
-                    tracing::debug!(%session, %error, "dropping detached calls failed; they expire");
+                    tracing::debug!(%session, error = %error.with_causes(), "dropping detached calls failed; they expire");
                 }
             });
         }
@@ -463,7 +464,7 @@ impl ToolDetacher for ActivationDetacher {
             lease: Some(self.lease.clone()),
         };
         if let Err(error) = self.runner.propose(self.session, op).await {
-            tracing::warn!(session = %self.session, %error, "a tool call could not detach; it stays with its turn");
+            tracing::warn!(session = %self.session, error = %error.with_causes(), "a tool call could not detach; it stays with its turn");
             return None;
         }
         // Held from here, so renewals cover it; only after its record

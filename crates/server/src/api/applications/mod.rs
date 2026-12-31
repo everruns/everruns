@@ -11,6 +11,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     routing::{get, post},
 };
+use everruns_contracts::error_causes::WithCauses;
 use everruns_contracts::typed_id::ApplicationId;
 use serde_json::{Value, json};
 pub(crate) mod collaboration;
@@ -446,8 +447,8 @@ async fn application_manifest(
         json!({"name":row.name,"description":row.description,"resources":resources,"actor_id":account.id,"public_url":public_url(&row.slug)}),
     ))
 }
-fn internal(error: impl std::fmt::Display) -> StatusCode {
-    tracing::error!(%error,"Application operation failed");
+fn internal<Kind>(error: impl WithCauses<Kind>) -> StatusCode {
+    tracing::error!(error = %error.with_causes(),"Application operation failed");
     StatusCode::INTERNAL_SERVER_ERROR
 }
 fn command_error(error: CommandError) -> StatusCode {

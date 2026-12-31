@@ -22,6 +22,7 @@ mod events;
 #[cfg(test)]
 mod events_tests;
 
+use everruns_contracts::error_causes::WithCauses as _;
 use mrtr::{MrtrRequest, request_with_inputs, resolve_input_required, validate_tool_consent_scope};
 
 use crate::mcp::auth::McpCredential;
@@ -181,7 +182,7 @@ async fn send_raw_bounded(
     let (validated_url, resolved_addrs) = match controller_url(url) {
         Some(url) => (url, Vec::new()),
         None => validate_url_dns_pinned(url).await.map_err(|e| {
-            tracing::warn!(url = %url, error = %e, "Blocked MCP request: URL failed SSRF validation");
+            tracing::warn!(url = %url, error = %e.with_causes(), "Blocked MCP request: URL failed SSRF validation");
             anyhow!("MCP server URL blocked: {}", e)
         })?,
     };

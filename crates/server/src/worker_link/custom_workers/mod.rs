@@ -1,6 +1,7 @@
 //! Customer-hosted execution is a separate trust boundary, not a flavor of
 //! `Caller::internal`. Never add a forwarding catch-all to the trusted service.
 
+use everruns_contracts::error_causes::WithCauses;
 use std::{sync::Arc, time::Duration};
 
 use everruns_contracts::typed_id::SessionId;
@@ -32,8 +33,8 @@ struct Deployment {
     agent_id: uuid::Uuid,
 }
 
-fn unavailable(error: impl std::fmt::Display) -> Status {
-    tracing::error!(%error, "custom worker storage operation failed");
+fn unavailable<Kind>(error: impl WithCauses<Kind>) -> Status {
+    tracing::error!(error = %error.with_causes(), "custom worker storage operation failed");
     Status::internal("Custom worker storage unavailable")
 }
 

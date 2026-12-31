@@ -25,6 +25,7 @@ use super::{AGENT_MANAGE, AGENT_VIEW, packages, queries};
 use crate::domains::common::*;
 use crate::storage::{AgentSourceRow, transaction};
 use chrono::{DateTime, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::{ActorId, AgentId};
 use everruns_core::Caller;
 use everruns_core::agent_package::{AgentPackage, Format};
@@ -1049,7 +1050,7 @@ pub fn source_sync_job(template: Ctx) -> crate::background::cluster_jobs::Cluste
                         let template = template.clone();
                         async move {
                             if let Err(error) = reconcile_one(&template).await {
-                                tracing::error!(%error, "Could not reconcile Agent source");
+                                tracing::error!(error = %error.with_causes(), "Could not reconcile Agent source");
                             }
                         }
                     })

@@ -19,6 +19,7 @@
 // concurrency and byte caps (429), then resolve and refuse non-public
 // addresses (403), then connect (502).
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
 use std::sync::Arc;
@@ -80,7 +81,7 @@ impl Proxy {
                 Ok(accepted) => accepted,
                 Err(err) => {
                     // Usually EMFILE; back off instead of spinning.
-                    tracing::warn!(error = %err, "egress proxy accept failed");
+                    tracing::warn!(error = %err.with_causes(), "egress proxy accept failed");
                     tokio::time::sleep(Duration::from_millis(50)).await;
                     continue;
                 }
@@ -125,7 +126,7 @@ impl Proxy {
                     host = %request.host,
                     port = request.port,
                     decision = "unauthenticated",
-                    reason = %err,
+                    reason = %err.with_causes(),
                     "egress request refused"
                 );
                 let _ = reply_407(&mut client, err).await;

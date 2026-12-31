@@ -16,6 +16,7 @@
 //
 // See `crate::github_apps` for the flow and THREAT[TM-GHAPP-*].
 
+use everruns_contracts::error_causes::WithCauses as _;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -553,10 +554,12 @@ pub(crate) async fn disconnect_identity(
                     .delete_installation(&credentials, installation_id)
                     .await
                 {
-                    tracing::warn!(error = %err, app_id = app.app_id, "GitHub uninstall failed");
+                    tracing::warn!(error = %err.with_causes(), app_id = app.app_id, "GitHub uninstall failed");
                 }
             }
-            Err(err) => tracing::warn!(error = %err, "GitHub App key unavailable for uninstall"),
+            Err(err) => {
+                tracing::warn!(error = %err.with_causes(), "GitHub App key unavailable for uninstall")
+            }
         }
     }
 

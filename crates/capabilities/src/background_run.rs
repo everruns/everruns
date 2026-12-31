@@ -17,6 +17,7 @@
 //! bound concurrent detached runs, and `subagents` shares the same permits so
 //! every background path goes through one gate.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -601,7 +602,7 @@ impl Tool for SpawnBackgroundTool {
                                 tracing::warn!(
                                     session_id = %context.session_id,
                                     schedule_id = %schedule.id,
-                                    error = %e,
+                                    error = %e.with_causes(),
                                     "Failed to create monitor task for schedule (best-effort)"
                                 );
                             }
@@ -794,7 +795,7 @@ impl Tool for SpawnBackgroundTool {
             if let Err(err) = finalize_result {
                 tracing::warn!(
                     run_id = run_id_for_task,
-                    error = %err,
+                    error = %err.with_causes(),
                     "Background run finalization failed"
                 );
             }
@@ -1421,7 +1422,7 @@ async fn reattach_background_run_with_registry(
         if let Err(err) = finalize_result {
             tracing::warn!(
                 run_id = run_id_for_log,
-                error = %err,
+                error = %err.with_causes(),
                 "Background run re-attach finalization failed"
             );
         }

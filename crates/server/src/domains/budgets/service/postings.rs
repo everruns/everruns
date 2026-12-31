@@ -84,7 +84,7 @@ impl BudgetService {
         rated: &RatedCost,
     ) {
         if let Err(error) = self.try_post_cost(ctx, meter_source, rated).await {
-            error!(journal_id = %ctx.journal_id, %error, "Failed to write cost posting");
+            error!(journal_id = %ctx.journal_id, error = %error.with_causes(), "Failed to write cost posting");
         }
     }
 
@@ -139,7 +139,7 @@ impl BudgetService {
         {
             Ok(b) => b,
             Err(e) => {
-                error!(org_id = ctx.org_id, error = %e, "Failed to fetch usage policies");
+                error!(org_id = ctx.org_id, error = %e.with_causes(), "Failed to fetch usage policies");
                 return;
             }
         };
@@ -212,7 +212,7 @@ impl BudgetService {
                 Err(e) => {
                     // The (journal, budget, currency, meter_source) index
                     // refuses a second debit of the same usage.
-                    debug!("Usage policy debit not recorded: {}", e);
+                    debug!(error = %e.with_causes(), "Usage policy debit not recorded");
                     continue;
                 }
             };
@@ -342,7 +342,7 @@ impl BudgetService {
             BudgetAction::Stop { message } => {
                 warn!(budget_id = %budget.id, balance = budget.balance, reason = %message, "Usage policy stop reached");
                 if let Err(e) = self.db.set_budget_status(budget.id, "exhausted").await {
-                    error!(budget_id = %budget.id, error = %e, "Failed to set budget exhausted");
+                    error!(budget_id = %budget.id, error = %e.with_causes(), "Failed to set budget exhausted");
                 }
             }
         }
@@ -373,14 +373,14 @@ impl BudgetService {
             Ok(true) => {}
             Ok(false) => return,
             Err(error) => {
-                warn!(budget_id = %budget.id, error = %error, "Failed to record a usage policy notice");
+                warn!(budget_id = %budget.id, error = %error.with_causes(), "Failed to record a usage policy notice");
                 return;
             }
         }
         let recipients = match self.db.org_owner_and_admin_ids(budget.org_id).await {
             Ok(ids) => ids,
             Err(error) => {
-                warn!(org_id = budget.org_id, error = %error, "Failed to list who to notify");
+                warn!(org_id = budget.org_id, error = %error.with_causes(), "Failed to list who to notify");
                 return;
             }
         };
@@ -419,7 +419,7 @@ impl BudgetService {
                 }),
             };
             if let Err(error) = self.db.create_notification(row).await {
-                warn!(error = %error, "Failed to notify about a usage policy step");
+                warn!(error = %error.with_causes(), "Failed to notify about a usage policy step");
             }
         }
     }
@@ -768,7 +768,7 @@ impl BudgetService {
             {
                 Ok(journal) => journal,
                 Err(error) => {
-                    debug!(error = %error, "Sandbox span already metered");
+                    debug!(error = %error.with_causes(), "Sandbox span already metered");
                     continue;
                 }
             };

@@ -1,5 +1,6 @@
 //! Tool outcomes shared by runtimes and provider services.
 
+use crate::error_causes::{Causes, WithCauses};
 use crate::tool_types::{
     ConnectionRequired, ConnectionRequiredSubject, ToolResult, ToolResultImage,
 };
@@ -400,17 +401,20 @@ impl ToolInternalError {
         }
     }
 
+    /// The message followed by its causes, for logs.
     pub fn chain_string(&self) -> String {
-        let mut parts = vec![self.message.clone()];
-        let mut current = <Self as std::error::Error>::source(self);
-        while let Some(source) = current {
-            let message = source.to_string();
-            if parts.last() != Some(&message) {
-                parts.push(message);
-            }
-            current = source.source();
+        self.with_causes().to_string()
+    }
+}
+
+/// Helpers shared by several tools fail with the tool result itself.
+impl WithCauses<ToolExecutionResult> for ToolExecutionResult {
+    fn with_causes(&self) -> Causes<'_> {
+        match self {
+            Self::InternalError(error) => error.with_causes(),
+            Self::ToolError(message) => message.with_causes(),
+            other => Causes::text(format!("{other:?}")),
         }
-        parts.join(": ")
     }
 }
 

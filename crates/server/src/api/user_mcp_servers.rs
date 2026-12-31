@@ -19,6 +19,7 @@ use axum::{
     http::StatusCode,
     routing::get,
 };
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::McpServerId;
 use everruns_core::McpToolLabel;
 
@@ -97,7 +98,7 @@ fn error(e: UserMcpServerError) -> ApiError {
         UserMcpServerError::NotFound => StatusCode::NOT_FOUND,
         UserMcpServerError::Conflict(_) => StatusCode::CONFLICT,
         UserMcpServerError::Internal(err) => {
-            tracing::error!(error = %err, "user MCP server request failed");
+            tracing::error!(error = %err.with_causes(), "user MCP server request failed");
             return ErrorResponse::new("User MCP servers unavailable")
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR);
         }

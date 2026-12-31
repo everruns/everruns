@@ -32,6 +32,7 @@ pub mod revisions;
 mod revisions_tests;
 pub mod snapshot;
 
+use everruns_contracts::error_causes::WithCauses as _;
 use serde_json::Value;
 
 use crate::domains::common::{CommandError, CommandMeta, Ctx};
@@ -310,7 +311,7 @@ impl PendingChange {
             Err(error) => {
                 // Context is guidance, not a lock: failing to read it must not
                 // block the change, unless the caller asked to be held to it.
-                tracing::warn!(error = %error, "manager context read failed");
+                tracing::warn!(error = %error.with_causes(), "manager context read failed");
                 if self.intent.context_revision.is_some() {
                     return Err(CommandError::internal(error));
                 }
@@ -481,7 +482,7 @@ impl PendingChange {
                 }
             }
             if let Err(error) = recorded {
-                tracing::error!(command, atomic, error = %error, "entity history write failed");
+                tracing::error!(command, atomic, error = %error.with_causes(), "entity history write failed");
                 metrics::counter!(crate::metrics_names::ENTITY_HISTORY_WRITE_FAILURES).increment(1);
                 if atomic {
                     return Err(CommandError::internal(error.context(
@@ -492,7 +493,7 @@ impl PendingChange {
             if let Some(key) = orphaned_context
                 && let Err(error) = ctx.db.delete_manager_context(&key).await
             {
-                tracing::warn!(command, error = %error, "manager context cleanup failed");
+                tracing::warn!(command, error = %error.with_causes(), "manager context cleanup failed");
                 if atomic {
                     return Err(CommandError::internal(error));
                 }

@@ -30,6 +30,8 @@ pub type HttpBody = Pin<Box<dyn Stream<Item = Result<Bytes, HttpError>> + Send>>
 pub struct HttpError {
     message: String,
     transient: bool,
+    /// What the network library reported underneath, for logs only.
+    source: Option<Box<dyn std::error::Error + Send + Sync>>,
 }
 
 impl HttpError {
@@ -39,12 +41,13 @@ impl HttpError {
         Self {
             message: message.into(),
             transient,
+            source: None,
         }
     }
 }
 
 /// The two retry decisions needed at the HTTP boundary.
-pub trait TransportFailure: std::fmt::Display {
+pub trait TransportFailure: std::error::Error {
     fn retry_send(&self) -> bool;
     fn reconnect(&self) -> bool;
 }
@@ -228,7 +231,13 @@ mod native {
     impl From<reqwest::Error> for HttpError {
         fn from(error: reqwest::Error) -> Self {
             let transient = error.reconnect();
-            Self::new(error.without_url().to_string(), transient)
+            let error = error.without_url();
+            let message = error.to_string();
+            Self {
+                message,
+                transient,
+                source: Some(Box::new(error)),
+            }
         }
     }
     impl HttpStatus for reqwest::Response {

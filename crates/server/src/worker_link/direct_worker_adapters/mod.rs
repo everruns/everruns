@@ -6,6 +6,7 @@ pub(crate) mod engine_sessions;
 pub mod files;
 mod image_store;
 mod internal_commands;
+use everruns_contracts::error_causes::WithCauses as _;
 use image_store::DirectImageArtifactStore;
 mod data_plane_maintenance;
 mod data_plane_tasks;
@@ -149,7 +150,7 @@ impl DirectWorkerAdapters {
 
         let retriever = crate::storage::DbMessageRetriever::new(self.db.clone());
         let mut messages = retriever.load_filtered(query).await.map_err(|error| {
-            tracing::error!("Failed to load bounded turn messages: {error}");
+            tracing::error!(error = %error.with_causes(), "Failed to load bounded turn messages");
             store_error("Failed to load messages")
         })?;
         message_filters.apply_post_load_filters(&mut messages);
@@ -426,7 +427,9 @@ impl WorkerAdapters for DirectWorkerAdapters {
         self.db
             .set_session_status(org_id, id, status)
             .await
-            .inspect_err(|e| tracing::error!("Failed to update session status: {e}"))
+            .inspect_err(
+                |e| tracing::error!(error = %e.with_causes(), "Failed to update session status"),
+            )
             .map_err(|_| store_error("Failed to update session status"))?;
         if status == "waiting_for_tool_results" {
             let store = self.workflow_store.as_deref();
@@ -453,7 +456,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
             .update_session(org_id, session_id_typed, update)
             .await
             .map_err(|e| {
-                tracing::error!(error = %e, "Failed to update session title");
+                tracing::error!(error = %e.with_causes(), "Failed to update session title");
                 store_error("Failed to update session title")
             })?;
 
@@ -489,7 +492,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
             .list_message_events(session_id)
             .await
             .map_err(|e| {
-                tracing::error!(error = %e, "Failed to load message events");
+                tracing::error!(error = %e.with_causes(), "Failed to load message events");
                 store_error("Failed to load messages")
             })?;
 
@@ -558,7 +561,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
             .resolve_model(org_id, model_id)
             .await
             .map_err(|e| {
-                tracing::error!(error = %e, "Failed to resolve model");
+                tracing::error!(error = %e.with_causes(), "Failed to resolve model");
                 store_error("Failed to resolve model")
             })?;
 
@@ -571,7 +574,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
             .resolve_default_model(org_id)
             .await
             .map_err(|e| {
-                tracing::error!(error = %e, "Failed to resolve default model");
+                tracing::error!(error = %e.with_causes(), "Failed to resolve default model");
                 store_error("Failed to resolve default model")
             })?;
 
@@ -608,7 +611,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
             .resolve_runtime_provider_config(org_id, provider.as_str())
             .await
             .map_err(|error| {
-                tracing::error!(%error, "Failed to resolve provider");
+                tracing::error!(error = %error.with_causes(), "Failed to resolve provider");
                 store_error("Failed to resolve provider")
             })?;
         Ok(resolved.map(|value| provider_config::into_config(provider.clone(), value)))
@@ -620,7 +623,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
 
     async fn resolve_image(&self, org_id: i64, image_id: Uuid) -> Result<Option<ResolvedImage>> {
         let image_row = self.db.get_image(org_id, image_id).await.map_err(|e| {
-            tracing::error!(error = %e, "Failed to get image");
+            tracing::error!(error = %e.with_causes(), "Failed to get image");
             store_error("Failed to get image")
         })?;
 
@@ -657,7 +660,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
         let mut result = HashMap::new();
         for &file_id in file_ids {
             let file_row = self.db.get_file(org_id, file_id).await.map_err(|e| {
-                tracing::error!(error = %e, "Failed to get file");
+                tracing::error!(error = %e.with_causes(), "Failed to get file");
                 store_error("Failed to get file")
             })?;
             if let Some(row) = file_row {
@@ -867,7 +870,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
             .resolve_by_prefix(&Caller::internal(org_id), server_prefix)
             .await
             .map_err(|e| {
-                tracing::error!(error = %e, "Failed to resolve MCP server");
+                tracing::error!(error = %e.with_causes(), "Failed to resolve MCP server");
                 store_error(format!("Failed to get MCP server: {}", e))
             })?
             .ok_or_else(|| store_error(format!("MCP server not found: {}", server_prefix)))?;
@@ -934,7 +937,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
         let (agent, org_mcp_tool_definitions) = if let Some(agent_id) = session.agent_id {
             let agent_row = self.db.get_agent_config(org_id, agent_id).await;
             let agent_row = agent_row.map_err(|e| {
-                tracing::error!(error = %e, "Failed to get agent");
+                tracing::error!(error = %e.with_causes(), "Failed to get agent");
                 store_error("Failed to get agent")
             })?;
 
@@ -975,7 +978,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
                 .await;
 
             if let Err(error) = validate_effective_mcp_servers(&effective) {
-                tracing::warn!(error = %error, "Invalid scoped MCP server config, skipping");
+                tracing::warn!(error = %error.with_causes(), "Invalid scoped MCP server config, skipping");
                 vec![]
             } else {
                 let egress = self.egress_service.clone().unwrap_or_else(|| {
@@ -996,7 +999,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
                 {
                     Ok(definitions) => definitions,
                     Err(error) => {
-                        tracing::warn!(error = %error, "Failed to build scoped MCP tool definitions");
+                        tracing::warn!(error = %error.with_causes(), "Failed to build scoped MCP tool definitions");
                         vec![]
                     }
                 }

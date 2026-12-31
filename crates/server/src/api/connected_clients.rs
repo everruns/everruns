@@ -22,6 +22,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     routing::{delete, get, put},
 };
+use everruns_contracts::error_causes::WithCauses as _;
 use std::net::SocketAddr;
 use uuid::Uuid;
 
@@ -55,7 +56,7 @@ pub fn routes(state: ApiState) -> Router {
 }
 
 fn internal(context: &str, error: anyhow::Error) -> ApiError {
-    tracing::error!(%error, "{context}");
+    tracing::error!(error = %error.with_causes(), "{context}");
     ErrorResponse::new("Connected AI clients unavailable")
         .into_response(StatusCode::INTERNAL_SERVER_ERROR)
 }

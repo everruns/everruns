@@ -38,6 +38,7 @@ use crate::{
 use async_trait::async_trait;
 use everruns_contracts::CapabilityRef;
 use everruns_contracts::driver_registry::DriverRegistry;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::tool_types::ToolDefinition;
 use everruns_contracts::typed_id::{AgentId, HarnessId, MessageId, ModelId, SessionId, TurnId};
 use everruns_contracts::user_facing_error::{ErrorDisclosure, UserFacingError};
@@ -790,7 +791,7 @@ impl PromptHooks {
     ) -> Option<Self> {
         let (configs, root) = lifecycle_session(adapter, phase.org_id, phase.session_id, input.harness_id, input.agent_id)
             .await.inspect_err(|error| {
-                warn!(session_id = %phase.session_id, %error, "failed to resolve user_prompt_submit hooks");
+                warn!(session_id = %phase.session_id, error = %error.with_causes(), "failed to resolve user_prompt_submit hooks");
             }).ok()?;
         Self::new(
             adapter,
@@ -893,7 +894,7 @@ pub(super) async fn portable_stop_hooks<A: RuntimeHostAdapter>(
     )
     .await
     .inspect_err(|error| {
-        warn!(session_id = %drive.session_id, %error, "failed to resolve stop hooks");
+        warn!(session_id = %drive.session_id, error = %error.with_causes(), "failed to resolve stop hooks");
     })
     .ok()?;
     if !root

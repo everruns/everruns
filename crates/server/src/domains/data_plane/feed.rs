@@ -2,6 +2,7 @@
 //! after the inbox and cursor commit; per-org core/effect workers own retry.
 //! External effects never run on the acknowledgment or monetary transaction.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -448,7 +449,7 @@ pub(super) async fn store_health(
         cp.db.monitoring_record_shard_report(&report).await?
     };
     if !stored {
-        tracing::debug!(source = %batch.source, "shard minute already reported");
+        tracing::debug!(source = %batch.source.with_causes(), "shard minute already reported");
     }
     Ok(())
 }

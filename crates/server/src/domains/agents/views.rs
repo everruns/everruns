@@ -2,6 +2,7 @@
 
 use super::{AGENT_MANAGE, AGENT_VIEW};
 use crate::domains::common::*;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::AgentId;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -286,14 +287,14 @@ impl Command for ReplaceAgentView {
             .ok_or_else(|| CommandError::conflict("The view changed. Reload it before saving."))?;
         if let Err(error) = crate::domains::data_plane::event_tap::sync(&ctx.db, ctx.org_id()).await
         {
-            tracing::warn!(%error, org_id = ctx.org_id(), "Could not refresh the Agent view event tap");
+            tracing::warn!(error = %error.with_causes(), org_id = ctx.org_id(), "Could not refresh the Agent view event tap");
         }
         if let Err(error) = ctx
             .db
             .enqueue_engine_agent_publish(ctx.org_id(), Some(agent.id.uuid()), None, "agent_view")
             .await
         {
-            tracing::warn!(%error, agent_id = %agent.id, "Could not refresh the Agent view descriptor");
+            tracing::warn!(error = %error.with_causes(), agent_id = %agent.id, "Could not refresh the Agent view descriptor");
         }
         Ok(AgentViewSettings { revision, view })
     }

@@ -70,6 +70,7 @@
 //!   toward the poison guard). The driven turn is not bounded here: a long
 //!   tool call or model stream is legitimate progress, with its own timeouts.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::rt::Instant;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -360,7 +361,7 @@ impl Lease {
                 self.lost.send_replace(true);
             }
             Err(error) => {
-                tracing::warn!(session_id = %self.session_id, error = %error, "Recording a resumed turn's progress failed");
+                tracing::warn!(session_id = %self.session_id, error = %error.with_causes(), "Recording a resumed turn's progress failed");
             }
         }
     }
@@ -492,7 +493,7 @@ impl Lease {
                 tracing::info!(session_id = %self.session_id, forgiven, "Lease lost to slow renewals; the holder is alive");
             }
             Ok(Err(error)) => {
-                tracing::warn!(session_id = %self.session_id, error = %error, "Reporting a lease lost to slow renewals failed");
+                tracing::warn!(session_id = %self.session_id, error = %error.with_causes(), "Reporting a lease lost to slow renewals failed");
             }
             Err(_) => {
                 tracing::warn!(session_id = %self.session_id, "Reporting a lease lost to slow renewals timed out");
@@ -795,7 +796,7 @@ pub(crate) async fn renew_loop(lease: Arc<Lease>, poke: Arc<Notify>, epoch: Inst
                 tracing::warn!(
                     session_id = %lease.session_id,
                     since_renewed_ms = since_renewed.as_millis() as u64,
-                    error = %error,
+                    error = %error.with_causes(),
                     "Actor lease renew failed"
                 );
                 failing = true;

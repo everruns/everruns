@@ -23,6 +23,7 @@ use super::prometheus_recorder::{self, PrometheusHandle};
 use axum::http::header;
 use axum::response::IntoResponse;
 use axum::{Router, extract::State, routing::get};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::config::{env_bool, env_opt_string};
 use sqlx::PgPool;
 use tokio::task::JoinHandle;
@@ -65,7 +66,7 @@ impl PrometheusConfig {
 pub fn install_prometheus_recorder() -> Option<PrometheusHandle> {
     prometheus_recorder::install_recorder()
         .map_err(|e| {
-            tracing::warn!(error = %e, "Failed to install Prometheus recorder — metrics endpoint disabled");
+            tracing::warn!(error = %e.with_causes(), "Failed to install Prometheus recorder — metrics endpoint disabled");
         })
         .ok()
 }
@@ -102,11 +103,11 @@ pub fn spawn_metrics_server(handle: PrometheusHandle, addr: String) -> JoinHandl
             Ok(listener) => {
                 tracing::info!(addr = %addr, "Metrics server listening (internal-only)");
                 if let Err(e) = axum::serve(listener, app).await {
-                    tracing::error!(error = %e, "Metrics server error");
+                    tracing::error!(error = %e.with_causes(), "Metrics server error");
                 }
             }
             Err(e) => {
-                tracing::error!(addr = %addr, error = %e, "Failed to bind metrics server");
+                tracing::error!(addr = %addr, error = %e.with_causes(), "Failed to bind metrics server");
             }
         }
     })

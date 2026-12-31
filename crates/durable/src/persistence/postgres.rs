@@ -5,6 +5,7 @@
 //! - Efficient task claiming with SKIP LOCKED
 //! - Event sourcing for workflow replay
 
+use crate::error_causes::WithCauses as _;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -119,7 +120,7 @@ impl PostgresWorkflowEventStore {
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to load existing workflow task");
+            error!(error = %e.with_causes(), "Failed to load existing workflow task");
             StoreError::Database(e.to_string())
         })?
         .ok_or_else(|| {
@@ -156,7 +157,7 @@ impl PostgresWorkflowEventStore {
         let task_id = insert_workflow_task(&mut tx, workflow_id, &task).await?;
 
         crate::commit_transaction(tx).await.map_err(|e| {
-            error!(error = %e, "Failed to commit initial workflow start");
+            error!(error = %e.with_causes(), "Failed to commit initial workflow start");
             StoreError::Database(e.to_string())
         })?;
 
@@ -211,7 +212,7 @@ async fn insert_started_workflow(
     .fetch_optional(&mut **tx)
     .await
     .map_err(|e| {
-        error!(error = %e, "Failed to create started workflow");
+        error!(error = %e.with_causes(), "Failed to create started workflow");
         StoreError::Database(e.to_string())
     })?;
 
@@ -235,7 +236,7 @@ async fn insert_started_workflow(
     .execute(&mut **tx)
     .await
     .map_err(|e| {
-        error!(error = %e, "Failed to write initial workflow events");
+        error!(error = %e.with_causes(), "Failed to write initial workflow events");
         StoreError::Database(e.to_string())
     })?;
 
@@ -282,7 +283,7 @@ async fn insert_workflow_task(
     .execute(&mut **tx)
     .await
     .map_err(|e| {
-        error!(error = %e, "Failed to enqueue initial workflow task");
+        error!(error = %e.with_causes(), "Failed to enqueue initial workflow task");
         StoreError::Database(e.to_string())
     })?;
 

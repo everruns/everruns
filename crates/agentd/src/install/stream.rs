@@ -22,6 +22,7 @@
 //!   own totals for life (`Record::Session`), so a consumer that fell
 //!   behind can still bill from the newest summary.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -727,7 +728,7 @@ pub async fn trim_loop(gateway: Arc<Gateway>, store: Store) {
             for shard in topology.shards.keys() {
                 let source = format!("shard-{shard}");
                 if let Err(error) = trim(&store, &source, retention).await {
-                    tracing::warn!(%source, %error, "stream archive not trimmed");
+                    tracing::warn!(error = %source.with_causes(), error = %error.with_causes(), "stream archive not trimmed");
                 }
             }
         }

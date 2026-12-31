@@ -18254,6 +18254,12 @@ export interface components {
        */
       instance?: string | null;
       /**
+       * @description ID of the request that failed, the same as the `x-request-id` response
+       *     header. Server logs carry it, so quote it when reporting a problem.
+       * @example 0b7e0f0c-6c1f-4e0a-9d8e-2f1f5a3c7b10
+       */
+      request_id?: string | null;
+      /**
        * Format: int32
        * @description Seconds the caller should wait before retrying (429 / transient 503).
        * @example 30

@@ -38,6 +38,7 @@
 //!   out, as on v1 one bad entry never takes the turn's tools down.
 
 use crate::domains::data_plane::calls::{USER_MCP_SERVERS, USER_MCP_STORE};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::mcp::{UserMcpStoreCall, UserMcpStoreError};
 use everruns_core::{McpServerActsAs, McpServerAuthMode, ScopedMcpServers};
@@ -150,7 +151,7 @@ async fn person_layer(
         Ok(Some(records)) => records,
         Ok(None) => return Err("session not found".into()),
         Err(error) => {
-            tracing::warn!(call = USER_MCP_SERVERS, %error, "no turn for the person's MCP servers");
+            tracing::warn!(call = USER_MCP_SERVERS, error = %error.with_causes(), "no turn for the person's MCP servers");
             return Ok(ScopedMcpServers::new());
         }
     };
@@ -174,14 +175,14 @@ async fn session_records(ctx: &Ctx, session: SessionId) -> ScopedMcpServers {
         Ok(Some(plane)) => plane,
         Ok(None) => return ScopedMcpServers::new(),
         Err(error) => {
-            tracing::warn!(call = USER_MCP_SERVERS, %error, "no session MCP records for the turn");
+            tracing::warn!(call = USER_MCP_SERVERS, error = %error.with_causes(), "no session MCP records for the turn");
             return ScopedMcpServers::new();
         }
     };
     let listed = match store.listed().await {
         Ok(listed) => listed,
         Err(error) => {
-            tracing::warn!(call = USER_MCP_SERVERS, %error, "no session MCP records for the turn");
+            tracing::warn!(call = USER_MCP_SERVERS, error = %error.with_causes(), "no session MCP records for the turn");
             return ScopedMcpServers::new();
         }
     };
@@ -197,7 +198,7 @@ pub(crate) fn records_of(values: &std::collections::BTreeMap<String, String>) ->
             |(key, value)| match serde_json::from_str::<SessionMcpServer>(value) {
                 Ok(record) => Some((record.name, record.server)),
                 Err(error) => {
-                    tracing::warn!(%key, %error, "a session MCP record did not parse");
+                    tracing::warn!(%key, error = %error.with_causes(), "a session MCP record did not parse");
                     None
                 }
             },
@@ -230,7 +231,7 @@ async fn resolve(
             Ok(Some(resolved)) => resolved,
             outcome => {
                 let error = outcome.err().map(|e| e.to_string()).unwrap_or_default();
-                tracing::warn!(org_id, server = %name, %error, "a person's MCP server left out of the turn");
+                tracing::warn!(org_id, server = %name, error = %error.with_causes(), "a person's MCP server left out of the turn");
                 continue;
             }
         };

@@ -30,6 +30,7 @@ use chrono::{DateTime, Utc};
 use everruns_capabilities::capabilities::reactions::{
     AGENT_REACTION_ACTOR_ID, REACTIONS_CAPABILITY_ID, ReactionDelivery, ReactionsConfig,
 };
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::message_reactions::{ReactionNote, ReactionNoteItem, reaction_excerpt};
 use everruns_core::{
     EventContext, EventData, EventRequest, MESSAGE_REACTION_ADDED, MessageReactionData,
@@ -400,7 +401,7 @@ pub async fn set_reaction(
         if now && let Err(error) = tell_now(&log, messages, session, &reactor).await {
             tracing::warn!(
                 session_id = %session.id,
-                error = %error,
+                error = %error.with_causes(),
                 "Could not tell the agent about a reaction now; it waits for the next turn"
             );
         }

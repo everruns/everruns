@@ -32,6 +32,7 @@ use crate::storage::finding_investigations::{
 };
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::SessionId;
 use serde::Deserialize;
 use std::sync::{Arc, Mutex};
@@ -517,7 +518,7 @@ pub fn spawn_sweep(
             let report = match sweep(&db, model.as_ref()).await {
                 Ok(report) => report,
                 Err(error) => {
-                    tracing::warn!(%error, "Inspector sweep failed");
+                    tracing::warn!(error = %error.with_causes(), "Inspector sweep failed");
                     InspectorSweep {
                         at: Some(Utc::now()),
                         failed: 1,

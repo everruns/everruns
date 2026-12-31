@@ -7,6 +7,7 @@
 // events per run so a large backlog drains over several runs instead of one
 // long one. A trace read catches its own session up regardless.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -38,7 +39,9 @@ pub fn backfill_job(db: Arc<StorageBackend>) -> ClusterJob {
                 match run_backfill(&db).await {
                     Ok(0) => debug!("session trace index up to date"),
                     Ok(passes) => info!(passes, "session trace backfill ran"),
-                    Err(error) => warn!(%error, "session trace backfill failed"),
+                    Err(error) => {
+                        warn!(error = %error.with_causes(), "session trace backfill failed")
+                    }
                 }
             })
         },

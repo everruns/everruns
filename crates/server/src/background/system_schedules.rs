@@ -15,6 +15,7 @@
 //   no task piles up unclaimed; a data plane keeps its own sessions' tasks.
 
 use anyhow::Result;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_durable::{
     Cadence, ScheduleSpec, WorkflowEventStore, disable_schedule, ensure_schedule,
 };
@@ -53,10 +54,10 @@ pub async fn ensure_system_schedules(store: &Arc<dyn WorkflowEventStore + Send +
         Err(error) => Err(error),
     };
     if let Err(error) = ensured {
-        tracing::error!(%error, "Failed to bootstrap durable system schedule");
+        tracing::error!(error = %error.with_causes(), "Failed to bootstrap durable system schedule");
     }
     if let Err(error) = disable_schedule(store.as_ref(), SESSION_TASK_REAPER_SCHEDULE).await {
-        tracing::error!(%error, "Failed to disable the retired session task reaper schedule");
+        tracing::error!(error = %error.with_causes(), "Failed to disable the retired session task reaper schedule");
     }
 }
 

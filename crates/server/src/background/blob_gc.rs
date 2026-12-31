@@ -29,6 +29,7 @@ use crate::background::cluster_jobs::ClusterJob;
 use crate::storage::StorageBackend;
 use crate::storage::blob_store::{BlobObject, SharedBlobStore};
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use sqlx::PgPool;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -256,7 +257,7 @@ async fn sweep_with_live_keys(
             Ok(objs) => objs,
             Err(e) => {
                 // Fail closed for this prefix: skip deletion, log, continue.
-                warn!(prefix = %prefix, error = %e, "blob GC: listing failed; skipping prefix");
+                warn!(prefix = %prefix, error = %e.with_causes(), "blob GC: listing failed; skipping prefix");
                 continue;
             }
         };
@@ -282,7 +283,7 @@ async fn sweep_with_live_keys(
             if let Err(e) = blob_store.delete(key).await {
                 // A delete failure is not fatal; the object remains an orphan
                 // and is retried next sweep. Do not count it as reclaimed.
-                warn!(key = %key, error = %e, "blob GC: delete failed; will retry next sweep");
+                warn!(key = %key, error = %e.with_causes(), "blob GC: delete failed; will retry next sweep");
                 continue;
             }
             total_deleted += 1;
@@ -361,7 +362,7 @@ pub fn blob_gc_job(db: Arc<StorageBackend>, config: BlobGcConfig) -> ClusterJob 
                             info!(deleted, bytes, "Blob GC sweep completed");
                         }
                     }
-                    Err(e) => error!(error = %e, "Blob GC sweep failed"),
+                    Err(e) => error!(error = %e.with_causes(), "Blob GC sweep failed"),
                 }
             })
         },

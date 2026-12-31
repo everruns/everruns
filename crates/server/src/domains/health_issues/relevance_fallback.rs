@@ -17,6 +17,7 @@
 
 use crate::storage::{StorageBackend, SystemDecisions};
 use chrono::Utc;
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -76,7 +77,7 @@ impl FallbackReports {
         );
         tokio::spawn(async move {
             if let Err(error) = observe(&db, org_id, "open").await {
-                tracing::warn!(%error, org_id, "failed to record the relevance fallback health issue");
+                tracing::warn!(error = %error.with_causes(), org_id, "failed to record the relevance fallback health issue");
             }
         });
     }
@@ -89,7 +90,7 @@ impl FallbackReports {
         self.reported.lock().unwrap().remove(&org_id);
         tokio::spawn(async move {
             if let Err(error) = resolve_if_open(&db, org_id).await {
-                tracing::warn!(%error, org_id, "failed to resolve the relevance fallback health issue");
+                tracing::warn!(error = %error.with_causes(), org_id, "failed to resolve the relevance fallback health issue");
             }
         });
     }

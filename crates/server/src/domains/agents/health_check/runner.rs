@@ -5,6 +5,7 @@
 // are written back to the `agent_health_check_runs` row. This is intentionally
 // self-contained rather than coupled to the eval runner's DB-bound path.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -78,7 +79,7 @@ pub fn spawn_health_check_run(
     crate::storage::transaction::spawn_after_commit(async move {
         let _permit = permit;
         if let Err(e) = execute_run(&ctx, &target).await {
-            tracing::warn!(error = %e, run_id = %target.run_id, "health check run failed");
+            tracing::warn!(error = %e.with_causes(), run_id = %target.run_id, "health check run failed");
             let safe_error = super::super::safe_agent_check_error(&e).fallback_message();
             let _ = ctx
                 .db

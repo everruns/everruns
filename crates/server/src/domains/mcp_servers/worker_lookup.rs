@@ -15,6 +15,7 @@
 use crate::domains::mcp_servers::{McpServerResolved, McpServerService};
 use crate::domains::sessions::SessionService;
 use crate::storage::{EncryptionService, StorageBackend};
+use everruns_contracts::error_causes::{LogFault as _, WithCauses as _};
 use everruns_contracts::typed_id::AgentId;
 use everruns_core::capabilities::CapabilityRegistry;
 use everruns_core::session_services::SessionStorageStore;
@@ -63,7 +64,7 @@ pub async fn resolve(
             .get_for_worker(&internal_caller, session_id)
             .await
             .map_err(|e| {
-                tracing::error!(error = %e, "Failed to get session for scoped MCP lookup");
+                tracing::error!(error = %e.with_causes(), "Failed to get session for scoped MCP lookup");
                 Internal("Failed to resolve scoped MCP server")
             })?
         && let Some(harness) = crate::domains::harnesses::queries::resolve_effective(
@@ -73,7 +74,7 @@ pub async fn resolve(
         )
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to get harness for scoped MCP lookup");
+            tracing::error!(error = %e.with_causes(), "Failed to get harness for scoped MCP lookup");
             Internal("Failed to resolve scoped MCP server")
         })?
     {
@@ -82,7 +83,7 @@ pub async fn resolve(
                 .db
                 .runtime_invocation_exists(session.id, message)
                 .await
-                .map_err(|_| Internal("Invocation unavailable"))?
+                .log_fault("runtime invocation exists").map_err(|_| Internal("Invocation unavailable"))?
             {
                 return Err(UnknownInvocation);
             }
@@ -90,7 +91,7 @@ pub async fn resolve(
                 .db
                 .runtime_invocation_responder(session.id, message)
                 .await
-                .map_err(|_| Internal("Invocation unavailable"))?
+                .log_fault("runtime invocation responder").map_err(|_| Internal("Invocation unavailable"))?
                 .map(AgentId::from_uuid);
         }
         runtime_agent_id = session.agent_id;
@@ -108,7 +109,7 @@ pub async fn resolve(
         )
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to read a personal setup for scoped MCP lookup");
+            tracing::error!(error = %e.with_causes(), "Failed to read a personal setup for scoped MCP lookup");
             Internal("Failed to resolve scoped MCP server")
         })?;
         session.capabilities.extend(personal);
@@ -120,7 +121,7 @@ pub async fn resolve(
             )
             .await
             .map_err(|e| {
-                tracing::error!(error = %e, "Failed to get agent for scoped MCP lookup");
+                tracing::error!(error = %e.with_causes(), "Failed to get agent for scoped MCP lookup");
                 Internal("Failed to resolve scoped MCP server")
             })?,
             None => None,
@@ -149,7 +150,7 @@ pub async fn resolve(
         )
         .await
         .map_err(|error| {
-            tracing::error!(%error, "Failed to resolve scoped MCP server");
+            tracing::error!(error = %error.with_causes(), "Failed to resolve scoped MCP server");
             Internal("Failed to resolve scoped MCP server")
         })? {
             return Ok(Some(WorkerMcpServer {
@@ -164,7 +165,7 @@ pub async fn resolve(
         .resolve_by_prefix(&internal_caller, server_prefix)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to resolve MCP server");
+            tracing::error!(error = %e.with_causes(), "Failed to resolve MCP server");
             Internal("Failed to resolve MCP server")
         })?;
     Ok(server.map(|server| WorkerMcpServer {

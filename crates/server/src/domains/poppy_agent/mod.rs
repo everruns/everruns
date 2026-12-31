@@ -17,6 +17,7 @@
 // - Not yet: Sign-In (spec 5), so Sessions are anonymous; APIs and operations
 //   (spec 6, 8); event streams. The conversation API covers what a chat needs.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::{Arc, OnceLock};
 
 use axum::{
@@ -156,7 +157,7 @@ async fn jwks_json(State(state): State<IdentityState>) -> Response {
     match signing_key(&state.db, state.encryption.as_ref()).await {
         Ok(key) => public_json(&key.jwks()),
         Err(error) => {
-            tracing::error!(%error, "Poppy agent key unavailable");
+            tracing::error!(error = %error.with_causes(), "Poppy agent key unavailable");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }

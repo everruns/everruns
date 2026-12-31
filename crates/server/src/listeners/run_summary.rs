@@ -23,6 +23,7 @@
 //!    `AnalyzeAgent`. The Cost tab keeps reporting what the run spent, not what
 //!    we spent describing it.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -177,7 +178,7 @@ impl RunSummaryService {
                 // missing sentence.
                 tracing::debug!(
                     %session_id,
-                    %error,
+                    error = %error.with_causes(),
                     "run summary not generated"
                 );
             }

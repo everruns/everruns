@@ -11,6 +11,7 @@ use async_trait::async_trait;
 use everruns_capabilities::capabilities::PlatformCapability;
 use everruns_capabilities::{PlatformCommand, PlatformCommandService, PlatformCommandServiceExt};
 use everruns_contracts::error::{AgentLoopError, Result as ToolResult};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::capabilities::injected::{
     InjectedAttach, InjectedCapabilityDefinition, InjectedServer, InjectedToolNames, SessionActor,
 };
@@ -59,7 +60,7 @@ impl PlatformCommandService for Commands {
             )),
             Ok(Answer::Error { message, .. }) => Err(AgentLoopError::tool(message)),
             Err(error) => {
-                tracing::warn!(%error,"Platform command service failed");
+                tracing::warn!(error = %error.with_causes(),"Platform command service failed");
                 Err(AgentLoopError::tool(
                     "Platform commands are unavailable right now.",
                 ))

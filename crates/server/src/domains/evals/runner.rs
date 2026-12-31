@@ -35,6 +35,7 @@ use crate::domains::tool_results::types::ClientToolResult;
 use crate::storage::StorageBackend;
 use crate::storage::UpdateEvalCaseResultRow;
 use anyhow::Result;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::events::{
     CONVERSATION_MESSAGE, INPUT_MESSAGE, OUTPUT_MESSAGE_COMPLETED, TOOL_CALL_REQUESTED,
@@ -88,9 +89,9 @@ pub struct EvalCaseTask {
 pub fn dispatch_eval_run(ctx: Arc<EvalRunContext>, org_id: i64, run_id: Uuid) {
     crate::storage::transaction::spawn_after_commit(async move {
         if let Err(e) = start_run(ctx.clone(), org_id, run_id).await {
-            tracing::error!(run_id = %run_id, error = %e, "Eval run failed to start");
+            tracing::error!(run_id = %run_id, error = %e.with_causes(), "Eval run failed to start");
             if let Err(update_err) = ctx.db.update_eval_run_status(run_id, "failed", None).await {
-                tracing::error!(run_id = %run_id, error = %update_err, "Failed to mark eval run as failed");
+                tracing::error!(run_id = %run_id, error = %update_err.with_causes(), "Failed to mark eval run as failed");
             }
         }
     });
@@ -203,13 +204,15 @@ pub async fn start_case_pool(
         async move {
             match serde_json::from_value::<EvalCaseTask>(task.input) {
                 Ok(task) => run_case_task(&ctx, &task).await,
-                Err(error) => tracing::warn!(%error, "Malformed eval case task"),
+                Err(error) => {
+                    tracing::warn!(error = %error.with_causes(), "Malformed eval case task")
+                }
             }
             Ok(serde_json::Value::Null)
         }
     });
     if let Err(error) = pool.start().await {
-        tracing::error!(%error, "Failed to start eval case pool");
+        tracing::error!(error = %error.with_causes(), "Failed to start eval case pool");
         return None;
     }
 
@@ -222,11 +225,13 @@ pub async fn start_case_pool(
                     result_id,
                 };
                 if let Err(error) = enqueue_case(store.as_ref(), &ctx, &task).await {
-                    tracing::warn!(%result_id, %error, "Failed to re-queue eval case");
+                    tracing::warn!(%result_id, error = %error.with_causes(), "Failed to re-queue eval case");
                 }
             }
         }
-        Err(error) => tracing::warn!(%error, "Failed to list pending eval cases"),
+        Err(error) => {
+            tracing::warn!(error = %error.with_causes(), "Failed to list pending eval cases")
+        }
     }
 
     tracing::info!("Eval case pool started");
@@ -240,10 +245,10 @@ pub async fn start_case_pool(
 /// returns an error: failures are recorded on the result.
 pub async fn run_case_task(ctx: &EvalRunContext, task: &EvalCaseTask) {
     if let Err(error) = run_case_task_inner(ctx, task).await {
-        tracing::error!(result_id = %task.result_id, %error, "Eval case task failed");
+        tracing::error!(result_id = %task.result_id, error = %error.with_causes(), "Eval case task failed");
     }
     if let Err(error) = finalize_run_if_complete(ctx, task.run_id).await {
-        tracing::error!(run_id = %task.run_id, %error, "Failed to finish eval run");
+        tracing::error!(run_id = %task.run_id, error = %error.with_causes(), "Failed to finish eval run");
     }
 }
 
@@ -1233,7 +1238,7 @@ async fn collect_case_artifacts(
                 tracing::warn!(
                     session_id = %session_uuid,
                     path = %spec.path,
-                    error = %error,
+                    error = %error.with_causes(),
                     "Failed to read eval artifact"
                 );
             }

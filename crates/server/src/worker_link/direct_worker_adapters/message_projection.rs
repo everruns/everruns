@@ -1,5 +1,6 @@
 use super::{Event, RuntimeMessage};
 use crate::kernel_imports::EventData;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::MessageId;
 
 pub(super) async fn get_message(
@@ -29,7 +30,7 @@ pub(super) async fn get_message(
     }
     .await;
     result.map_err(|error| {
-        tracing::error!(error = %error, "Failed to load message");
+        tracing::error!(error = %error.with_causes(), "Failed to load message");
         super::store_error("Failed to load message")
     })
 }

@@ -16,6 +16,7 @@
 //!   coordinator's quiet inbox; the coordinator's next routed input drains
 //!   the inbox into its context. Nothing here wakes the coordinator.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::channel_conversation::{
     CONVERSATION_CONTEXT_KEY, COORDINATOR_INBOX_CAP, COORDINATOR_INBOX_KEY, ConversationRecord,
     ConversationRoute, RouteChoice, conversation_context, conversation_key,
@@ -85,7 +86,7 @@ impl ChannelHost {
         {
             Ok(routed) => routed,
             Err(error) => {
-                warn!(channel = %channel.name(), %error, "channel: could not route a coordinated message; the coordinator takes it");
+                warn!(channel = %channel.name(), error = %error.with_causes(), "channel: could not route a coordinated message; the coordinator takes it");
                 Routed {
                     session_id: coordinator.to_string(),
                     context: None,

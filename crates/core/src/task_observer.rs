@@ -20,6 +20,7 @@
 // The `filter_value` / `event_name` strings are shared with webhook payloads so
 // the two paths stay byte-for-byte aligned.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
 
@@ -161,7 +162,7 @@ impl ObservingTaskRegistry {
                     task_id = %task.id,
                     session_id = %task.session_id,
                     transition = ?transition,
-                    "TaskTransitionObserver failed (best-effort): {e}"
+                    error = %e.with_causes(), "TaskTransitionObserver failed (best-effort)"
                 );
             }
         }

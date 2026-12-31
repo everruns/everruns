@@ -8,6 +8,7 @@
 use crate::kernel_imports::contracts::user_facing_error::UserFacingError;
 use async_trait::async_trait;
 use chrono::{DateTime, Datelike, Timelike, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::model_profiles::estimate_cost_usd;
 use everruns_contracts::provider::DriverId;
 use everruns_contracts::typed_id::{AgentId, BudgetId, ScheduleId, SessionId, TriggerId};
@@ -230,7 +231,7 @@ impl BudgetService {
                 error!(
                     org_id,
                     agent_id = %agent_id,
-                    error = %error,
+                    error = %error.with_causes(),
                     "Failed to resolve agent public id for budget scope"
                 );
                 None
@@ -326,13 +327,13 @@ impl BudgetService {
             }
             Ok(None) => {}
             Err(error) => {
-                error!(org_id, error = %error, "Failed to resolve the schedule of a turn for budgets")
+                error!(org_id, error = %error.with_causes(), "Failed to resolve the schedule of a turn for budgets")
             }
         }
         if scope.unattended
             && let Err(error) = self.db.ensure_org_unattended_budget(org_id).await
         {
-            error!(org_id, error = %error, "Failed to create the org's unattended budget");
+            error!(org_id, error = %error.with_causes(), "Failed to create the org's unattended budget");
         }
     }
 
@@ -347,7 +348,7 @@ impl BudgetService {
             Err(error) => {
                 error!(
                     session_id,
-                    error = %error,
+                    error = %error.with_causes(),
                     "Failed to resolve session scope for budget hierarchy"
                 );
                 return vec![];
@@ -364,7 +365,7 @@ impl BudgetService {
             Err(error) => {
                 error!(
                     session_id,
-                    error = %error,
+                    error = %error.with_causes(),
                     "Failed to list budgets for session hierarchy"
                 );
                 return vec![];
@@ -415,7 +416,7 @@ impl BudgetService {
                 return;
             }
             Err(e) => {
-                error!(error = %e, "Failed to get session for budget tracking");
+                error!(error = %e.with_causes(), "Failed to get session for budget tracking");
                 return;
             }
         };
@@ -429,7 +430,7 @@ impl BudgetService {
             Err(error) => {
                 error!(
                     session_id = %source.session_id,
-                    error = %error,
+                    error = %error.with_causes(),
                     "Failed to resolve session scope for budget tracking"
                 );
                 return;
@@ -480,7 +481,7 @@ impl BudgetService {
         {
             Ok(rates) => rates,
             Err(error) => {
-                warn!(org_id, error = %error, "Failed to read the org's price list; rating without it");
+                warn!(org_id, error = %error.with_causes(), "Failed to read the org's price list; rating without it");
                 Vec::new()
             }
         };
@@ -549,7 +550,7 @@ impl BudgetService {
                 // the usage is already recorded and charged once.
                 debug!(
                     session_id = %source.session_id,
-                    error = %error,
+                    error = %error.with_causes(),
                     "Usage journal row not written for llm generation"
                 );
                 return;
@@ -781,7 +782,7 @@ impl BudgetService {
             Ok(Some(name)) => name.parse().unwrap_or(chrono_tz::Tz::UTC),
             Ok(None) => chrono_tz::Tz::UTC,
             Err(error) => {
-                debug!(org_id, error = %error, "Failed to read the org timezone; using UTC");
+                debug!(org_id, error = %error.with_causes(), "Failed to read the org timezone; using UTC");
                 chrono_tz::Tz::UTC
             }
         }
@@ -819,7 +820,7 @@ impl BudgetService {
                 warn!(
                     budget_id = %budget.id,
                     raw_period = %period_value,
-                    error = %error,
+                    error = %error.with_causes(),
                     "Failed to parse budget period; rollover skipped"
                 );
                 return budget;
@@ -854,7 +855,7 @@ impl BudgetService {
             Err(error) => {
                 warn!(
                     budget_id = %budget.id,
-                    error = %error,
+                    error = %error.with_causes(),
                     "Failed to reset budget period; pausing check"
                 );
                 let mut paused = budget;
@@ -991,7 +992,7 @@ impl BudgetService {
                 Ok(true) => return true,
                 Ok(false) => {}
                 Err(error) => {
-                    warn!(budget_id = %budget.id, error = %error, "Failed to read usage policy approvals");
+                    warn!(budget_id = %budget.id, error = %error.with_causes(), "Failed to read usage policy approvals");
                 }
             }
         }
@@ -1060,7 +1061,9 @@ impl BudgetService {
                     }
                 }
             }
-            Err(error) => error!(org_id, error = %error, "Failed to read a schedule's budget"),
+            Err(error) => {
+                error!(org_id, error = %error.with_causes(), "Failed to read a schedule's budget")
+            }
         }
         match self.db.org_unattended_budget(org_id).await {
             Ok(Some(row)) => {
@@ -1075,7 +1078,7 @@ impl BudgetService {
             }
             Ok(None) => FireGate::Fire,
             Err(error) => {
-                error!(org_id, error = %error, "Failed to read the org's unattended budget");
+                error!(org_id, error = %error.with_causes(), "Failed to read the org's unattended budget");
                 FireGate::Fire
             }
         }
@@ -1117,7 +1120,9 @@ impl BudgetService {
                     }
                 }
             }
-            Err(error) => error!(org_id, error = %error, "Failed to read a trigger's budget"),
+            Err(error) => {
+                error!(org_id, error = %error.with_causes(), "Failed to read a trigger's budget")
+            }
         }
         if let Some(agent) = agent_public_id {
             let lookup = BudgetSubjectLookup {
@@ -1142,7 +1147,9 @@ impl BudgetService {
                         }
                     }
                 }
-                Err(error) => error!(org_id, error = %error, "Failed to read an agent's budgets"),
+                Err(error) => {
+                    error!(org_id, error = %error.with_causes(), "Failed to read an agent's budgets")
+                }
             }
         }
         match self.db.ensure_org_unattended_budget(org_id).await {
@@ -1156,7 +1163,7 @@ impl BudgetService {
             }
             Ok(None) => {}
             Err(error) => {
-                error!(org_id, error = %error, "Failed to read the org's unattended budget")
+                error!(org_id, error = %error.with_causes(), "Failed to read the org's unattended budget")
             }
         }
         EventTriggerGate::Pass

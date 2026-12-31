@@ -19,6 +19,7 @@
 //! where the session has none. A session keeps a sandbox the agent changed
 //! to another one: its files live there.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::{AgentId, HarnessId, SessionId};
 
 use super::ControlPlane;
@@ -127,7 +128,7 @@ pub fn agent_harness_changed(
                 Ok(true) => moved += 1,
                 Ok(false) => {}
                 Err(error) => {
-                    tracing::warn!(org_id, %id, %error, "a session did not follow its agent's harness");
+                    tracing::warn!(org_id, %id, error = %error.with_causes(), "a session did not follow its agent's harness");
                 }
             }
         }
@@ -217,7 +218,7 @@ pub async fn follow_sandbox(
     {
         Ok(wanted) => wanted,
         Err(error) => {
-            tracing::warn!(org_id, session = %session.id, %error, "the agent's sandbox does not resolve; the session keeps its own");
+            tracing::warn!(org_id, session = %session.id, error = %error.with_causes(), "the agent's sandbox does not resolve; the session keeps its own");
             return Ok(SandboxFollow::Unresolved(error.to_string()));
         }
     };

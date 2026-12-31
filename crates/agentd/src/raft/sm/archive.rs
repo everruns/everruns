@@ -1,6 +1,7 @@
 //! Copies of a shard's snapshots in the object store: the leader's
 //! archiver, and what names each copy (split from `sm.rs`).
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::fs;
 use std::io;
@@ -242,9 +243,11 @@ impl Shared {
                 }
                 Ok(Ok(None)) => {}
                 Ok(Err(error)) => {
-                    tracing::warn!(%error, "reading the snapshot to copy failed")
+                    tracing::warn!(error = %error.with_causes(), "reading the snapshot to copy failed")
                 }
-                Err(error) => tracing::warn!(%error, "reading the snapshot to copy failed"),
+                Err(error) => {
+                    tracing::warn!(error = %error.with_causes(), "reading the snapshot to copy failed")
+                }
             }
         });
     }
@@ -343,7 +346,7 @@ impl Shared {
                     continue;
                 }
                 if let Err(error) = result {
-                    tracing::warn!(%error, index = copy.index, "snapshot copy to the object store failed; trying again");
+                    tracing::warn!(error = %error.with_causes(), index = copy.index, "snapshot copy to the object store failed; trying again");
                     {
                         let mut next = archiver.next.lock();
                         if next.is_none() {

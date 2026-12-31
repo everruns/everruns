@@ -1,5 +1,6 @@
 //! Application-owned execution engine.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
@@ -1048,7 +1049,7 @@ impl SessionExecution for EngineSessionExecution {
             let session = self.session_id;
             everruns_contracts::rt::spawn(async move {
                 if let Err(error) = engine.activate(session).await {
-                    tracing::warn!(%session, %error, "Engine activation failed");
+                    tracing::warn!(%session, error = %error.with_causes(), "Engine activation failed");
                 }
             });
         }

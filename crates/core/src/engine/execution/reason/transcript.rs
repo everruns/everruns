@@ -5,6 +5,7 @@ use crate::engine::events::{
 };
 use crate::engine::message::{RuntimeMessage, RuntimeMessageRole};
 use crate::engine::typed_id::SessionId;
+use everruns_contracts::error_causes::WithCauses as _;
 
 const REPLAY_ACCOUNT: &str = "reasoning_provider_account";
 
@@ -349,7 +350,7 @@ pub(super) async fn repair_dangling_tool_calls(
                     Err(error) => {
                         tracing::warn!(
                             tool_call_id = %tool_call.id,
-                            error = %error,
+                            error = %error.with_causes(),
                             "transcript repair: durable store error; status unknown"
                         );
                         (
@@ -388,7 +389,7 @@ pub(super) async fn repair_dangling_tool_calls(
             if let Err(error) = event_emitter.emit(repair_event).await {
                 tracing::warn!(
                     tool_call_id = %tool_call.id,
-                    error = %error,
+                    error = %error.with_causes(),
                     "transcript repair: failed to emit transcript.repaired event"
                 );
             }

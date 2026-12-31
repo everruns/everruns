@@ -16,6 +16,7 @@
 //! Any S3-compatible store works (`s3://bucket/prefix`, configured by the
 //! usual `AWS_*` variables); `file:///path` serves local runs and tests.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -559,7 +560,7 @@ impl Store {
                 }
                 Err(error) => {
                     store_failed();
-                    tracing::debug!(%error, "multipart export retry");
+                    tracing::debug!(error = %error.with_causes(), "multipart export retry");
                     tokio::time::sleep(delay).await;
                     delay *= 2;
                 }

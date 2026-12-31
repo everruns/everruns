@@ -11,6 +11,7 @@ use axum::{
     routing::{get, post, put},
 };
 use everruns_contracts::connector::ConnectorType;
+use everruns_contracts::error_causes::{LogFault as _, WithCauses as _};
 use serde::Deserialize;
 use std::{collections::HashMap, sync::Arc};
 use utoipa::ToSchema;
@@ -155,7 +156,7 @@ pub async fn list_connections(
         .list_organization_connections(org.org_id)
         .await
         .map_err(|error| {
-            tracing::error!(%error, "Failed to list organization connections");
+            tracing::error!(error = %error.with_causes(), "Failed to list organization connections");
             ErrorResponse::new("Internal error").into_response(StatusCode::INTERNAL_SERVER_ERROR)
         })?;
     Ok(Json(
@@ -189,7 +190,7 @@ pub async fn create_connection(
     let encrypted = encryption
         .encrypt_string(&body.credential.api_key)
         .map_err(|error| {
-            tracing::error!(%error, "Failed to encrypt organization connection");
+            tracing::error!(error = %error.with_causes(), "Failed to encrypt organization connection");
             ErrorResponse::new("Failed to store connection")
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
         })?;
@@ -206,7 +207,7 @@ pub async fn create_connection(
         })
         .await
         .map_err(|error| {
-            tracing::error!(%error, "Failed to create organization connection");
+            tracing::error!(error = %error.with_causes(), "Failed to create organization connection");
             ErrorResponse::new("Failed to store connection")
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
         })?;
@@ -230,6 +231,7 @@ pub async fn update_connection(
         .db
         .get_organization_connection(org.org_id, connection_id)
         .await
+        .log_fault("get organization connection")
         .map_err(|_| {
             ErrorResponse::new("Internal error").into_response(StatusCode::INTERNAL_SERVER_ERROR)
         })?
@@ -253,6 +255,7 @@ pub async fn update_connection(
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
         })?
         .encrypt_string(&body.credential.api_key)
+        .log_fault("encrypt organization connection")
         .map_err(|_| {
             ErrorResponse::new("Failed to store connection")
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
@@ -279,6 +282,7 @@ pub async fn update_connection(
             validation.provider_metadata.as_ref(),
         )
         .await
+        .log_fault("update organization connection")
         .map_err(|_| {
             ErrorResponse::new("Failed to store connection")
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
@@ -329,6 +333,7 @@ pub async fn rename_connection(
         .db
         .get_organization_connection(org.org_id, connection_id)
         .await
+        .log_fault("get organization connection")
         .map_err(|_| {
             ErrorResponse::new("Internal error").into_response(StatusCode::INTERNAL_SERVER_ERROR)
         })?
@@ -361,14 +366,14 @@ pub async fn delete_connection(
                 .downcast_ref::<crate::storage::repositories::OrganizationConnectionInUse>()
                 .is_some() =>
         {
-            tracing::warn!(%error, %connection_id, "Organization connection remains in use");
+            tracing::warn!(error = %error.with_causes(), %connection_id, "Organization connection remains in use");
             Err(
                 ErrorResponse::new("Connection is in use by a sandbox or template")
                     .into_response(StatusCode::CONFLICT),
             )
         }
         Err(error) => {
-            tracing::error!(%error, %connection_id, "Failed to delete organization connection");
+            tracing::error!(error = %error.with_causes(), %connection_id, "Failed to delete organization connection");
             Err(ErrorResponse::new("Internal error")
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR))
         }
@@ -385,6 +390,7 @@ pub async fn verify_connection(
         .db
         .get_organization_connection(org.org_id, connection_id)
         .await
+        .log_fault("get organization connection")
         .map_err(|_| {
             ErrorResponse::new("Internal error").into_response(StatusCode::INTERNAL_SERVER_ERROR)
         })?
@@ -402,6 +408,7 @@ pub async fn verify_connection(
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
         })?
         .decrypt_to_string(&encrypted)
+        .log_fault("decrypt organization connection")
         .map_err(|_| {
             ErrorResponse::new("Failed to verify connection")
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)

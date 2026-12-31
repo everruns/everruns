@@ -12,6 +12,7 @@
 //!   [`BrowserEgress`]. A background reader answers paused requests while commands wait,
 //!   so a page keeps loading during waits and long commands.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use futures_util::stream::SplitSink;
 use futures_util::stream::SplitStream;
 use futures_util::{SinkExt, StreamExt};
@@ -180,16 +181,15 @@ impl CdpSession {
         // Browserless converts the upgrade into a plain GET, returning 400.
         let connector = build_http11_tls_connector()?;
 
-        let (ws_stream, _response) =
-            tokio::time::timeout(CDP_CONNECT_TIMEOUT, connect_with_proxy(ws_url, connector))
-                .await
-                .map_err(|_| {
-                    format!("CDP WebSocket connection timed out ({CDP_CONNECT_TIMEOUT:?})")
-                })?
-                .map_err(|e| {
-                    debug!("CDP WebSocket connection error for {redacted}: {e}");
-                    e
-                })?;
+        let (ws_stream, _response) = tokio::time::timeout(
+            CDP_CONNECT_TIMEOUT,
+            connect_with_proxy(ws_url, connector),
+        )
+        .await
+        .map_err(|_| format!("CDP WebSocket connection timed out ({CDP_CONNECT_TIMEOUT:?})"))?
+        .inspect_err(|e| {
+            debug!(error = %e.with_causes(), "CDP WebSocket connection error for {redacted}");
+        })?;
 
         let (sink, source) = ws_stream.split();
         let sink: SharedSink = Arc::new(tokio::sync::Mutex::new(sink));
@@ -1123,7 +1123,7 @@ async fn read_loop(mut source: WsSource, shared: ReaderShared) {
         let parsed: Value = match serde_json::from_str(&text) {
             Ok(parsed) => parsed,
             Err(e) => {
-                debug!("CDP invalid JSON message: {e}");
+                debug!(error = %e.with_causes(), "CDP invalid JSON message");
                 continue;
             }
         };
@@ -1188,7 +1188,7 @@ async fn answer_paused_request(
         .map(ToOwned::to_owned);
     let id = next_id.fetch_add(1, Ordering::Relaxed);
     if let Err(error) = write_command(&sink, id, answer.method, answer.params, session_id).await {
-        debug!("CDP could not answer a paused request: {error}");
+        debug!(error = %error.with_causes(), "CDP could not answer a paused request");
     }
 }
 

@@ -92,7 +92,7 @@ impl ReasonAtom {
             }
             tracing::warn!(
                 session_id = %session_id,
-                error = %e,
+                error = %e.with_causes(),
                 "ReasonAtom: failed to emit output.message.started event"
             );
         }
@@ -118,7 +118,7 @@ impl ReasonAtom {
             {
                 tracing::warn!(
                     session_id = %session_id,
-                    error = %e,
+                    error = %e.with_causes(),
                     "ReasonAtom: failed to emit reason.thinking.started event"
                 );
             } else {
@@ -439,7 +439,7 @@ impl ReasonAtom {
                         max_retries = retry_config.max_retries,
                         wait_secs = wait_duration.as_secs_f64(),
                         retry_after_secs = e.retry_after_secs(),
-                        error = %e,
+                        error = %e.with_causes(),
                         "ReasonAtom: transient provider failure before stream, retrying"
                     );
                     stream_retry_metadata.record_retry(wait_duration, None);
@@ -662,7 +662,7 @@ impl ReasonAtom {
                             {
                                 tracing::warn!(
                                     session_id = %session_id,
-                                    error = %e,
+                                    error = %e.with_causes(),
                                     "ReasonAtom: failed to emit output.message.delta event"
                                 );
                             }
@@ -719,7 +719,7 @@ impl ReasonAtom {
                             {
                                 tracing::warn!(
                                     session_id = %session_id,
-                                    error = %e,
+                                    error = %e.with_causes(),
                                     "ReasonAtom: failed to emit reason.thinking.delta event"
                                 );
                             }
@@ -820,7 +820,7 @@ impl ReasonAtom {
                             call,
                         );
                         if let Err(error) = self.event_emitter.emit(request).await {
-                            tracing::warn!(%session_id, %error, "ReasonAtom: failed to emit tool.hosted_call");
+                            tracing::warn!(%session_id, error = %error.with_causes(), "ReasonAtom: failed to emit tool.hosted_call");
                         }
                     }
                     LlmStreamEvent::Done(metadata) => {
@@ -847,7 +847,7 @@ impl ReasonAtom {
                         {
                             tracing::warn!(
                                 session_id = %session_id,
-                                error = %e,
+                                error = %e.with_causes(),
                                 "ReasonAtom: failed to emit final output.message.delta event"
                             );
                         }
@@ -870,7 +870,7 @@ impl ReasonAtom {
                         {
                             tracing::warn!(
                                 session_id = %session_id,
-                                error = %e,
+                                error = %e.with_causes(),
                                 "ReasonAtom: failed to emit final reason.thinking.delta event"
                             );
                         }
@@ -891,7 +891,7 @@ impl ReasonAtom {
                         {
                             tracing::warn!(
                                 session_id = %session_id,
-                                error = %e,
+                                error = %e.with_causes(),
                                 "ReasonAtom: failed to emit reason.thinking.completed event"
                             );
                         }
@@ -951,7 +951,7 @@ impl ReasonAtom {
                         if has_partial_output {
                             tracing::warn!(
                                 session_id = %session_id,
-                                error = %err,
+                                error = %err.with_causes(),
                                 tool_call_count = tool_calls.len(),
                                 text_len = text.len(),
                                 "ReasonAtom: trailing stream error after valid output — treating as partial success"
@@ -988,7 +988,7 @@ impl ReasonAtom {
                                 wait_secs = wait_duration.as_secs_f64(),
                                 error_code = err.code.as_deref().unwrap_or("none"),
                                 error_status = err.status,
-                                error = %err,
+                                error = %err.with_causes(),
                                 "ReasonAtom: transient stream error before output, retrying"
                             );
                             stream_retry_metadata.record_retry(wait_duration, None);

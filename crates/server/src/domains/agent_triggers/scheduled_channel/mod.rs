@@ -251,8 +251,10 @@ pub(super) async fn resume(
             .prepare_conversation(&resolved, &prepared.binding_key, &prepared.text)
             .await
             .map_err(channel_command_error)?;
-        let session = conversation.session_id.parse().map_err(|_| {
-            CommandError::internal(anyhow::anyhow!("channel host returned a bad session id"))
+        let session = conversation.session_id.parse().map_err(|e| {
+            CommandError::internal(
+                anyhow::Error::new(e).context("channel host returned a bad session id"),
+            )
         })?;
         let candidate = AgentTriggerInvocationResult {
             input_message_id: Some(prepared.message_id),

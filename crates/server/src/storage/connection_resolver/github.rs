@@ -13,6 +13,7 @@ use super::*;
 use crate::github_apps::{
     AppCredentials, EVERRUNS_APP_CONNECTION_TYPE, GITHUB_APP_CONNECTION_TYPE, TokenScope,
 };
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::{GitHubAccess, McpResolvedCredential};
 use everruns_core::McpServerActsAs;
 use everruns_integrations::github::{MERGE_BRANCH_PERMISSION, MERGE_PERMISSION};
@@ -605,7 +606,7 @@ impl DbConnectionResolver {
         {
             Ok(token) => token,
             Err(e) => {
-                tracing::warn!(connection_id = %row.id, error = %e, "GitHub token refresh failed");
+                tracing::warn!(connection_id = %row.id, error = %e.with_causes(), "GitHub token refresh failed");
                 return Ok(None);
             }
         };

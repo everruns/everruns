@@ -4,6 +4,7 @@ use crate::{
     Agent, Engine, Harness, Turn, TurnStopReason,
     hooks::{AgentStartContext, CompletionContext, HookRunState, TurnStartContext},
 };
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::{error::AgentLoopError, typed_id::TurnId};
 use everruns_core::{
     event_emitter::EventEmitter as _,
@@ -192,7 +193,7 @@ pub(crate) async fn run(
     // Held events left by an epoch that ended between barriers. A lost lease
     // refuses them, which is what a crash at the same point would do.
     if let Err(error) = emitter.flush().await {
-        tracing::debug!(%error, "held lifecycle events not committed at epoch end");
+        tracing::debug!(error = %error.with_causes(), "held lifecycle events not committed at epoch end");
     }
     Ok(())
 }
@@ -246,7 +247,7 @@ impl ActorHosts for FrameworkHosts {
             if let Err(error) =
                 crate::session::register_engine_capability(&self.runtime, &capability)
             {
-                tracing::warn!(%error, "Engine capability not registered on activation runtime");
+                tracing::warn!(error = %error.with_causes(), "Engine capability not registered on activation runtime");
             }
         }
         self.runtime.clone()
@@ -273,7 +274,7 @@ impl ActorHosts for FrameworkHosts {
 
     async fn turn_ended(&self, _: &TurnDrive) {
         if let Err(error) = self.runtime.host_event_emitter().flush().await {
-            tracing::debug!(%error, "held lifecycle events not committed as the turn ended");
+            tracing::debug!(error = %error.with_causes(), "held lifecycle events not committed as the turn ended");
         }
     }
 

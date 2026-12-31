@@ -9,6 +9,7 @@
 //! failure fails open: reputation narrows open reads, it is not what makes
 //! them safe (the deny list, URL cap, rate limit, and audit log are).
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -84,7 +85,7 @@ impl DomainReputation {
                 flagged
             }
             Err(error) => {
-                tracing::warn!(host = %host, error = %error, "domain reputation lookup failed; allowing");
+                tracing::warn!(host = %host, error = %error.with_causes(), "domain reputation lookup failed; allowing");
                 false
             }
         }

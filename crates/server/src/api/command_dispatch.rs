@@ -55,6 +55,7 @@
 // Not to be confused with `/v1/platform/sessions/{id}/commands`, which lists a
 // session's slash commands (`api/commands.rs`).
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -402,7 +403,7 @@ pub async fn execute_command(
                         }
                         // The command already committed: failing to remember it
                         // must not turn its success into an error.
-                        tracing::warn!(error = %err, "failed to store idempotent command response");
+                        tracing::warn!(error = %err.with_causes(), "failed to store idempotent command response");
                     }
                     Ok(response)
                 });

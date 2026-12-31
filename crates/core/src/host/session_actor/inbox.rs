@@ -13,6 +13,7 @@
 //!   (so the next reason reads every event of the act before it) and starts
 //!   the next phase's setup reads.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
@@ -55,7 +56,7 @@ impl<H: ActorHosts> ActorInbox<'_, H> {
             // turn stops on it.
             Ok(()) | Err(AgentLoopError::SessionNotFound(_)) => {}
             Err(error) => {
-                tracing::warn!(session_id = %self.lease.session_id, error = %error, "Actor inbox renew failed");
+                tracing::warn!(session_id = %self.lease.session_id, error = %error.with_causes(), "Actor inbox renew failed");
             }
         }
     }

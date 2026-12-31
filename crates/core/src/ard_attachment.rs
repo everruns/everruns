@@ -13,6 +13,7 @@
 //! turn-context assembly (the reader). Keeping it in `everruns-core` avoids a
 //! dependency from the server onto the leaf integration crate.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use serde::{Deserialize, Serialize};
 
 use crate::capability_types::AgentCapabilityConfig;
@@ -188,7 +189,7 @@ pub async fn load_session_attachments(
     let keys = match storage.list_keys(session_id).await {
         Ok(keys) => keys,
         Err(e) => {
-            tracing::warn!("failed to list session keys for ARD attachments: {e}");
+            tracing::warn!(error = %e.with_causes(), "failed to list session keys for ARD attachments");
             return Vec::new();
         }
     };
@@ -200,10 +201,14 @@ pub async fn load_session_attachments(
         match storage.get_value(session_id, &info.key).await {
             Ok(Some(raw)) => match serde_json::from_str::<ArdAttachment>(&raw) {
                 Ok(attachment) => attachments.push(attachment),
-                Err(e) => tracing::warn!(key = %info.key, "skipping malformed ARD attachment: {e}"),
+                Err(e) => {
+                    tracing::warn!(key = %info.key, error = %e.with_causes(), "skipping malformed ARD attachment")
+                }
             },
             Ok(None) => {}
-            Err(e) => tracing::warn!(key = %info.key, "failed to read ARD attachment: {e}"),
+            Err(e) => {
+                tracing::warn!(key = %info.key, error = %e.with_causes(), "failed to read ARD attachment")
+            }
         }
     }
     attachments

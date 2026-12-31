@@ -3,6 +3,7 @@
 
 use super::types::CreateSessionRequest;
 use crate::domains::common::{CommandError, classify_anyhow};
+use everruns_contracts::error_causes::WithCauses as _;
 
 pub(crate) const PLATFORM_CHAT_STARTER_TAG: &str = "platform-chat-starter";
 /// Unique index that settles concurrent starter creation
@@ -20,7 +21,7 @@ pub(crate) fn classify_create_session_error(error: anyhow::Error) -> CommandErro
         == Some(PLATFORM_CHAT_STARTER_UNIQUE_INDEX)
     {
         // THREAT[TM-API-005]: Keep storage diagnostics in server logs only.
-        tracing::debug!(error = ?error, "platform chat starter already exists");
+        tracing::debug!(error = %error.with_causes(), "platform chat starter already exists");
         return CommandError::conflict(crate::errors::ALREADY_EXISTS_DETAIL)
             .with_code(crate::errors::ALREADY_EXISTS_CODE);
     }

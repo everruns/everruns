@@ -30,6 +30,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     routing::{get, post},
 };
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::OrgRole;
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
@@ -291,7 +292,7 @@ impl From<InviteError> for (StatusCode, Json<ErrorResponse>) {
 }
 
 fn internal(context: &str, err: anyhow::Error) -> InviteError {
-    tracing::error!(error = %err, "org invitation: {context}");
+    tracing::error!(error = %err.with_causes(), "org invitation: {context}");
     InviteError::new(
         StatusCode::INTERNAL_SERVER_ERROR,
         "internal_error",
@@ -340,7 +341,7 @@ async fn deliver_invite_email(
         // A disabled/unconfigured sender reports a configuration error.
         Err(EmailError::Configuration(_)) => EmailDelivery::NotConfigured,
         Err(err) => {
-            tracing::warn!(error = %err, "invite email delivery failed; invite remains pending");
+            tracing::warn!(error = %err.with_causes(), "invite email delivery failed; invite remains pending");
             EmailDelivery::Failed
         }
     }

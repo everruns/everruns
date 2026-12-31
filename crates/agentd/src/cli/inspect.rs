@@ -19,6 +19,7 @@
 //!   lists them with their generation and target, and the directory's view,
 //!   which is what decides how the move ends.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -160,7 +161,7 @@ pub struct TailEvent {
 }
 
 pub(crate) fn diagnostics_unavailable(error: std::io::Error) -> StatusCode {
-    tracing::warn!(%error, "WAL diagnostic sampling failed");
+    tracing::warn!(error = %error.with_causes(), "WAL diagnostic sampling failed");
     StatusCode::SERVICE_UNAVAILABLE
 }
 

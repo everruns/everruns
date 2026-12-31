@@ -10,6 +10,7 @@ use crate::domains::audit_logs::record::{AgentAction, AuditEvent};
 use crate::domains::common::*;
 use crate::storage::CreateAuditLogRow;
 use chrono::{DateTime, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::permissions::{PermissionAccount, PermissionScope, PermissionTarget};
 use everruns_contracts::typed_id::{ActorId, AgentId, GrantId, SessionId};
 use everruns_core::organization::OrgRole;
@@ -157,7 +158,7 @@ pub(super) async fn audit(ctx: &Ctx, row: &GrantRow, by: Option<Uuid>, granted: 
         })
         .await;
     if let Err(error) = written {
-        tracing::warn!(%error, "permission audit record not written");
+        tracing::warn!(error = %error.with_causes(), "permission audit record not written");
     }
 }
 

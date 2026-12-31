@@ -40,6 +40,7 @@
 // organization its own label names; a candidate without a valid organization
 // label is left alone.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -111,7 +112,9 @@ pub fn orphan_scan_job(
                         candidates = report.candidates,
                         "Orphaned managed sandbox scan found nothing to do"
                     ),
-                    Err(e) => warn!(error = %e, "Orphaned managed sandbox scan failed"),
+                    Err(e) => {
+                        warn!(error = %e.with_causes(), "Orphaned managed sandbox scan failed")
+                    }
                 }
             })
         },
@@ -355,7 +358,7 @@ pub async fn run_scan(
             Ok(_) => continue,
             Err(e) => {
                 warn!(
-                    error = %e,
+                    error = %e.with_causes(),
                     provider = %account.provider,
                     connection_id = %account.connection_id,
                     "Orphan scan could not decrypt a sandbox provider connection"
@@ -376,7 +379,7 @@ pub async fn run_scan(
             Err(SandboxAdminError::Unsupported) => continue,
             Err(e) => {
                 warn!(
-                    error = %e,
+                    error = %e.with_causes(),
                     provider = %account.provider,
                     org_id = account.org_id,
                     "Orphan scan could not list provider sandboxes"
@@ -431,7 +434,7 @@ pub async fn run_scan(
             Err(SandboxAdminError::Unsupported) => continue,
             Err(e) => {
                 // Not configured on this deployment is the common case.
-                debug!(error = %e, provider = provider_id, "Orphan scan skipped a platform provider");
+                debug!(error = %e.with_causes(), provider = provider_id, "Orphan scan skipped a platform provider");
                 continue;
             }
         };
@@ -518,7 +521,7 @@ async fn handle_candidate(
                 }
                 Err(e) => {
                     warn!(
-                        error = %e,
+                        error = %e.with_causes(),
                         provider = provider_id,
                         external_id,
                         org_id,
@@ -541,7 +544,7 @@ async fn handle_candidate(
                 }
                 Err(e) => {
                     warn!(
-                        error = %e,
+                        error = %e.with_causes(),
                         provider = provider_id,
                         external_id,
                         org_id,

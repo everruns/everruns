@@ -17,6 +17,7 @@
 //!   the org's data key, so it opens the current one to compare); an
 //!   unchanged provider writes nothing.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashSet;
 
 use everruns_contracts::dataplane::{self as dp, LLM_PROVIDER, LlmProviderSettings};
@@ -81,7 +82,7 @@ pub async fn sync(cp: &ControlPlane, org_id: i64) -> anyhow::Result<()> {
 /// change, or putting the org on a data plane again, syncs it.
 pub async fn sync_logged(cp: &ControlPlane, org_id: i64) {
     if let Err(error) = sync(cp, org_id).await {
-        tracing::warn!(org_id, %error, "the data plane's providers were not synced");
+        tracing::warn!(org_id, error = %error.with_causes(), "the data plane's providers were not synced");
     }
 }
 
@@ -165,7 +166,7 @@ pub async fn credentials(
         });
     let model_id = params["model_id"].as_str().filter(|id| !id.is_empty());
     let unavailable = |what: &str, error: anyhow::Error| {
-        tracing::debug!(org_id, %error, "{what} lookup failed");
+        tracing::debug!(org_id, error = %error.with_causes(), "{what} lookup failed");
         Answer::Error {
             kind: Kind::Unavailable as i32,
             message: format!("{what} is unavailable"),

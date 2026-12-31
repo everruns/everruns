@@ -1,3 +1,4 @@
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -91,7 +92,7 @@ impl LocalScheduleRunner {
             // The session logs are the record; the index may be behind them
             // after a crash, or missing rows a replaced database lost.
             if let Err(error) = self.store.reconcile_journal().await {
-                tracing::error!(runner_id, error = %error, "Local schedule reconcile failed");
+                tracing::error!(runner_id, error = %error.with_causes(), "Local schedule reconcile failed");
             }
             let mut interval = tokio::time::interval(self.config.poll_interval);
             interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
@@ -105,7 +106,7 @@ impl LocalScheduleRunner {
                     }
                     _ = interval.tick() => {
                         if let Err(error) = self.poll_once(&runner_id).await {
-                            tracing::error!(runner_id, error = %error, "Local schedule poll failed");
+                            tracing::error!(runner_id, error = %error.with_causes(), "Local schedule poll failed");
                         }
                     }
                 }
@@ -167,7 +168,7 @@ impl LocalScheduleRunner {
                     runner_id,
                     schedule_id = %schedule.id,
                     session_id = %schedule.session_id,
-                    error = %error,
+                    error = %error.with_causes(),
                     "Local schedule was delivered but its claim could not be completed"
                 ),
             },
@@ -181,7 +182,7 @@ impl LocalScheduleRunner {
                         runner_id,
                         schedule_id = %schedule.id,
                         session_id = %schedule.session_id,
-                        error = %release_error,
+                        error = %release_error.with_causes(),
                         "Local schedule failed and its claim could not be released"
                     );
                 }
@@ -189,7 +190,7 @@ impl LocalScheduleRunner {
                     runner_id,
                     schedule_id = %schedule.id,
                     session_id = %schedule.session_id,
-                    error = %error,
+                    error = %error.with_causes(),
                     "Local schedule delivery failed; occurrence retained for retry"
                 );
             }

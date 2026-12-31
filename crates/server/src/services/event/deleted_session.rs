@@ -1,6 +1,7 @@
 //! Event writes for a session deleted under them (EVE-1235).
 
 use everruns_contracts::error::AgentLoopError;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::SessionId;
 
 use super::EventService;
@@ -53,7 +54,7 @@ impl EventService {
             tracing::debug!(%session_id, "event not stored: session was deleted");
             return AgentLoopError::session_not_found(session_id);
         }
-        tracing::error!("Failed to emit event: {error}");
+        tracing::error!(error = %error.with_causes(), "Failed to emit event");
         AgentLoopError::store("Failed to emit event")
     }
 }

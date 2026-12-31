@@ -20,6 +20,7 @@ use super::knowledge_base::SessionCapabilityConfig;
 use crate::domains::data_plane::calls::{Answer, Call};
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::capabilities::DeclarativeCapabilityDefinition;
 use everruns_contracts::runtime::capabilities::injected::{
     InjectedAttach, InjectedCapabilityDefinition, InjectedServer, InjectedToolNames,
@@ -226,7 +227,7 @@ pub mod poppy {
                     Err("Poppy is unavailable right now.".to_string())
                 }
                 Err(error) => {
-                    tracing::warn!(%error, "Poppy call failed");
+                    tracing::warn!(error = %error.with_causes(), "Poppy call failed");
                     Err("Poppy is unavailable right now.".to_string())
                 }
             }
@@ -290,7 +291,7 @@ pub mod plugins {
                     Err("Plugins are unavailable right now.".to_string())
                 }
                 Err(error) => {
-                    tracing::warn!(%error, "plugins call failed");
+                    tracing::warn!(error = %error.with_causes(), "plugins call failed");
                     Err("Plugins are unavailable right now.".to_string())
                 }
             }
@@ -793,7 +794,7 @@ pub mod platform {
                     }
                     Ok(Answer::Error { message, .. }) => ToolExecutionResult::tool_error(message),
                     Err(error) => {
-                        tracing::warn!(operation, %error, "session operation failed");
+                        tracing::warn!(operation, error = %error.with_causes(), "session operation failed");
                         ToolExecutionResult::tool_error(
                             "The control plane is unavailable right now.",
                         )
@@ -825,7 +826,7 @@ pub mod platform {
                 }
                 Ok(Answer::Error { message, .. }) => ToolExecutionResult::tool_error(message),
                 Err(error) => {
-                    tracing::warn!(%error, "platform command failed");
+                    tracing::warn!(error = %error.with_causes(), "platform command failed");
                     ToolExecutionResult::tool_error("Platform commands are unavailable right now.")
                 }
             }
@@ -1093,7 +1094,7 @@ pub mod person_mcp {
                 }
                 Ok(Answer::Error { message, .. }) => ToolExecutionResult::tool_error(message),
                 Err(error) => {
-                    tracing::warn!(call = call, %error, "person's MCP call failed");
+                    tracing::warn!(call = call, error = %error.with_causes(), "person's MCP call failed");
                     ToolExecutionResult::tool_error(
                         "The person's MCP servers are unavailable right now.",
                     )
@@ -1231,7 +1232,7 @@ pub mod credentials {
                     text(serde_json::json!({ "error": { "kind": kind, "message": message } }))
                 }
                 Err(error) => {
-                    tracing::warn!(call, %error, "credential lookup failed");
+                    tracing::warn!(call, error = %error.with_causes(), "credential lookup failed");
                     ToolExecutionResult::tool_error("Credentials are unavailable right now.")
                 }
             }

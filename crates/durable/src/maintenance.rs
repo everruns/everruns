@@ -21,6 +21,7 @@
 //!
 //! [`EventLog::try_fail_workflow`]: crate::persistence::EventLog::try_fail_workflow
 
+use crate::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -130,7 +131,7 @@ async fn settle_dead_task<S: WorkflowEventStore + ?Sized>(
         // Already terminal, or another reaper won the transition.
         Ok(false) => {}
         Err(error) => {
-            error!(%workflow_id, %error, "Failed to terminalize exhausted workflow");
+            error!(%workflow_id, error = %error.with_causes(), "Failed to terminalize exhausted workflow");
         }
     }
 }
@@ -169,7 +170,7 @@ async fn settle_sealed_task<S: WorkflowEventStore + ?Sized>(
             )
             .await
     {
-        warn!(%workflow_id, %error, "Failed to mark sealed workflow failed");
+        warn!(%workflow_id, error = %error.with_causes(), "Failed to mark sealed workflow failed");
     }
     handler.task_sealed(sealed).await;
 }
@@ -228,7 +229,7 @@ impl StaleTaskReaper {
         {
             Ok(result) => Some(result),
             Err(error) => {
-                crate::report_throttle::report_repeated_failure!(error, %error, "Failed to reclaim stale tasks");
+                crate::report_throttle::report_repeated_failure!(error, error = %error.with_causes(), "Failed to reclaim stale tasks");
                 self.handler.reap_failed(&error);
                 None
             }

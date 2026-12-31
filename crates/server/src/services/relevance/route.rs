@@ -35,7 +35,7 @@ impl RelevanceChecker {
         match self.ask_route(org_id, route).await {
             Ok(choice) => choice,
             Err(error) => {
-                tracing::debug!(org_id, %error, "coordinated route: the coordinator takes the message");
+                tracing::debug!(org_id, error = %error.with_causes(), "coordinated route: the coordinator takes the message");
                 RouteChoice::Coordinator
             }
         }

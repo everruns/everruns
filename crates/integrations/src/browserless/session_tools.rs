@@ -6,6 +6,7 @@
 //! Decision: Each tool call reconnects → does work → calls reconnect → disconnects.
 //!   No long-lived WebSocket connections. The browser stays alive on Browserless servers.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::UpsertLeasedResource;
 use everruns_contracts::runtime::tool_context::ToolContext;
 use everruns_contracts::runtime::tools::{Tool, ToolExecutionResult};
@@ -229,7 +230,7 @@ impl Tool for BrowserlessOpenBrowserTool {
                                     Some(session.browser_context_id().to_string());
                                 state.last_active_at = chrono::Utc::now().to_rfc3339();
                                 if let Err(e) = save_browser_session(context, &state).await {
-                                    warn!("Failed to update session state: {e:?}");
+                                    warn!(error = %e.with_causes(), "Failed to update session state");
                                 }
                                 if let Err(e) = upsert_browser_session_lease(context, &state).await
                                 {
@@ -472,7 +473,7 @@ impl Tool for BrowserlessCloseBrowserTool {
                     debug!("Browser session closed (disconnected without reconnect)");
                 }
                 Err(e) => {
-                    debug!("Browser session already expired: {e}");
+                    debug!(error = %e.with_causes(), "Browser session already expired");
                 }
             },
             Err(_) => {
@@ -687,7 +688,7 @@ pub async fn try_get_cdp_session(context: &ToolContext) -> Option<CdpSession> {
     {
         Ok(session) => Some(session),
         Err(e) => {
-            debug!("CDP reconnect failed (session may have expired): {e}");
+            debug!(error = %e.with_causes(), "CDP reconnect failed (session may have expired)");
             let _ = delete_browser_session(context).await;
             None
         }
@@ -744,10 +745,10 @@ impl ToolBrowser {
         match self.session.context_cookies().await {
             Ok(cookies) => {
                 if let Err(e) = save_cookies(context, &cookies).await {
-                    debug!("Failed to persist cookies: {e}");
+                    debug!(error = %e.with_causes(), "Failed to persist cookies");
                 }
             }
-            Err(e) => debug!("Failed to read browser cookies: {e}"),
+            Err(e) => debug!(error = %e.with_causes(), "Failed to read browser cookies"),
         }
     }
 
@@ -776,7 +777,7 @@ impl ToolBrowser {
         if let Some(target_id) = self.scratch_page.take()
             && let Err(e) = self.session.close_page(&target_id).await
         {
-            warn!("Failed to close the scratch tab: {e}");
+            warn!(error = %e.with_causes(), "Failed to close the scratch tab");
         }
         if self.persistent {
             keep_session_alive(context, &mut self.session).await;
@@ -818,7 +819,7 @@ pub async fn acquire_browser(context: &ToolContext) -> Result<Acquired, ToolExec
         Ok(mut session) => {
             let cookies = load_cookies(context).await;
             if let Err(e) = session.set_context_cookies(&cookies).await {
-                debug!("Failed to seed stored cookies: {e}");
+                debug!(error = %e.with_causes(), "Failed to seed stored cookies");
             }
             Ok(Acquired::Browser(ToolBrowser {
                 session,
@@ -850,7 +851,7 @@ pub async fn keep_session_alive(context: &ToolContext, session: &mut CdpSession)
             }
         }
         Err(e) => {
-            warn!("Failed to keep browser session alive: {e}");
+            warn!(error = %e.with_causes(), "Failed to keep browser session alive");
             let _ = delete_browser_session(context).await;
         }
     }

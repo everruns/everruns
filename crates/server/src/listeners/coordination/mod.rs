@@ -21,6 +21,7 @@
 //! Decision: the registry is bound after construction because listeners are
 //! built before the event service the registry's waker needs.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::{Arc, OnceLock};
 
 use everruns_capabilities::capabilities::threads::{self, ThreadTurn};
@@ -95,7 +96,7 @@ impl everruns_core::event_listeners::EventListener for ThreadTurnListener {
             if let Err(error) =
                 settle_thread_turn(&db, registry.as_ref(), session_id, &event_type).await
             {
-                tracing::debug!(%session_id, %error, "coordination: thread turn settle failed");
+                tracing::debug!(%session_id, error = %error.with_causes(), "coordination: thread turn settle failed");
             }
         });
     }

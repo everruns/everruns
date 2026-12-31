@@ -17,6 +17,7 @@ use crate::host::{
     CodeHost, FileOp, Pump, ServerCommand, normalize_lexically, protected_component,
 };
 use anyhow::{Context, Result, bail};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::tool_context::ToolContext;
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
@@ -298,7 +299,7 @@ impl LspManager {
                 Err(err) => {
                     // The client sees end-of-input and marks the server
                     // exited; the next call starts a fresh one.
-                    tracing::debug!(target: "everruns::lsp", "language server pump stopped: {err:#}");
+                    tracing::debug!(target: "everruns::lsp", error = %err.with_causes(), "language server pump stopped");
                     self.drop_pump(&key);
                 }
             }

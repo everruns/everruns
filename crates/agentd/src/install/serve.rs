@@ -34,6 +34,7 @@
 //!   detected provider key is pushed as an install secret bound to its
 //!   provider, read by the executor at the turn.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -176,7 +177,7 @@ async fn public_metrics(
     {
         Ok(reply) => reply,
         Err(error) => {
-            tracing::warn!(%error, "standalone internal metrics unavailable");
+            tracing::warn!(error = %error.with_causes(), "standalone internal metrics unavailable");
             return StatusCode::BAD_GATEWAY.into_response();
         }
     };
@@ -370,7 +371,7 @@ async fn bootstrap_once(
     while let Err((_, error)) = install.ensure_group(gateway, &id).await {
         tries += 1;
         if tries.is_multiple_of(20) {
-            tracing::warn!(%error, "the install's group is not enabled yet");
+            tracing::warn!(error = %error.with_causes(), "the install's group is not enabled yet");
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
@@ -388,7 +389,7 @@ async fn bootstrap_once(
                 };
                 let name = format!("env-{provider}");
                 if let Err((_, error)) = install.put_secret(gateway, &id, &name, body).await {
-                    tracing::warn!(%var, %error, "environment key not pushed");
+                    tracing::warn!(%var, error = %error.with_causes(), "environment key not pushed");
                 }
             }
         }

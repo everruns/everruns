@@ -55,6 +55,7 @@ pub use semantic::{COMPLETION_REVIEW_PURPOSE, REVIEW_TIMEOUT};
 
 use chrono::{DateTime, Utc};
 use everruns_contracts::error::Result;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::turn::TurnStopReason;
 use everruns_contracts::typed_id::{MessageId, SessionId, TurnId};
 
@@ -239,7 +240,7 @@ pub(crate) async fn check_finishing_turn<A: RuntimeHostAdapter>(
     let (verdict, reason) = match review {
         Ok(verdict) => verdict,
         Err(error) => {
-            tracing::warn!(%session_id, %turn_id, error = %error, "Completion review failed; the turn finishes");
+            tracing::warn!(%session_id, %turn_id, error = %error.with_causes(), "Completion review failed; the turn finishes");
             let (turns, tokens) = budget.usage();
             emit_check(
                 adapter,
@@ -379,7 +380,7 @@ async fn has_pending_background<A: RuntimeHostAdapter>(
                 )
         }),
         Err(error) => {
-            tracing::warn!(%session_id, error = %error, "Completion check could not list session tasks");
+            tracing::warn!(%session_id, error = %error.with_causes(), "Completion check could not list session tasks");
             false
         }
     }

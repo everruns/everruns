@@ -3,6 +3,7 @@
 use super::{InternalCommandTransport, is_bad_request};
 use async_trait::async_trait;
 use everruns_capabilities::capabilities::{PluginsCall, PluginsInvoker};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::SessionId;
 use serde_json::{Value, json};
 
@@ -40,7 +41,7 @@ impl<T: InternalCommandTransport> PluginsInvoker for CommandPluginsInvoker<T> {
                 Err("Plugins are unavailable right now.".to_string())
             }
             Err(error) => {
-                tracing::warn!(%error, "plugins call did not reach the control plane");
+                tracing::warn!(error = %error.with_causes(), "plugins call did not reach the control plane");
                 Err("Plugins are unavailable right now.".to_string())
             }
         }

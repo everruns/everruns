@@ -3,6 +3,7 @@
 * [Concepts](concepts.md) - Core entities, relationships, and concept diagram.
 * [Architecture Specification](architecture.md) - System architecture, crate structure, infrastructure.
 * [Code Organization](code-organization.md) - Developer conventions: formatting, testing, error handling, UI patterns.
+* [Error Handling](error-handling.md) - What logs and callers get when something fails: full causes, no secrets, a request ID.
 * [Data Models Specification](models.md) - Data models (Agent, Session, Message, etc.).
 * [Model Presets](model-presets.md) - Named sets of models, one per job, that agents can take their models from instead of the organization defaults.
 * [ID Schema Specification](id-schema.md) - Standardized prefixed ID format.

@@ -13,6 +13,7 @@ use crate::kernel_imports::{
 };
 use async_trait::async_trait;
 use chrono::Utc;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::event_emitter::EventEmitter;
 use everruns_core::events::{
     EventContext, EventData, EventRequest, SessionTaskEventData, TaskMessageEventData,
@@ -212,7 +213,7 @@ impl DbSessionTaskRegistry {
             tags: None,
         };
         if let Err(e) = emitter.emit(request).await {
-            tracing::warn!(session_id = %session_id, "Failed to emit task event: {e}");
+            tracing::warn!(session_id = %session_id, error = %e.with_causes(), "Failed to emit task event");
         }
     }
 
@@ -243,7 +244,7 @@ impl DbSessionTaskRegistry {
         {
             tracing::warn!(
                 session_id = %session_id,
-                "SessionTaskWaker failed (best-effort): {e}"
+                error = %e.with_causes(), "SessionTaskWaker failed (best-effort)"
             );
         }
     }
@@ -334,7 +335,7 @@ impl DbSessionTaskRegistry {
                         task_id = %task.id,
                         session_id = %task.session_id,
                         transition = ?transition,
-                        "TaskTransitionObserver failed (best-effort): {e}"
+                        error = %e.with_causes(), "TaskTransitionObserver failed (best-effort)"
                     );
                 }
             });

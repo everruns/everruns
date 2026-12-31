@@ -16,6 +16,7 @@ use crate::kernel_imports::{
 };
 use anyhow::{Result, anyhow};
 use chrono::{DateTime, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::capabilities::CapabilityRegistry;
 use everruns_core::connection_services::UserConnectionResolver;
 use everruns_core::mcp::{CacheHints, CacheScope, McpCapability, McpToolLabels};
@@ -817,7 +818,7 @@ async fn discover_catalog_tools(
                 Err(error) => {
                     tracing::warn!(
                         server_name,
-                        %error,
+                        error = %error.with_causes(),
                         "Failed to refresh scoped MCP tool cache; serving cached tools within maximum age"
                     );
                     return Ok(Some(stale));
@@ -914,7 +915,7 @@ pub(crate) async fn build_materialized_scoped_mcp_tool_definitions_ready(
         super::tool_labels::load_tool_labels_by_server_names(db, org_id, &preset_names)
             .await
             .unwrap_or_else(|error| {
-                tracing::warn!(%error, "Failed to load MCP tool labels; using tool annotations");
+                tracing::warn!(error = %error.with_causes(), "Failed to load MCP tool labels; using tool annotations");
                 HashMap::new()
             });
     // A server's own inline labels win over its preset's saved ones.
@@ -1040,7 +1041,7 @@ pub(crate) async fn build_materialized_scoped_mcp_tool_definitions_ready(
             Err(error) => {
                 tracing::warn!(
                     server_name = %name,
-                    %error,
+                    error = %error.with_causes(),
                     "Failed to discover cached catalog MCP tools, skipping server"
                 );
                 failed.push(name.clone());
@@ -1113,7 +1114,7 @@ async fn build_labeled_scoped_mcp_tool_definitions(
                 Err(error) => {
                     tracing::warn!(
                         server_name = %name,
-                        error = %error,
+                        error = %error.with_causes(),
                         "Failed to resolve scoped MCP discovery token, skipping server"
                     );
                     failed.push(name.clone());
@@ -1175,7 +1176,7 @@ async fn build_labeled_scoped_mcp_tool_definitions(
             Err(error) => {
                 tracing::warn!(
                     server_name = %name,
-                    error = %error,
+                    error = %error.with_causes(),
                     "Failed to discover scoped MCP tools, skipping server"
                 );
                 failed.push(name.clone());

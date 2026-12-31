@@ -2,6 +2,7 @@
 // Decision: Mirrors event/task broadcasters so notification bell updates work
 // across instances without falling back to short-polling.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use serde::Deserialize;
 use tokio::sync::{broadcast, mpsc};
 use tracing::{debug, error, info, warn};
@@ -56,7 +57,7 @@ impl NotificationNotificationBroadcaster {
                 Err(e) => {
                     everruns_core::report_repeated_failure!(
                         error,
-                        error = %e,
+                        error = %e.with_causes(),
                         "Failed to create PostgreSQL listener for notifications"
                     );
                     tokio::select! {
@@ -70,7 +71,7 @@ impl NotificationNotificationBroadcaster {
             };
 
             if let Err(e) = listener.listen("notification_available").await {
-                error!(error = %e, "Failed to LISTEN on notification_available channel");
+                error!(error = %e.with_causes(), "Failed to LISTEN on notification_available channel");
                 tokio::select! {
                     _ = tokio::time::sleep(std::time::Duration::from_secs(5)) => continue,
                     _ = shutdown_rx.recv() => {
@@ -93,12 +94,12 @@ impl NotificationNotificationBroadcaster {
                                         let _ = sender.send(payload);
                                     }
                                     Err(e) => {
-                                        warn!(payload = %notification.payload(), error = %e, "Invalid notification payload");
+                                        warn!(payload = %notification.payload(), error = %e.with_causes(), "Invalid notification payload");
                                     }
                                 }
                             }
                             Err(e) => {
-                                warn!(error = %e, "Error receiving notification payload");
+                                warn!(error = %e.with_causes(), "Error receiving notification payload");
                                 break;
                             }
                         }

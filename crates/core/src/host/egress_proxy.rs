@@ -38,6 +38,7 @@
 //!   the sandbox, and always names an org.
 
 use crate::{EgressError, EgressRequestKind, EgressResult, EgressScope, SandboxProxyCredential};
+use everruns_contracts::error_causes::WithCauses as _;
 use sha2::{Digest, Sha256};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -101,7 +102,7 @@ impl ProxyRoute {
         match TenantEgressProxy::new(url.trim(), secret.into_bytes()) {
             Ok(proxy) => Self::Proxy(proxy),
             Err(error) => {
-                tracing::error!(error = %error, "tenant egress proxy misconfigured; refusing tenant egress");
+                tracing::error!(error = %error.with_causes(), "tenant egress proxy misconfigured; refusing tenant egress");
                 Self::Misconfigured(error)
             }
         }
@@ -233,7 +234,7 @@ impl SandboxProxyRoute {
         let secret = std::env::var(EGRESS_PROXY_SECRET_ENV).unwrap_or_default();
         let route = Self::new(address.trim(), tls.trim(), secret.into_bytes());
         if let Self::Misconfigured(error) = &route {
-            tracing::error!(error = %error, "sandbox egress proxy misconfigured; routed sandboxes will not start");
+            tracing::error!(error = %error.with_causes(), "sandbox egress proxy misconfigured; routed sandboxes will not start");
         }
         route
     }

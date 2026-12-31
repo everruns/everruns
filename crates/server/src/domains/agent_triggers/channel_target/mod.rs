@@ -210,8 +210,10 @@ pub(super) async fn run(
             }
             error => channel_command_error(error),
         })?;
-    let session_id = conversation.session_id.parse().map_err(|_| {
-        CommandError::internal(anyhow::anyhow!("channel host returned a bad session id"))
+    let session_id = conversation.session_id.parse().map_err(|e| {
+        CommandError::internal(
+            anyhow::Error::new(e).context("channel host returned a bad session id"),
+        )
     })?;
     Ok((session_id, conversation.created))
 }

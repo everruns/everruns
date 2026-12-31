@@ -11,6 +11,7 @@ use axum::{
     http::StatusCode,
     routing::get,
 };
+use everruns_contracts::error_causes::LogFault as _;
 use serde::Deserialize;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -58,6 +59,7 @@ async fn resolve_agent(
         .db
         .get_agent(org.org_id, agent_id)
         .await
+        .log_fault("get agent")
         .map_err(|_| ErrorResponse::internal_error())?
         .ok_or_else(|| ErrorResponse::not_found("Agent"))?;
     Ok((row.id, raw_agent_id.to_string()))
@@ -81,6 +83,7 @@ pub async fn list_credentials(
         .db
         .list_credential_bindings(org.org_id, internal_id)
         .await
+        .log_fault("list credential bindings")
         .map_err(|_| ErrorResponse::internal_error())?;
     Ok(Json(ListResponse::new(
         rows.into_iter()
@@ -146,6 +149,7 @@ pub async fn set_credential_value(
         .db
         .get_credential_binding(org.org_id, internal_id, binding_id)
         .await
+        .log_fault("get credential binding")
         .map_err(|_| ErrorResponse::internal_error())?
         .ok_or_else(|| ErrorResponse::not_found("Credential binding"))?;
     crate::domains::credentials::management::set_value(
@@ -160,6 +164,7 @@ pub async fn set_credential_value(
         .db
         .get_credential_binding(org.org_id, internal_id, binding_id)
         .await
+        .log_fault("get credential binding")
         .map_err(|_| ErrorResponse::internal_error())?
         .ok_or_else(|| ErrorResponse::not_found("Credential binding"))?;
     change.finish(&public_id).await;
@@ -198,6 +203,7 @@ pub async fn delete_credential_binding(
         .db
         .delete_credential_binding(org.org_id, internal_id, binding_id)
         .await
+        .log_fault("delete credential binding")
         .map_err(|_| ErrorResponse::internal_error())?;
     if deleted {
         change.finish(&public_id).await;

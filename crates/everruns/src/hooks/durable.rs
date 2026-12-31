@@ -2,6 +2,7 @@
 //! commits before dispatch. Unknown effects never rerun and gates never open.
 use super::*;
 use crate::hosting::SessionEpoch;
+use everruns_contracts::error_causes::WithCauses as _;
 use serde_json::json;
 
 pub(super) async fn invoke<F, Fut>(
@@ -111,7 +112,7 @@ impl HookRunState {
                 .commit(&format!("failure/{id}"), json!(failure), true)
                 .await
         {
-            tracing::warn!(%error, "Lifecycle failure receipt could not be committed");
+            tracing::warn!(error = %error.with_causes(), "Lifecycle failure receipt could not be committed");
         }
     }
     pub(crate) fn durable(hooks: LifecycleHooks, epoch: Arc<dyn SessionEpoch>) -> Arc<Self> {

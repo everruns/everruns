@@ -14,6 +14,7 @@
 //!   when it runs: those origins never reach the console or the API directly.
 //! - `/` asked for as Markdown is the API's `/llms.txt`, as in Compose.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::path::Path;
 use std::time::Duration;
 
@@ -266,7 +267,9 @@ impl NodeApp {
                             child = next;
                             break;
                         }
-                        Err(error) => tracing::warn!(%error, "the {what} did not start"),
+                        Err(error) => {
+                            tracing::warn!(error = %error.with_causes(), "the {what} did not start")
+                        }
                     }
                 }
             }

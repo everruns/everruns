@@ -18,6 +18,7 @@
 //
 // Spec: knowledge/execution/guardrails.md ("Watch and hold points").
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
@@ -359,7 +360,7 @@ async fn check_injection(
     let response = match rt::timeout(CHECK_TIMEOUT, service.chat_completion(request)).await {
         Ok(Ok(response)) => response,
         Ok(Err(error)) => {
-            tracing::warn!(%error, tool, "guardrails watch: injection check failed");
+            tracing::warn!(error = %error.with_causes(), tool, "guardrails watch: injection check failed");
             return unchecked();
         }
         Err(_) => return unchecked(),
@@ -484,7 +485,7 @@ async fn save_flags(context: &ToolContext, flags: &[String]) {
             .await
     };
     if let Err(error) = result {
-        tracing::warn!(session_id = %context.session_id, %error, "guardrails watch: could not save flags");
+        tracing::warn!(session_id = %context.session_id, error = %error.with_causes(), "guardrails watch: could not save flags");
     }
 }
 
@@ -625,7 +626,7 @@ pub async fn before_hold_point(
 
 fn watch_config(config: &Value) -> Option<WatchConfig> {
     WatchConfig::from_config(config)
-        .inspect_err(|error| tracing::warn!(%error, "guardrails: skipping invalid watch config"))
+        .inspect_err(|error| tracing::warn!(error = %error.with_causes(), "guardrails: skipping invalid watch config"))
         .ok()
         .flatten()
 }

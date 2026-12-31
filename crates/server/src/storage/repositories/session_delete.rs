@@ -14,6 +14,7 @@
 
 use super::Database;
 use anyhow::Result;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::SessionId;
 use tracing::warn;
 
@@ -46,7 +47,7 @@ impl Database {
                 .request_session_actor_cancel(SessionId::from_uuid(*session))
                 .await
             {
-                warn!(session_id = %session, %error, "could not cancel the deleted session's turn");
+                warn!(session_id = %session, error = %error.with_causes(), "could not cancel the deleted session's turn");
             }
         }
 

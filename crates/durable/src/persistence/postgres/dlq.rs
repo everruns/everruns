@@ -32,7 +32,7 @@ impl DeadLetters for PostgresWorkflowEventStore {
         .execute(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to move task to DLQ");
+            error!(error = %e.with_causes(), "Failed to move task to DLQ");
             StoreError::Database(e.to_string())
         })?;
 
@@ -44,7 +44,7 @@ impl DeadLetters for PostgresWorkflowEventStore {
     async fn requeue_from_dlq(&self, dlq_id: Uuid) -> Result<Uuid, StoreError> {
         let db_err = |context: &'static str| {
             move |e: sqlx::Error| {
-                error!(error = %e, "{context}");
+                error!(error = %e.with_causes(), "{context}");
                 StoreError::Database(e.to_string())
             }
         };
@@ -152,7 +152,7 @@ impl DeadLetters for PostgresWorkflowEventStore {
         .fetch_all(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to list DLQ");
+            error!(error = %e.with_causes(), "Failed to list DLQ");
             StoreError::Database(e.to_string())
         })?;
 

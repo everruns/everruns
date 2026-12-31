@@ -51,6 +51,7 @@ use super::{
 use crate::api::question_answers::{QuestionResolver, ResolveError, resolve_question_answers};
 use crate::domains::organizations::record::validate_org_public_id;
 use chrono::{DateTime, SecondsFormat, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::events::{
     CONVERSATION_MESSAGE, OUTPUT_MESSAGE_COMPLETED, TURN_CANCELLED, TURN_COMPLETED,
 };
@@ -289,7 +290,7 @@ pub(super) async fn created_task(
             JsonRpcResponse::error(id, -32603, "Failed to create task")
         }
         Err(error) => {
-            tracing::error!(error = %error, "Failed to read a created task");
+            tracing::error!(error = %error.with_causes(), "Failed to read a created task");
             JsonRpcResponse::error(id, -32603, "Failed to create task")
         }
     }
@@ -319,7 +320,7 @@ pub(super) async fn handle_method(
         Ok(Some(view)) => view,
         Ok(None) => return unknown_task(id),
         Err(error) => {
-            tracing::error!(error = %error, "Failed to read a task");
+            tracing::error!(error = %error.with_causes(), "Failed to read a task");
             return JsonRpcResponse::error(id, -32603, "Failed to read task");
         }
     };
@@ -622,7 +623,7 @@ async fn answer_question(
         Ok(Some(session)) => session,
         Ok(None) => return unknown_task(id),
         Err(error) => {
-            tracing::error!(error = %error, "Failed to load task for question authorization");
+            tracing::error!(error = %error.with_causes(), "Failed to load task for question authorization");
             return JsonRpcResponse::error(id, -32603, "Failed to authorize task input");
         }
     };
@@ -639,23 +640,26 @@ async fn answer_question(
             );
         }
         Err(error) => {
-            tracing::error!(error = %error, "Failed to authorize task question input");
+            tracing::error!(error = %error.with_causes(), "Failed to authorize task question input");
             return JsonRpcResponse::error(id, -32603, "Failed to authorize task input");
         }
     }
-    let pending =
-        match form_elicitation::pending_questions_for_session(&caller, task_ref.session_id, state)
-            .await
-        {
-            Ok(Some(pending)) if pending.tool_call_id == input.tool_call_id => pending,
-            // Answered or moved on since the read: the key is no longer
-            // outstanding, which the spec says to ignore.
-            Ok(_) => return JsonRpcResponse::success(id, complete_ack()),
-            Err(error) => {
-                tracing::error!(error = %error, "Failed to read a task's pending question set");
-                return JsonRpcResponse::error(id, -32603, "Failed to read task input");
-            }
-        };
+    let pending = match form_elicitation::pending_questions_for_session(
+        &caller,
+        task_ref.session_id,
+        state,
+    )
+    .await
+    {
+        Ok(Some(pending)) if pending.tool_call_id == input.tool_call_id => pending,
+        // Answered or moved on since the read: the key is no longer
+        // outstanding, which the spec says to ignore.
+        Ok(_) => return JsonRpcResponse::success(id, complete_ack()),
+        Err(error) => {
+            tracing::error!(error = %error.with_causes(), "Failed to read a task's pending question set");
+            return JsonRpcResponse::error(id, -32603, "Failed to read task input");
+        }
+    };
     let outcome = match form_elicitation::outcome_from_response(&pending.questions, response) {
         Ok(outcome) => outcome,
         Err(message) => return JsonRpcResponse::invalid_params(id, message),

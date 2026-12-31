@@ -20,6 +20,7 @@ use axum::{
 };
 use axum_extra::extract::Query;
 use chrono::{DateTime, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use serde::Deserialize;
 use std::{convert::Infallible, sync::Arc, time::Duration};
 use tokio::sync::broadcast;
@@ -260,7 +261,7 @@ pub async fn stream_notifications_sse(
                             ))
                         }
                         Err(e) => {
-                            tracing::error!(error = %e, "Failed to stream notifications");
+                            tracing::error!(error = %e.with_causes(), "Failed to stream notifications");
                             None
                         }
                     }

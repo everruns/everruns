@@ -40,6 +40,7 @@
 // Remaining window: a worker that dies after OpenAI accepted the POST but
 // before `response.created` was saved is still retried by a second POST.
 
+use crate::error_causes::WithCauses as _;
 use std::time::Duration;
 
 use futures::{StreamExt, stream};
@@ -196,7 +197,7 @@ impl BackgroundResponses {
         match self.send("POST", url).await {
             Ok(_) => tracing::info!(response_id = %id, "cancelled background response"),
             Err(error) => {
-                tracing::warn!(response_id = %id, %error, "failed to cancel background response")
+                tracing::warn!(response_id = %id, error = %error.with_causes(), "failed to cancel background response")
             }
         }
     }
@@ -208,7 +209,7 @@ impl BackgroundResponses {
         let record = match journal.load().await {
             Ok(record) => record?,
             Err(error) => {
-                tracing::warn!(%error, "background journal unavailable; posting the call");
+                tracing::warn!(error = %error.with_causes(), "background journal unavailable; posting the call");
                 return None;
             }
         };
@@ -226,7 +227,7 @@ impl BackgroundResponses {
                 Some((stream, record.response_id))
             }
             Err(error) => {
-                tracing::warn!(response_id = %record.response_id, %error, "background response cannot be re-attached; posting the call");
+                tracing::warn!(response_id = %record.response_id, error = %error.with_causes(), "background response cannot be re-attached; posting the call");
                 self.clear().await;
                 None
             }
@@ -245,7 +246,7 @@ impl BackgroundResponses {
         match journal.store(Some(&record)).await {
             Ok(()) => true,
             Err(error) => {
-                tracing::warn!(response_id = %id, %error, "failed to persist background response id; a restart posts the call again");
+                tracing::warn!(response_id = %id, error = %error.with_causes(), "failed to persist background response id; a restart posts the call again");
                 false
             }
         }
@@ -255,7 +256,7 @@ impl BackgroundResponses {
         if let Some(journal) = self.call.journal()
             && let Err(error) = journal.store(None).await
         {
-            tracing::warn!(%error, "failed to clear background response record");
+            tracing::warn!(error = %error.with_causes(), "failed to clear background response record");
         }
     }
 }
@@ -439,7 +440,7 @@ pub(super) fn resumable(
             match state.guard.responses.resume(&id, state.last_sequence).await {
                 Ok(stream) => state.current = stream,
                 Err(error) => {
-                    tracing::warn!(response_id = %id, %error, "background resume failed");
+                    tracing::warn!(response_id = %id, error = %error.with_causes(), "background resume failed");
                     if let Some(error) = failure {
                         return Some((Err(error), state));
                     }
