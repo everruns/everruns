@@ -11,7 +11,7 @@ links:
 ---
 
 The `ghcr.io/everruns/agentd` image runs shard nodes, executors, the file
-service and the platform edge. Every role but the edge already ran from plain
+service and the platform edge (see [Physical architecture](/advanced/physical-architecture/)). Every role but the edge already ran from plain
 `agentd`, yet the image still carried the full Everruns server binary (about
 160 MB compressed), only so the edge had something to start.
 
@@ -21,7 +21,8 @@ on every node, executor and edge get that much lighter.
 
 Nothing changes in Compose or Helm: they still start the `edge` role, which
 hands over to `everruns-edge` beside it. `everruns-edge` is also attached to each
-GitHub release for deployments that run binaries directly:
+GitHub release for deployments that run binaries directly
+([agentd in production](/agentd/production/)):
 
 ```sh
 AGENTD_DATA_PLANE=dp-1 everruns-edge \
