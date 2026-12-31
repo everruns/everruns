@@ -7,6 +7,9 @@
 //! linked to the Slack account, with that user's rights, but the work goes on
 //! as the agent (`tell`).
 
+use std::time::Duration;
+
+use everruns_contracts::runtime::events::SESSION_IDLED;
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::message::{MessageOrigin, MessageOriginKind};
 use serde_json::{Value, json};
@@ -23,6 +26,7 @@ use crate::domains::messages::types::{CreateMessageRequest, InputMessage, Messag
 use crate::domains::roles::steer;
 use crate::domains::sessions::SESSION_MANAGE;
 use crate::domains::sessions::commands::CancelSession;
+use crate::domains::sessions::events;
 use crate::storage::StuckNoticeRow;
 
 const OVER: &str = "This is already taken care of.";
@@ -105,7 +109,7 @@ pub(crate) async fn handle(
                 .map(|_| ())
         }
         (Some(ctx), PressKind::Continue) => go_on(state, ctx, &notice).await.map_err(refusal),
-        (Some(ctx), _) => restart(ctx, session).await.map_err(refusal),
+        (Some(ctx), _) => restart(ctx, &notice).await.map_err(refusal),
     };
     if let Err(reason) = done {
         state
@@ -193,17 +197,33 @@ async fn go_on(state: &SlackState, ctx: &Ctx, notice: &StuckNoticeRow) -> Result
 }
 
 /// Stop a silent run and start it again.
-async fn restart(ctx: &Ctx, session: SessionId) -> Result<(), CommandError> {
+///
+/// The run's worker writes the stop to the log on its own, as a message that
+/// the person cancelled the work. Read after ours it would tell the agent to
+/// give up, so ours waits for the run to end, but not past Slack's three
+/// seconds for a click.
+async fn restart(ctx: &Ctx, notice: &StuckNoticeRow) -> Result<(), CommandError> {
+    let session = SessionId::from_uuid(notice.session_id);
     CancelSession {
         session_id: session.to_string(),
     }
     .run(ctx)
     .await?;
+    events::wait_for(
+        &ctx.db,
+        session,
+        notice.sequence,
+        &[SESSION_IDLED.to_string()],
+        Duration::from_millis(100),
+        Duration::from_secs(2),
+    )
+    .await?;
     tell(
         ctx,
         session,
-        "Nothing happened for a long time, so your last step was stopped. Check what is already \
-         done, then go on. If the same step hangs again, do it another way."
+        "Nothing happened for a long time, so your last step was stopped. The work itself is not \
+         cancelled: check what is already done, then go on. If the same step hangs again, do it \
+         another way."
             .into(),
     )
     .await

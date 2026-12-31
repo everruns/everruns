@@ -589,6 +589,42 @@ async fn stop_and_try_again_starts_the_silent_run_again() {
 }
 
 #[tokio::test]
+async fn trying_again_is_told_after_the_stop_is_written() {
+    let run = Run::new().await;
+    run.works(50, 31).await;
+    run.sweep_again().await;
+    let again = value_of(&run.sent().await[0].1, "Stop and try again");
+    run.link("U1", "member").await;
+    // The worker that held the run writes its end after the cancel returned.
+    sqlx::query("UPDATE sessions SET status = 'idle' WHERE id = $1")
+        .bind(run.helper.uuid())
+        .execute(run.slack.db.pool())
+        .await
+        .unwrap();
+    let worker = async {
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        let note = everruns_core::RuntimeMessage::user("User requested to cancel the work.");
+        run.event(
+            run.helper,
+            "input.message",
+            json!({"message": note}),
+            Utc::now(),
+        )
+        .await;
+        run.event(run.helper, "session.idled", json!({}), Utc::now())
+            .await;
+    };
+    let (pressed, ()) = tokio::join!(run.press(&again, "U1"), worker);
+    pressed.unwrap().unwrap();
+    let told = run.messages(run.helper).await;
+    assert!(told[0].contains("User requested to cancel"), "{told:?}");
+    assert!(
+        told[1].contains("The work itself is not cancelled"),
+        "{told:?}"
+    );
+}
+
+#[tokio::test]
 async fn a_run_waiting_for_its_helper_is_not_silent() {
     let run = Run::new().await;
     sqlx::query("UPDATE sessions SET status = 'active'")
