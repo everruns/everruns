@@ -38,7 +38,7 @@ tools github list-pulls '{"repo":"acme/api","state":"open"}' \
 |---|---|
 | `tools --help` | Lists MCP servers (with their tool counts) and the other tools |
 | `tools <server> --help` | Lists one MCP server's tools |
-| `tools <tool> --help`, `tools <server> <tool> --help` | Shows the tool's input schema |
+| `tools <tool> --help`, `tools <server> <tool> --help` | Shows the tool's input schema, and its output schema when it declares one |
 | `tools search <words>` | Finds tools by name and description |
 | `tools <server> <tool> '{...}'` | Calls an MCP tool |
 | `tools <tool> '{...}'` | Calls any other tool |
@@ -70,6 +70,12 @@ MCP tools are grouped by server (`mcp_github__list_pulls` is
 (`web_fetch` is `tools web-fetch`). Hyphens and underscores are interchangeable.
 The list is rebuilt on every shell call, so an MCP server added during a
 session shows up on the next one.
+
+**Output schemas** let the model write a `jq` filter without a trial call. They
+come from the `outputSchema` an MCP server declares and from Framework tools
+with a typed output. A script calling an MCP tool that declares one gets the
+result's `structuredContent` as JSON, even when the server's text is prose.
+Schemas over 16 KB are left out, and so are those of tools with an MCP Apps view.
 
 **Input** is the same JSON object the tool takes as a direct call. It can come
 from stdin (`jq -n '{repo: "a/b"}' | tools github list-pulls`, or `-`), from a

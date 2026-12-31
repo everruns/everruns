@@ -35,12 +35,16 @@ Read 2-10 independent files in one ordered call. Only batch paths known before t
 
 ### `write_file`
 
-Create or overwrite a file. Parent directories are created automatically. Successful responses include `content_hash`.
+Create a file, or replace one the agent has read. Parent directories are created automatically. Successful responses include `content_hash`, and `created` says whether the file is new.
+
+Replacing a file that has content requires `expected_hash`. Without it, or when the file changed since that hash was taken, the call fails and writes nothing. New files, empty files and an identical repeat of a write need no hash.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | yes | Absolute path |
 | `content` | string | yes | File content |
+| `encoding` | string | no | `text` (default) or `base64` |
+| `expected_hash` | string | to replace a file | The file's current `content_hash` from `read_file` or the last `write_file` |
 
 ### `edit_file`
 

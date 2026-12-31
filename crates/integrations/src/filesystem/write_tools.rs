@@ -32,7 +32,7 @@ impl Tool for WriteFileTool {
     }
 
     fn description(&self) -> &str {
-        "Create or update a file in the session workspace. Parent directories are created automatically. This is NOT for writing files in cloud sandboxes — use sandbox-specific write tools (e.g. daytona_write_file) instead."
+        "Create a file in the session workspace, or replace one you have read. Parent directories are created automatically. Replacing a file that has content requires expected_hash, the content_hash from your last read_file or write_file of it; use edit_file for a partial change. This is NOT for writing files in cloud sandboxes — use sandbox-specific write tools (e.g. daytona_write_file) instead."
     }
 
     fn parameters_schema(&self) -> Value {
@@ -72,6 +72,7 @@ impl Tool for WriteFileTool {
             .get("encoding")
             .and_then(|v| v.as_str())
             .unwrap_or("text");
+        let expected_hash = arguments.get("expected_hash").and_then(|v| v.as_str());
 
         let file_store = match &context.file_store {
             Some(store) => store,
@@ -88,10 +89,56 @@ impl Tool for WriteFileTool {
         let normalized_path = path.to_string();
         let display_path = fs_input_display_path(file_store.as_ref(), &normalized_path);
 
-        match file_store
-            .write_file(context.session_id, &normalized_path, content, encoding)
+        let existing = match file_store
+            .read_file(context.session_id, &normalized_path)
             .await
         {
+            Ok(existing) => existing,
+            Err(e) => return write_failure_result(e),
+        };
+        let replaced = match check_replacement(
+            existing.as_ref(),
+            content,
+            encoding,
+            expected_hash,
+            &display_path,
+        ) {
+            Ok(replaced) => replaced,
+            Err(refusal) => return refusal,
+        };
+
+        let written = match replaced {
+            // Compare-and-set against the content just checked, so a write
+            // that lands in between is not lost.
+            Some(current) => {
+                match file_store
+                    .write_file_if_content_matches(
+                        context.session_id,
+                        &normalized_path,
+                        current.content.as_deref().unwrap_or_default(),
+                        &current.encoding,
+                        content,
+                        encoding,
+                    )
+                    .await
+                {
+                    Ok(Some(file)) => Ok(file),
+                    Ok(None) => {
+                        return ToolExecutionResult::tool_error(format!(
+                            "File '{display_path}' changed while it was being replaced. Nothing was written. Read it again and retry with the new content_hash as expected_hash."
+                        ));
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            None => {
+                file_store
+                    .write_file(context.session_id, &normalized_path, content, encoding)
+                    .await
+            }
+        };
+
+        match written {
             Ok(file) => {
                 let content_hash = match session_file_content_hash(&file) {
                     Ok(hash) => hash,
@@ -100,7 +147,7 @@ impl Tool for WriteFileTool {
                 ToolExecutionResult::success(json!({
                     "path": display_path,
                     "size_bytes": file.size_bytes,
-                    "created": true,
+                    "created": existing.is_none(),
                     "content_hash": content_hash
                 }))
             }
@@ -114,6 +161,55 @@ impl Tool for WriteFileTool {
 
     fn required_context_services(&self) -> &'static [ToolContextService] {
         &[ToolContextService::SessionFileSystem]
+    }
+}
+
+/// Decide whether `write_file` may put `content` at a path holding `existing`.
+///
+/// Decision: a full write replaces everything, so losing content the agent
+/// never saw is the default outcome of a wrong guess about a path. Replacing a
+/// file with content therefore takes the hash `edit_file` already uses, which
+/// proves the agent saw it and that nobody changed it since. New files, empty
+/// files and a repeat of the same write (a retried call) need no hash.
+///
+/// `Ok(Some(file))` is a checked replacement to commit with compare-and-set;
+/// `Ok(None)` is a plain write, where the store itself refuses directories and
+/// read-only files.
+fn check_replacement<'a>(
+    existing: Option<&'a SessionFile>,
+    content: &str,
+    encoding: &str,
+    expected_hash: Option<&str>,
+    display_path: &str,
+) -> std::result::Result<Option<&'a SessionFile>, ToolExecutionResult> {
+    let Some(current) = existing else {
+        return match expected_hash {
+            Some(_) => Err(ToolExecutionResult::tool_error(format!(
+                "File '{display_path}' no longer exists. Nothing was written. Omit expected_hash to create it."
+            ))),
+            None => Ok(None),
+        };
+    };
+    if current.is_directory || current.is_readonly {
+        return Ok(None);
+    }
+    let current_hash =
+        session_file_content_hash(current).map_err(ToolExecutionResult::internal_error)?;
+    // Content that does not decode is the store's to refuse, not a match.
+    let same_content = file_content_hash(content, encoding).is_ok_and(|hash| hash == current_hash);
+    if same_content {
+        return Ok(None);
+    }
+    match expected_hash {
+        Some(hash) if hash == current_hash => Ok(Some(current)),
+        Some(hash) => Err(ToolExecutionResult::tool_error(format!(
+            "File '{display_path}' changed since you last read it (expected {hash}, found {current_hash}). Nothing was written. Read it again before replacing it."
+        ))),
+        None if current.content.as_deref().unwrap_or_default().is_empty() => Ok(Some(current)),
+        None => Err(ToolExecutionResult::tool_error(format!(
+            "File '{display_path}' already exists ({} bytes). Nothing was written. To replace it, pass expected_hash with the content_hash from read_file or your last write_file; use edit_file for a partial change, or another path to keep both.",
+            current.size_bytes
+        ))),
     }
 }
 

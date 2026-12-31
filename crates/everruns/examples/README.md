@@ -10,6 +10,7 @@ otherwise, and requires `OPENAI_API_KEY`. `agent_decisions` also requires
 | [`capability_configuration.rs`](capability_configuration.rs) | One open entrypoint for typed Compaction and ToolSearch, a code-defined Definition, and a dynamic vendor reference | `cargo run -p everruns --features openai --example capability_configuration` |
 | [`workspace_policy.rs`](workspace_policy.rs) | Safe read/write scopes, default restrictions, and trusted starter files | `cargo run -p everruns --features openai --example workspace_policy` |
 | [`direct_llm.rs`](direct_llm.rs) | One prompt and one answer with no agent: `Model::complete`, the completion builder, and streaming | `cargo run -p everruns --features openai --example direct_llm` |
+| [`local_model.rs`](local_model.rs) | An agent with a tool on a model served by Ollama or another local server; needs no `OPENAI_API_KEY` | `cargo run -p everruns --features openai --example local_model` |
 | [`model_catalog.rs`](model_catalog.rs) | Listing a provider's models, reading their metadata, and running the selection | `cargo run -p everruns --features openai --example model_catalog` |
 | [`live_session.rs`](live_session.rs) | Non-blocking send, iteration-boundary corrections, and transcript | `cargo run -p everruns --features openai --example live_session` |
 | [`hello.rs`](hello.rs) | Minimal agent, typed tool, turn result, and event observation | `cargo run -p everruns --features openai --example hello` |

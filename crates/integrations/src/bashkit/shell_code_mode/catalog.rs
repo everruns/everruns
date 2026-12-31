@@ -576,16 +576,24 @@ fn pending_bytes(pending: &Pending) -> usize {
         .unwrap_or(usize::MAX)
 }
 
-/// `tools <...> <tool> --help`: the signature, description and input schema.
+/// `tools <...> <tool> --help`: the signature, description, input schema and,
+/// when the tool declares one, the schema of the JSON it prints.
 pub(crate) fn tool_help(entry: &Entry) -> String {
     let schema = strip_human_intent(entry.tool.to_definition().parameters_for_model());
-    format!(
+    let mut help = format!(
         "{} '{}'\n\n{}\n\nInput schema:\n{}\n",
         entry.command_line(),
         example_input(&schema),
         entry.tool.description().trim(),
         serde_json::to_string_pretty(&schema).unwrap_or_else(|_| "{}".to_string()),
-    )
+    );
+    if let Some(output) = entry.tool.output_schema() {
+        help.push_str(&format!(
+            "\nOutput schema:\n{}\n",
+            serde_json::to_string_pretty(&output).unwrap_or_else(|_| "{}".to_string()),
+        ));
+    }
+    help
 }
 
 /// `{"repo":"<string>","state?":"<string>"}`: required keys first.

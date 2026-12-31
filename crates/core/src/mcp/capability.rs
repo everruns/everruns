@@ -19,6 +19,9 @@ use crate::mcp_server::{McpToolDefinition, McpToolLabel, mcp_tool_name};
 use crate::tools::Tool;
 use everruns_contracts::CapabilityId;
 use everruns_contracts::runtime::mcp_apps;
+use everruns_contracts::runtime::mcp_proxy::{
+    MCP_OUTPUT_SCHEMA_MAX_BYTES, MCP_OUTPUT_SCHEMA_META_KEY,
+};
 use everruns_contracts::tool_types::{
     BuiltinTool, DeferrablePolicy, ToolDefinition, ToolHints, ToolPolicy,
 };
@@ -157,6 +160,12 @@ impl McpCapability {
         // console and channels which view shows this call's result.
         if let Some(uri) = mcp_apps::tool_view_uri(mcp_tool.meta.as_ref()) {
             metadata[mcp_apps::MCP_APP_DETAILS_KEY] = serde_json::json!({ "resource_uri": uri });
+        } else if let Some(schema) = mcp_tool.output_schema.as_ref().filter(|schema| {
+            schema.is_object() && schema.to_string().len() <= MCP_OUTPUT_SCHEMA_MAX_BYTES
+        }) {
+            // Not for a tool with a view: there `structuredContent` is the
+            // view's data, which MCP Apps keeps out of the model's context.
+            metadata[MCP_OUTPUT_SCHEMA_META_KEY] = schema.clone();
         }
         if let Some(spelling) = everruns_contracts::runtime::tools::CliSpelling::from_mcp_metadata(
             mcp_tool.meta.as_ref(),
@@ -365,6 +374,7 @@ mod tests {
             "required": ["query\u{200b}"]
         });
         let original = McpToolDefinition {
+            output_schema: None,
             name: "search\u{200b}".into(),
             title: Some(text.into()),
             description: Some(text.into()),
@@ -473,6 +483,7 @@ mod tests {
                 "microsoft-learn".into(),
                 Some("Microsoft Learn MCP".into()),
                 vec![McpToolDefinition {
+                    output_schema: None,
                     name: "search".into(),
                     title: None,
                     description: Some("Search documentation".into()),
@@ -506,6 +517,7 @@ mod tests {
     #[test]
     fn person_labels_override_tool_annotations() {
         let tool = |name: &str, read_only: Option<bool>| McpToolDefinition {
+            output_schema: None,
             name: name.into(),
             title: None,
             description: None,
@@ -568,6 +580,7 @@ mod tests {
                 name.into(),
                 None,
                 vec![McpToolDefinition {
+                    output_schema: None,
                     name: "search".into(),
                     title: None,
                     description: None,
@@ -586,6 +599,7 @@ mod tests {
             "docs_api".into(),
             None,
             vec![McpToolDefinition {
+                output_schema: None,
                 name: "read__file".into(),
                 title: None,
                 description: None,
@@ -606,6 +620,7 @@ mod tests {
     fn tool_definitions_do_not_follow_the_server_listing_order() {
         let id = Uuid::parse_str("550e8400-e29b-41d4-a716-446655440000").unwrap();
         let tool = |name: &str| McpToolDefinition {
+            output_schema: None,
             name: name.into(),
             title: None,
             description: None,
@@ -699,6 +714,53 @@ mod narration_tests {
                 owned
             );
         }
+    }
+
+    #[test]
+    fn output_schemas_travel_with_the_definition_unless_large_or_for_a_view() {
+        let schema = json!({"type": "object", "properties": {"id": {"type": "string"}}});
+        let tool = |name: &str, output: serde_json::Value, meta: serde_json::Value| {
+            serde_json::from_value::<McpToolDefinition>(json!({
+                "name": name, "inputSchema": {"type": "object"},
+                "outputSchema": output, "_meta": meta,
+            }))
+            .unwrap()
+        };
+        let huge =
+            json!({"type": "object", "description": "x".repeat(MCP_OUTPUT_SCHEMA_MAX_BYTES)});
+        let capability = McpCapability::new(
+            Uuid::nil(),
+            "docs".into(),
+            None,
+            vec![
+                tool("typed", schema.clone(), json!({})),
+                tool("huge", huge, json!({})),
+                tool(
+                    "view",
+                    schema.clone(),
+                    json!({"ui": {"resourceUri": "ui://docs/view.html"}}),
+                ),
+            ],
+        );
+        let carried: Vec<_> = capability
+            .tool_definitions()
+            .iter()
+            .map(|definition| {
+                let metadata = definition.hints().metadata.clone().unwrap();
+                (
+                    definition.name().to_string(),
+                    metadata.get(MCP_OUTPUT_SCHEMA_META_KEY).cloned(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            carried,
+            vec![
+                ("mcp_docs__huge".to_string(), None),
+                ("mcp_docs__typed".to_string(), Some(schema)),
+                ("mcp_docs__view".to_string(), None),
+            ]
+        );
     }
 
     #[test]

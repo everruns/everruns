@@ -3,6 +3,7 @@ use super::{journal, value::MAX_VALUE_BYTES};
 use everruns_contracts::{
     runtime::{
         durability::{CodeExecutionJournal, ToolCallClaimResult},
+        mcp_proxy::ScriptedToolCall,
         tool_context::ToolContext,
         tool_surface::NATIVE_ONLY_TOOL_NAMES,
         tools::{Tool, validate_tool_arguments},
@@ -45,8 +46,20 @@ pub(super) fn catalog(ctx: &ToolContext, query: &str) -> Result<Value, String> {
         if !eligible(tool.as_ref()) {
             continue;
         }
-        let entry = json!({"name":name,"description":tool.description(),"parameters":tool.parameters_schema()});
-        let Ok(size) = super::value::encoded_size(&entry, MAX_VALUE_BYTES / 2 - used) else {
+        let mut entry = json!({"name":name,"description":tool.description(),"parameters":tool.parameters_schema()});
+        let budget = MAX_VALUE_BYTES / 2 - used;
+        let mut size = super::value::encoded_size(&entry, budget);
+        if let Some(output) = tool.output_schema() {
+            entry["output_schema"] = output;
+            // Listing the tool matters more than describing its result.
+            match super::value::encoded_size(&entry, budget) {
+                Ok(with_output) => size = Ok(with_output),
+                Err(_) => {
+                    entry.as_object_mut().map(|e| e.remove("output_schema"));
+                }
+            }
+        }
+        let Ok(size) = size else {
             truncated = true;
             continue;
         };
@@ -106,6 +119,9 @@ pub(super) async fn invoke(
     child.idempotency_key = Some(format!("{}:{key}", journal.namespace));
     // A nested executor cannot open a second execution surface.
     child.tool_registry = None;
+    child
+        .extensions
+        .insert(std::sync::Arc::new(ScriptedToolCall));
     // Some integrations have a standalone direct transport. Code mode must
     // never select it merely because its host omitted an egress service.
     child.egress_service.get_or_insert_with(|| {

@@ -350,6 +350,21 @@ impl McpToolInvoker for ScopedMcpToolInvoker {
     }
 }
 
+/// Key under a tool's `hints.metadata` holding the `outputSchema` its MCP
+/// server declared, so it survives the trip to whichever process runs the turn.
+pub const MCP_OUTPUT_SCHEMA_META_KEY: &str = "output_schema";
+
+/// Largest `outputSchema` kept, serialized. The definition is stored with each
+/// turn, so an oversized schema is dropped rather than carried everywhere.
+pub const MCP_OUTPUT_SCHEMA_MAX_BYTES: usize = 16 * 1024;
+
+/// [`ToolContext`] extension set by code mode: the caller is a script that was
+/// shown the tool's output schema. An MCP tool that declared one then returns
+/// `structuredContent` as its JSON text, which is what the schema describes;
+/// the text blocks alone may be prose. Direct model calls keep the text.
+#[derive(Debug, Clone, Copy)]
+pub struct ScriptedToolCall;
+
 /// A registry [`Tool`] backed by an MCP server tool definition.
 ///
 /// Holds the tool's definition (so `to_definition()`, scheduling hints, and
@@ -370,10 +385,19 @@ impl McpProxyTool {
         }
     }
 
+    fn declared_output_schema(&self) -> Option<&Value> {
+        self.definition
+            .hints
+            .metadata
+            .as_ref()?
+            .get(MCP_OUTPUT_SCHEMA_META_KEY)
+    }
+
     async fn execute_scoped(&self, arguments: Value, context: &ToolContext) -> ToolExecutionResult {
         let tool_call_id = context.tool_call_id.clone().unwrap_or_default();
         let identity = context.extensions.get::<McpCallIdentity>();
         let key = context.idempotency_key.as_deref();
+        let scripted = context.extensions.get::<ScriptedToolCall>().is_some();
         if let Some(id) = context
             .event_context
             .as_ref()
@@ -385,10 +409,10 @@ impl McpProxyTool {
                 invoker,
             };
             return scoped
-                .invoke(tool_call_id, arguments, identity.as_deref(), key)
+                .invoke(tool_call_id, arguments, identity.as_deref(), key, scripted)
                 .await;
         }
-        self.invoke(tool_call_id, arguments, identity.as_deref(), key)
+        self.invoke(tool_call_id, arguments, identity.as_deref(), key, scripted)
             .await
     }
 
@@ -398,6 +422,7 @@ impl McpProxyTool {
         arguments: Value,
         identity: Option<&McpCallIdentity>,
         idempotency_key: Option<&str>,
+        scripted: bool,
     ) -> ToolExecutionResult {
         let call = ToolCall {
             id: tool_call_id,
@@ -410,6 +435,9 @@ impl McpProxyTool {
             Ok((mut result, acted_as)) => {
                 if let Some(identity) = identity {
                     identity.record(acted_as);
+                }
+                if scripted && self.declared_output_schema().is_some() {
+                    prefer_structured_content(&mut result);
                 }
                 attach_view(&self.definition, &mut result);
                 tool_result_to_execution(result)
@@ -441,6 +469,11 @@ impl Tool for McpProxyTool {
         self.definition.parameters.clone()
     }
 
+    fn output_schema(&self) -> Option<Value> {
+        self.declared_output_schema()
+            .map(crate::mcp_metadata::project_schema_descriptions)
+    }
+
     fn hints(&self) -> ToolHints {
         self.definition.hints.clone()
     }
@@ -461,7 +494,8 @@ impl Tool for McpProxyTool {
     }
 
     async fn execute(&self, arguments: Value) -> ToolExecutionResult {
-        self.invoke(String::new(), arguments, None, None).await
+        self.invoke(String::new(), arguments, None, None, false)
+            .await
     }
 
     async fn execute_with_context(
@@ -518,6 +552,33 @@ pub fn build_mcp_proxy_tools(
             &invoker,
         ))
         .collect()
+}
+
+/// Replace a successful text result with the server's `structuredContent` as
+/// JSON text, the shape the MCP spec asks servers to send in the text block
+/// themselves. Results with other content (images, links) are left alone.
+fn prefer_structured_content(result: &mut crate::runtime::tool_types::ToolResult) {
+    if result.error.is_some() || result.connection_required.is_some() {
+        return;
+    }
+    let Some(structured) = result
+        .details
+        .as_ref()
+        .and_then(|details| details.get(crate::runtime::mcp_apps::MCP_RESULT_DETAILS_KEY))
+        .and_then(|set_aside| set_aside.get("structured_content"))
+    else {
+        return;
+    };
+    let text_only = result
+        .result
+        .as_ref()
+        .and_then(Value::as_object)
+        .is_some_and(|fields| {
+            fields.len() == 1 && fields.get("result").is_some_and(Value::is_string)
+        });
+    if text_only {
+        result.result = Some(serde_json::json!({ "result": structured.to_string() }));
+    }
 }
 
 /// Map a raw MCP `ToolResult` into the registry's `ToolExecutionResult`.
@@ -703,6 +764,73 @@ mod tests {
         };
         assert!(scoped.invoke(&refused).await.is_err());
         assert_eq!(recorder.calls.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_script_gets_the_structured_content_its_schema_describes() {
+        let schema = serde_json::json!({
+            "type": "object", "properties": {"rows": {"type": "integer"}}
+        });
+        let mut typed = builtin_def("mcp_docs__count");
+        typed.hints.metadata = Some(serde_json::json!({MCP_OUTPUT_SCHEMA_META_KEY: schema}));
+        let mut context = ToolContext::new(crate::typed_id::SessionId::new());
+        let mut scripted = context.clone();
+        scripted.extensions.insert(Arc::new(ScriptedToolCall));
+        context.tool_call_id = Some("direct".into());
+
+        let call = |definition: BuiltinTool, result: Value, context: ToolContext| async move {
+            let mut canned = ok_result(result);
+            canned.details = Some(serde_json::json!({
+                crate::runtime::mcp_apps::MCP_RESULT_DETAILS_KEY: {"structured_content": {"rows": 3}}
+            }));
+            let tool = McpProxyTool::new(
+                definition,
+                Arc::new(RecordingInvoker {
+                    calls: Mutex::new(vec![]),
+                    result: canned,
+                }),
+            );
+            match tool
+                .execute_with_context(serde_json::json!({}), &context)
+                .await
+            {
+                ToolExecutionResult::Success(value) => value,
+                other => panic!("{other:?}"),
+            }
+        };
+        let prose = serde_json::json!({"result": "There are 3 rows."});
+        let parts = serde_json::json!({"content": [{"type": "audio"}]});
+
+        assert_eq!(
+            call(typed.clone(), prose.clone(), scripted.clone()).await,
+            serde_json::json!({"result": "{\"rows\":3}"})
+        );
+        // The model's own call, a tool without a schema and a result that is
+        // not plain text all keep what the server wrote.
+        assert_eq!(call(typed.clone(), prose.clone(), context).await, prose);
+        assert_eq!(
+            call(
+                builtin_def("mcp_docs__count"),
+                prose.clone(),
+                scripted.clone()
+            )
+            .await,
+            prose
+        );
+        assert_eq!(call(typed.clone(), parts.clone(), scripted).await, parts);
+
+        let invoker = Arc::new(RecordingInvoker {
+            calls: Mutex::new(vec![]),
+            result: ok_result(Value::Null),
+        });
+        assert_eq!(
+            McpProxyTool::new(typed, invoker.clone()).output_schema(),
+            Some(schema)
+        );
+        assert_eq!(
+            McpProxyTool::new(builtin_def("mcp_docs__count"), invoker).output_schema(),
+            None
+        );
     }
 
     #[tokio::test]

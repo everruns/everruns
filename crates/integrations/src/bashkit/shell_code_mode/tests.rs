@@ -353,6 +353,65 @@ async fn help_lists_servers_and_tools_but_not_direct_ones() {
     );
 }
 
+/// Declares its result, so a script can pick fields without a trial call.
+struct TypedTool;
+
+#[async_trait]
+impl Tool for TypedTool {
+    fn name(&self) -> &str {
+        "count_rows"
+    }
+    fn description(&self) -> &str {
+        "Count rows."
+    }
+    fn parameters_schema(&self) -> Value {
+        json!({"type": "object", "properties": {}})
+    }
+    fn output_schema(&self) -> Option<Value> {
+        Some(json!({"type": "object", "properties": {"rows": {"type": "integer"}}}))
+    }
+    fn requires_context(&self) -> bool {
+        true
+    }
+    async fn execute(&self, _arguments: Value) -> ToolExecutionResult {
+        unreachable!("called with context")
+    }
+    async fn execute_with_context(
+        &self,
+        _arguments: Value,
+        context: &ToolContext,
+    ) -> ToolExecutionResult {
+        let scripted = context
+            .extensions
+            .get::<everruns_contracts::runtime::mcp_proxy::ScriptedToolCall>()
+            .is_some();
+        ToolExecutionResult::Success(json!({"rows": 3, "scripted": scripted}))
+    }
+}
+
+#[tokio::test]
+async fn help_shows_the_output_schema_only_when_declared() {
+    let mut context = context(Some(Arc::new(Policy::default())), true);
+    let mut registry = ToolRegistry::new();
+    registry.register(TypedTool);
+    registry.register(EchoTool::named("web_fetch"));
+    registry.register(ToolsMarkerTool);
+    install_cli_surface(&mut context, &registry);
+    context.tool_registry = Some(Arc::new(registry));
+
+    let output = run("tools count-rows --help", &context).await;
+    let stdout = output["stdout"].as_str().unwrap();
+    let (_, schema) = stdout.split_once("Output schema:\n").expect(stdout);
+    assert!(schema.contains("\"rows\""), "{stdout}");
+
+    let output = run("tools web-fetch --help", &context).await;
+    let stdout = output["stdout"].as_str().unwrap();
+    assert!(!stdout.contains("Output schema"), "{stdout}");
+
+    let output = run("tools count-rows | jq -c '[.rows, .scripted]'", &context).await;
+    assert_eq!(output["stdout"], "[3,true]\n", "{output}");
+}
+
 #[tokio::test]
 async fn errors_are_one_json_envelope_a_script_can_branch_on() {
     let policy = Arc::new(Policy {

@@ -719,6 +719,15 @@ pub struct McpToolDefinition {
     /// JSON Schema describing the tool's input parameters.
     #[serde(rename = "inputSchema")]
     pub input_schema: Value,
+    /// JSON Schema of the result's `structuredContent`, when the server
+    /// declares one. Code mode shows it to the model before a script runs.
+    #[serde(
+        rename = "outputSchema",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
+    pub output_schema: Option<Value>,
     /// MCP tool annotations (behavioral hints).
     /// See: <https://spec.modelcontextprotocol.io>
     #[serde(default, skip_serializing_if = "Option::is_none")]

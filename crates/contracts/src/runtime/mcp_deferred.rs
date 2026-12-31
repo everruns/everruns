@@ -299,6 +299,7 @@ pub fn mcp_sign_in_required_tool(
              Everruns console. Calling this tool returns that sign-in step."
         )),
         input_schema: json!({"type": "object", "properties": {}, "additionalProperties": false}),
+        output_schema: None,
         annotations: Some(crate::runtime::mcp_server::McpToolAnnotations {
             read_only_hint: Some(true),
             idempotent_hint: Some(true),

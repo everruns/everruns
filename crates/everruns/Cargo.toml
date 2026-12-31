@@ -343,6 +343,10 @@ name = "workspace_policy"
 required-features = ["openai"]
 
 [[example]]
+name = "local_model"
+required-features = ["openai"]
+
+[[example]]
 name = "direct_llm"
 required-features = ["openai"]
 

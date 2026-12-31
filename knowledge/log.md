@@ -1,5 +1,12 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-31
+
+- [Shell Code Mode](execution/shell-code-mode.md): tool help shows declared output schemas, and scripts
+  get an MCP tool's structured result. Bound credentials are redacted there too, TM-TOOL-029.
+- [File system tools](execution/capabilities.md#filesystem): `write_file` replaces a file with content
+  only when given its current hash.
+
 ## 2026-12-30
 
 - [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md#org-tokens): org tokens are ES384 (P-384)

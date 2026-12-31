@@ -230,6 +230,122 @@ async fn test_write_file_returns_content_hash() {
     assert_eq!(store.content("/new.txt").unwrap(), "hello world");
 }
 
+async fn write(context: &ToolContext, arguments: Value) -> ToolExecutionResult {
+    WriteFileTool.execute_with_context(arguments, context).await
+}
+
+fn refusal(result: ToolExecutionResult) -> String {
+    match result {
+        ToolExecutionResult::ToolError(message) => message,
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn write_file_refuses_to_replace_unseen_content() {
+    let store = Arc::new(MockFileStore::default());
+    store.add_text_file("/notes.txt", "someone's notes");
+    let context = make_context(store.clone());
+    let path = "/workspace/notes.txt";
+
+    let message = refusal(write(&context, json!({"path": path, "content": "mine"})).await);
+    assert!(message.contains("already exists"), "{message}");
+    assert!(message.contains("expected_hash"), "{message}");
+    assert_eq!(store.content("/notes.txt").unwrap(), "someone's notes");
+
+    let stale = file_content_hash("an older version", "text").unwrap();
+    let message = refusal(
+        write(
+            &context,
+            json!({"path": path, "content": "mine", "expected_hash": stale}),
+        )
+        .await,
+    );
+    assert!(message.contains("changed since"), "{message}");
+    assert_eq!(store.content("/notes.txt").unwrap(), "someone's notes");
+
+    let hash = read_hash(&context, path).await;
+    let value = expect_success(
+        write(
+            &context,
+            json!({"path": path, "content": "mine", "expected_hash": hash}),
+        )
+        .await,
+    );
+    assert_eq!(value["created"], false);
+    assert_eq!(store.content("/notes.txt").unwrap(), "mine");
+}
+
+#[tokio::test]
+async fn write_file_result_hash_allows_the_next_replacement() {
+    let store = Arc::new(MockFileStore::default());
+    let context = make_context(store.clone());
+    let path = "/workspace/report.md";
+
+    let first = expect_success(write(&context, json!({"path": path, "content": "one"})).await);
+    assert_eq!(first["created"], true);
+    // A retried call repeats the same write and still succeeds.
+    expect_success(write(&context, json!({"path": path, "content": "one"})).await);
+    expect_success(
+        write(
+            &context,
+            json!({"path": path, "content": "two", "expected_hash": first["content_hash"]}),
+        )
+        .await,
+    );
+    assert_eq!(store.content("/report.md").unwrap(), "two");
+}
+
+#[tokio::test]
+async fn write_file_keeps_a_change_that_lands_mid_write() {
+    let store = Arc::new(MockFileStore::default());
+    store.add_text_file("/notes.txt", "before");
+    let context = make_context(store.clone());
+    let hash = read_hash(&context, "/workspace/notes.txt").await;
+    store.inject_conditional_write_change("/notes.txt", StoredFile::text("someone else's"));
+
+    let message = refusal(
+        write(
+            &context,
+            json!({"path": "/workspace/notes.txt", "content": "mine", "expected_hash": hash}),
+        )
+        .await,
+    );
+    assert!(message.contains("changed while"), "{message}");
+    assert_eq!(store.content("/notes.txt").unwrap(), "someone else's");
+}
+
+#[tokio::test]
+async fn write_file_fills_empty_files_and_reports_missing_and_readonly_ones() {
+    let store = Arc::new(MockFileStore::default());
+    store.add_text_file("/empty.txt", "");
+    store.add_readonly_text_file("/locked.txt", "locked");
+    store.add_directory("/dir");
+    let context = make_context(store.clone());
+
+    expect_success(
+        write(
+            &context,
+            json!({"path": "/workspace/empty.txt", "content": "x"}),
+        )
+        .await,
+    );
+    let hash = file_content_hash("gone", "text").unwrap();
+    let message = refusal(
+        write(
+            &context,
+            json!({"path": "/workspace/gone.txt", "content": "x", "expected_hash": hash}),
+        )
+        .await,
+    );
+    assert!(message.contains("no longer exists"), "{message}");
+    for path in ["/workspace/locked.txt", "/workspace/dir"] {
+        let message = refusal(write(&context, json!({"path": path, "content": "x"})).await);
+        assert!(!message.contains("expected_hash"), "{message}");
+    }
+    assert_eq!(store.content("/locked.txt").unwrap(), "locked");
+}
+
 #[tokio::test]
 async fn test_edit_file_single_replace_success() {
     let store = Arc::new(MockFileStore::default());
