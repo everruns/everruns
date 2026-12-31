@@ -3,7 +3,7 @@
 //! The console pauses a turn on a Connect card (`setup_connection` hint).
 //! An MCP client, a published Work Chat and a channel cannot pause on one, so
 //! the turn ends with the agent saying what is missing. Each of them reads
-//! the turn's tool completions here instead and offers the person an
+//! the turn's tool events here instead and offers the person an
 //! absolute link (or, in Work Chat, a Connect button) next to the reply.
 //!
 //! Decision: read from the latest turn only. A turn after the person signed
@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use everruns_contracts::runtime::events::{TOOL_COMPLETED, TURN_STARTED};
+use everruns_contracts::runtime::events::{TOOL_CALL_REQUESTED, TOOL_COMPLETED, TURN_STARTED};
 use everruns_core::channel::ConnectionPromptSubject;
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -51,7 +51,7 @@ pub async fn latest_turn_sign_ins(
         session.id,
         None,
         None,
-        &[TURN_STARTED.to_string(), TOOL_COMPLETED.to_string()],
+        &[TURN_STARTED, TOOL_COMPLETED, TOOL_CALL_REQUESTED].map(String::from),
         &[],
         None,
         Some(LOOKBACK),
@@ -69,7 +69,10 @@ pub async fn latest_turn_sign_ins(
         let server = server_name(db, session.org_id, &prompt.provider)
             .await
             .unwrap_or(prompt.server);
-        if needed.iter().any(|seen| seen.server == server) {
+        if needed
+            .iter()
+            .any(|seen| seen.server == server || seen.provider == prompt.provider)
+        {
             continue;
         }
         let route = sign_in_route(prompt.subject, prompt.setup_url, session.agent_id);

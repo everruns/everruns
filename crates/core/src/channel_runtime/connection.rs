@@ -1,4 +1,4 @@
-//! Reading a missing sign-in out of a `tool.completed` event.
+//! Reading a missing sign-in out of a turn's tool events.
 //!
 //! A tool that cannot run until someone signs in returns a structured result:
 //! an MCP server's `{"code": "connection_required", "server", ...}`, or a
@@ -12,9 +12,17 @@ use serde_json::Value;
 
 use super::{ConnectionPrompt, ConnectionPromptSubject};
 
-/// The sign-in a `tool.completed` event's data says is missing, or `None`
-/// for every other completion.
+/// The sign-in a tool event's data says is missing, or `None` for every other
+/// event. A `tool.completed` names it in its result. A stopped call on the
+/// data plane has no result, only its error text, and names the sign-in in the
+/// `setup_connection` request (`tool.call_requested`) that follows.
 pub fn connection_prompt(data: &Value) -> Option<ConnectionPrompt> {
+    if let Some(calls) = data.get("tool_calls").and_then(Value::as_array) {
+        let asked = calls
+            .iter()
+            .find(|call| text(call, "name").as_deref() == Some("setup_connection"))?;
+        return prompt_from(None, asked.get("arguments")?);
+    }
     let payload = result_json(data)?;
     let (server, required) =
         if payload.get("code").and_then(Value::as_str) == Some("connection_required") {
@@ -33,6 +41,10 @@ pub fn connection_prompt(data: &Value) -> Option<ConnectionPrompt> {
             }
             (None, required)
         };
+    prompt_from(server, required)
+}
+
+fn prompt_from(server: Option<String>, required: &Value) -> Option<ConnectionPrompt> {
     let provider = text(required, "provider")?;
     let subject = match required.get("subject").and_then(Value::as_str) {
         Some("agent") => ConnectionPromptSubject::Agent,
@@ -114,6 +126,21 @@ mod tests {
         .unwrap();
         assert_eq!(prompt.provider, "daytona");
         assert_eq!(prompt.setup_url, None);
+    }
+
+    #[test]
+    fn reads_the_request_of_a_call_stopped_on_the_data_plane() {
+        let requested = |name: &str| {
+            json!({ "tool_calls": [{ "id": "setup_conn_1", "name": name, "arguments": {
+                "provider": "mcp_oauth_1", "subject": "user",
+                "setup_url": "/settings/connections",
+            }}]})
+        };
+        let prompt = connection_prompt(&requested("setup_connection")).unwrap();
+        assert_eq!(prompt.provider, "mcp_oauth_1");
+        assert_eq!(prompt.subject, ConnectionPromptSubject::User);
+        assert_eq!(prompt.setup_url.as_deref(), Some("/settings/connections"));
+        assert!(connection_prompt(&requested("ask_user")).is_none());
     }
 
     #[test]

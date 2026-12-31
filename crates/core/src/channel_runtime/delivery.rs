@@ -534,7 +534,10 @@ impl TurnDelivery {
                 self.show_app_view(&event.data).await;
                 self.set_status(self.current_status()).await;
             }
-            TOOL_CALL_REQUESTED => self.prompt_permissions(&event.data).await,
+            TOOL_CALL_REQUESTED => {
+                self.prompt_permissions(&event.data).await;
+                self.prompt_connection(&event.data).await;
+            }
             TASK_CREATED | TASK_UPDATED => self.on_task(&event.data),
             TURN_STARTED => {
                 if let Some(carrier) = &event.turn_traceparent {

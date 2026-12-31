@@ -36,6 +36,7 @@ use serde_json::{Map, Value, json};
 
 use crate::storage::StorageBackend;
 
+mod plugins;
 pub mod sessions;
 
 /// The layers a platform turn runs on, already filtered by the
@@ -56,7 +57,8 @@ pub struct PlatformLayers {
 }
 
 impl PlatformLayers {
-    /// The layers folded in order: harness, agent, session.
+    /// The layers folded in order: harness, agent, session, their plugins
+    /// as a declaration carries them.
     fn merged(&self) -> AgentConfigOverlay {
         let mut overlays = vec![AgentConfigOverlay::from(&self.harness)];
         if let Some(agent) = &self.agent {
@@ -65,7 +67,9 @@ impl PlatformLayers {
         if let Some(session) = &self.session {
             overlays.push(session.clone());
         }
-        AgentConfigOverlay::fold(overlays)
+        let mut merged = AgentConfigOverlay::fold(overlays);
+        plugins::place(&mut merged);
+        merged
     }
 }
 
@@ -130,12 +134,19 @@ pub fn compile(layers: &PlatformLayers) -> anyhow::Result<RuntimeAgent> {
         manifest.insert("tools".into(), serde_json::to_value(&merged.tools)?);
     }
     if !merged.mcp_servers.is_empty() {
-        manifest.insert(
-            "mcp_servers".into(),
-            serde_json::to_value(everruns_core::agent_package::redact_mcp(
-                &merged.mcp_servers,
-            ))?,
-        );
+        let mut servers = everruns_core::agent_package::redact_mcp(&merged.mcp_servers);
+        // A package names no sign-in by its id. A plugin's server carries the
+        // one its install made; `data_plane::mcp` puts it back from the layers.
+        for server in servers.values_mut() {
+            if server
+                .oauth_provider_id
+                .as_deref()
+                .is_some_and(|id| id.starts_with("mcp_"))
+            {
+                server.oauth_provider_id = None;
+            }
+        }
+        manifest.insert("mcp_servers".into(), serde_json::to_value(servers)?);
     }
     if let Some(network_access) = &merged.network_access {
         manifest.insert(

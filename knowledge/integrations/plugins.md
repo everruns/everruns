@@ -293,6 +293,20 @@ Plugins are no longer behind a feature flag: the `plugins` flag is retired and
 the management page moved from `/plugins` to Settings > Organization >
 Plugins.
 
+## Attached plugins on a data plane
+
+An agent's compiled declaration carries each attached plugin under its
+`plugin:` ref with the definition the install was hydrated with, and the
+plugin's MCP servers as the agent's own (`agent_definitions/plugins.rs`), so
+their credentials and sign-ins go the one way servers go to a data plane. A
+plugin the agent cannot run, one whose install is gone and one a conversation
+turned off are left out. A package refuses a bare install id, which means
+nothing outside the organization.
+
+Until 2026-12-30 the package refused every `plugin:` ref, so an agent with an
+attached plugin could not start a session on a data plane. Fixtures missed it
+because none compiled an agent with one.
+
 ## Loading on request
 
 The `plugins` capability (`everruns_capabilities::capabilities::plugins`)
@@ -312,7 +326,7 @@ Visti" and the agent finds and loads it:
   under the same name.
 - The call runs in the control plane (`worker_plugins_call`): over the worker
   link on v1, through the injected server on a data plane (`plugins_call`).
-  Cells and agentd know nothing about plugins, and the session's definition is
+  Loading leaves the session's definition
   unchanged, which is what lets a v2 session load mid-conversation.
 
 ## Marketplaces

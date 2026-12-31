@@ -21,6 +21,41 @@ fn template_requires_configuration_before_building() {
     assert!(configured.builder().is_ok());
 }
 
+/// A plugin in a compiled agent runs from the definition it carries, with no
+/// plugin installed on the host: how a data plane gets an organization's.
+#[tokio::test]
+async fn a_plugin_that_carries_its_definition_runs() {
+    let manifest = json!({
+        "schema_version": 1,
+        "name": "publisher",
+        "instructions": "Help.",
+        "capabilities": [{ "ref": "plugin:plugin_a", "config": {
+            "name": "pages",
+            "description": "Publish pages.",
+            "system_prompt": "Publish long answers as a page.",
+        } }],
+    });
+    let declared = everruns::hosting::RuntimeAgent::new(manifest);
+    let package = declared.package().unwrap();
+    let agent = package
+        .builder()
+        .unwrap()
+        .model(Model::simulated("ran"))
+        .build()
+        .unwrap();
+    let session = package.create(&Engine::new(), agent).unwrap();
+    let context = session.inspect().await.unwrap();
+    assert!(
+        context
+            .instructions
+            .contains("Publish long answers as a page."),
+        "{}",
+        context.instructions
+    );
+    let result = session.send_and_wait("Hello").await.unwrap();
+    assert_eq!(result.response, "ran");
+}
+
 #[tokio::test]
 async fn markdown_and_folder_execute_and_export() {
     for path in ["legacy/dad-jokes.md", "triage", "project-review"] {

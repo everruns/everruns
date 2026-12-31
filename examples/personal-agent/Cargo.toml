@@ -1,0 +1,25 @@
+# A personal agent on the Framework: one shared starting point, and each person
+# extends their own copy by asking for it in the chat.
+
+[package]
+name = "everruns-personal-agent"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+publish = false
+description = "Personal agent that each person sets up by asking for it"
+
+[dependencies]
+chrono = { workspace = true }
+chrono-tz = { version = "0.10", features = ["serde"] }
+everruns = { path = "../../crates/everruns", features = ["bashkit", "mcp", "openai", "web-fetch"] }
+everruns-example-demo = { path = "../demo-support" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["io-util", "macros", "rt-multi-thread", "sync", "time"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

@@ -15,9 +15,10 @@ impl TurnDelivery {
         let Some(prompt) = crate::channel_runtime::connection_prompt(data) else {
             return;
         };
-        // One prompt per server and turn: a model that retries the tool must
-        // not stack identical buttons in the thread.
-        let key = format!("connection:{}:{}", prompt.server, prompt.provider);
+        // One prompt per sign-in and turn: a model that retries the tool must
+        // not stack identical buttons in the thread, and one call can report
+        // it twice (its result, then its request).
+        let key = format!("connection:{}", prompt.provider);
         if self.effects_done.contains(&key) || self.before_write(&key, false).await.is_err() {
             return;
         }

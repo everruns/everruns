@@ -5,7 +5,7 @@
 use super::user_mcp::internal_ctx;
 use super::*;
 use crate::domains::data_plane::personal_browser::{self, Next};
-use crate::domains::data_plane::{personal, self_setup};
+use crate::domains::data_plane::{agent_scripts, personal, self_setup};
 use crate::domains::sessions::record::{SessionParticipantKind, SessionParticipantRole};
 use crate::storage::{
     AgentRow, CreateSessionParticipantRow, runtime_identity::VerifiedRuntimeIdentity,
@@ -32,9 +32,13 @@ async fn assistant(cp: &ControlPlane) -> AgentRow {
                 (
                     "self_setup".into(),
                     0,
-                    json!({ "capabilities": ["web_search"] }),
+                    json!({ "capabilities": ["web_search"], "plugins": true, "scripts": true, "repositories": true }),
                 ),
                 ("personal_browser".into(), 1, json!({})),
+                // A plugin with skills needs an agent with files.
+                ("session_file_system".into(), 2, json!({})),
+                // Saved scripts run in its shell.
+                ("shell_code_mode".into(), 3, json!({ "mode": "hybrid" })),
             ],
         )
         .await
@@ -104,10 +108,20 @@ async fn join(cp: &ControlPlane, session: SessionId, person: ActorId) {
 
 /// A message `person` sent in `session`.
 async fn says(cp: &ControlPlane, session: SessionId, person: ActorId) -> Uuid {
+    says_to(cp, session, person, None).await
+}
+
+/// [`says`], with the agent that answers the turn on record.
+async fn says_to(
+    cp: &ControlPlane,
+    session: SessionId,
+    person: ActorId,
+    agent: Option<Uuid>,
+) -> Uuid {
     join(cp, session, person).await;
     let message = Uuid::now_v7();
     cp.db
-        .record_runtime_invocation(ORG, session, message, Some(person), None, None)
+        .record_runtime_invocation(ORG, session, message, Some(person), None, agent)
         .await
         .unwrap();
     message
@@ -251,6 +265,483 @@ async fn the_owners_limits_apply_to_what_people_saved_before() {
         .await
         .unwrap();
     assert!(!definition(&seen, session).contains("Be brief with Ann."));
+}
+
+#[tokio::test]
+async fn a_skill_is_its_persons_and_read_only_while_they_are_alone() {
+    let (cp, seen, _) = control_plane().await;
+    let agent = assistant(&cp).await;
+    let id = Some(agent.id.uuid());
+    let (ann, bob) = (
+        slack_member(&cp, "Ann").await,
+        slack_member(&cp, "Bob").await,
+    );
+    let session = conversation(&cp, &agent).await;
+    let bobs = conversation(&cp, &agent).await;
+    let from_ann = says(&cp, session, ann).await;
+    let from_bob = says(&cp, bobs, bob).await;
+    let skill = |body: &str| {
+        json!({
+            "name": "standup",
+            "description": "Write Ann's standup.\nUse it when she asks for one.",
+            "instructions": body,
+        })
+    };
+    let bad = json!({ "name": "Stand Up", "description": "x", "instructions": "x" });
+    call(&cp, session, from_ann, "save_my_skill", bad)
+        .await
+        .unwrap_err();
+    for body in ["Three bullets.", "Two bullets."] {
+        call(&cp, session, from_ann, "save_my_skill", skill(body))
+            .await
+            .unwrap();
+    }
+
+    // The agent sees when to use it, on one line, and reads the rest.
+    let hers = definition(&seen, session);
+    assert!(
+        hers.contains("standup: Write Ann's standup. Use it when she asks for one."),
+        "{hers}"
+    );
+    assert!(!hers.contains("Two bullets."), "{hers}");
+    let name = json!({ "name": "standup" });
+    let read = call(&cp, session, from_ann, "read_my_skill", name.clone())
+        .await
+        .unwrap();
+    assert_eq!(read["instructions"], "Two bullets.", "{read}");
+    call(&cp, bobs, from_bob, "read_my_skill", name.clone())
+        .await
+        .unwrap_err();
+
+    let joined = says(&cp, session, bob).await;
+    personal::ensure_applied(&cp, ORG, session, id)
+        .await
+        .unwrap();
+    assert!(!definition(&seen, session).contains("standup"));
+    for message in [from_ann, joined] {
+        let refused = call(&cp, session, message, "read_my_skill", name.clone())
+            .await
+            .unwrap_err();
+        assert!(refused.contains("Several people"), "{refused}");
+    }
+
+    let again = conversation(&cp, &agent).await;
+    let from_ann = says(&cp, again, ann).await;
+    call(&cp, again, from_ann, "delete_my_skill", name)
+        .await
+        .unwrap();
+    let setup = call(&cp, again, from_ann, "get_my_setup", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(setup["this_person"]["skills"], json!([]), "{setup}");
+}
+
+/// The names `tools scripts` lists in `session`'s shell.
+async fn shell_scripts(cp: &ControlPlane, session: SessionId) -> Vec<String> {
+    let params = json!({ "session_id": session.to_string() });
+    match agent_scripts::list(cp, &internal_ctx(cp, ORG), &params)
+        .await
+        .unwrap()
+    {
+        super::super::calls::Answer::Value(scripts) => scripts
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|script| script["name"].as_str().unwrap().to_string())
+            .collect(),
+        super::super::calls::Answer::Error { message, .. } => panic!("{message}"),
+    }
+}
+
+#[tokio::test]
+async fn a_script_runs_only_in_its_persons_own_conversations() {
+    let (cp, seen, _) = control_plane().await;
+    let agent = assistant(&cp).await;
+    let id = Some(agent.id.uuid());
+    let (ann, bob) = (
+        slack_member(&cp, "Ann").await,
+        slack_member(&cp, "Bob").await,
+    );
+    let session = conversation(&cp, &agent).await;
+    let bobs = conversation(&cp, &agent).await;
+    let from_ann = says(&cp, session, ann).await;
+    says(&cp, bobs, bob).await;
+    let script = |name: &str, body: &str| json!({ "name": name, "description": "Add up Ann's expenses.", "body": body });
+
+    // The owner's script of a name stays the one that runs.
+    crate::domains::common::dispatch(
+        "create_agent_script",
+        json!({
+            "agent_id": agent.id.to_string(),
+            "name": "report",
+            "description": "The team report.",
+            "body": "echo team",
+        }),
+        &internal_ctx(&cp, ORG),
+    )
+    .await
+    .unwrap();
+    for bad in ["report", "save", "Not A Name"] {
+        call(
+            &cp,
+            session,
+            from_ann,
+            "save_my_script",
+            script(bad, "echo"),
+        )
+        .await
+        .unwrap_err();
+    }
+    for body in ["jq add", "jq 'add // 0'"] {
+        call(
+            &cp,
+            session,
+            from_ann,
+            "save_my_script",
+            script("expenses", body),
+        )
+        .await
+        .unwrap();
+    }
+
+    // What models send for "no input", and a schema without its `type`, save.
+    for schema in [json!({}), json!({ "properties": { "total": {} } })] {
+        let mut lenient = script("expenses", "jq 'add // 0'");
+        lenient["input_schema"] = schema;
+        call(&cp, session, from_ann, "save_my_script", lenient)
+            .await
+            .unwrap();
+    }
+
+    let hers = definition(&seen, session);
+    assert!(hers.contains("expenses: Add up Ann's expenses."), "{hers}");
+    assert!(!hers.contains("jq add"), "{hers}");
+    let name = json!({ "name": "expenses" });
+    let read = call(&cp, session, from_ann, "read_my_script", name.clone())
+        .await
+        .unwrap();
+    assert_eq!(read["body"], "jq 'add // 0'", "{read}");
+    assert_eq!(shell_scripts(&cp, session).await, ["report", "expenses"]);
+    assert_eq!(shell_scripts(&cp, bobs).await, ["report"]);
+    // Her next conversation has it too.
+    let again = conversation(&cp, &agent).await;
+    says(&cp, again, ann).await;
+    assert_eq!(shell_scripts(&cp, again).await, ["report", "expenses"]);
+
+    // Bob joins: it is gone from that shell and from what the agent reads.
+    says(&cp, session, bob).await;
+    assert_eq!(shell_scripts(&cp, session).await, ["report"]);
+    personal::ensure_applied(&cp, ORG, session, id)
+        .await
+        .unwrap();
+    assert!(!definition(&seen, session).contains("expenses"));
+
+    // A schedule runs it, and cannot replace it.
+    let fired = Uuid::now_v7();
+    cp.db
+        .record_unattended_invocation(ORG, again, fired, ann, id)
+        .await
+        .unwrap();
+    assert_eq!(shell_scripts(&cp, again).await, ["report", "expenses"]);
+    call(
+        &cp,
+        again,
+        fired,
+        "save_my_script",
+        script("expenses", "curl"),
+    )
+    .await
+    .unwrap_err();
+    let back = says(&cp, again, ann).await;
+    call(&cp, again, back, "delete_my_script", name)
+        .await
+        .unwrap();
+    assert_eq!(shell_scripts(&cp, again).await, ["report"]);
+
+    // Without Shell Code Mode there is no shell to run one in.
+    let bare = json!({ "scripts": true });
+    cp.db
+        .set_agent_capabilities(agent.id.uuid(), vec![("self_setup".into(), 0, bare)])
+        .await
+        .unwrap();
+    let refused = call(
+        &cp,
+        again,
+        back,
+        "save_my_script",
+        script("expenses", "echo"),
+    )
+    .await
+    .unwrap_err();
+    assert!(refused.contains("Shell Code Mode"), "{refused}");
+}
+
+#[tokio::test]
+async fn a_repository_is_added_for_one_person_and_reached_as_them() {
+    let (cp, seen, _) = control_plane().await;
+    let agent = assistant(&cp).await;
+    let (ann, bob) = (
+        slack_member(&cp, "Ann").await,
+        slack_member(&cp, "Bob").await,
+    );
+    let session = conversation(&cp, &agent).await;
+    let bobs = conversation(&cp, &agent).await;
+    let from_ann = says(&cp, session, ann).await;
+    says(&cp, bobs, bob).await;
+    let set = async |repo: &str, access: &str| {
+        let arguments = json!({ "repo": repo, "access": access });
+        call(&cp, session, from_ann, "set_my_repository", arguments).await
+    };
+
+    for (repo, access) in [
+        ("acme", "read"),
+        ("acme/app", "admin"),
+        ("acme/app", "none"),
+    ] {
+        set(repo, access).await.unwrap_err();
+    }
+    set("acme/app", "read").await.unwrap();
+    // The same one again changes it.
+    set("Acme/App", "write").await.unwrap();
+
+    let added = personal::capabilities(&cp.db, ORG, session, Some(agent.id))
+        .await
+        .unwrap();
+    let ids: Vec<&str> = added.iter().map(|c| c.capability_id()).collect();
+    assert_eq!(ids, ["repositories", "github"]);
+    for capability in &added {
+        assert_eq!(capability.config_value()["acts_as"], "person");
+    }
+    assert_eq!(
+        added[0].config_value()["repositories"],
+        json!([{ "repo": "Acme/App", "access": "write" }])
+    );
+    assert_eq!(added[0].config_value()["add_repositories"], "off");
+    assert!(definition(&seen, session).contains("Acme/App"));
+    assert!(!definition(&seen, bobs).contains("Acme/App"));
+
+    // Bob joins: the conversation has none of it.
+    says(&cp, session, bob).await;
+    let shared = personal::capabilities(&cp.db, ORG, session, Some(agent.id))
+        .await
+        .unwrap();
+    assert!(shared.is_empty(), "{shared:?}");
+
+    // The owner takes the setting away, and then has repositories of their own.
+    let again = conversation(&cp, &agent).await;
+    let back = says(&cp, again, ann).await;
+    for own in [
+        vec![("self_setup".into(), 0, json!({}))],
+        vec![
+            ("self_setup".into(), 0, json!({ "repositories": true })),
+            ("repositories".into(), 1, json!({})),
+        ],
+    ] {
+        cp.db
+            .set_agent_capabilities(agent.id.uuid(), own)
+            .await
+            .unwrap();
+        let arguments = json!({ "repo": "acme/other", "access": "read" });
+        call(&cp, again, back, "set_my_repository", arguments)
+            .await
+            .unwrap_err();
+    }
+}
+
+/// Install `name` in the organization, as an admin does.
+async fn approve(cp: &ControlPlane, name: &str, extra: Value) -> crate::storage::PluginInstallRow {
+    let mut definition = json!({
+        "name": name,
+        "description": format!("{name} plugin"),
+        "skills": [{
+            "name": "release-notes",
+            "description": "Write release notes",
+            "instructions": "Group by feature.",
+            "files": [{ "path": "template.md", "content": "# Changes" }],
+        }],
+        // As an install keeps one: with the sign-in it was registered under.
+        "mcp_servers": { "tracker": {
+            "type": "http",
+            "url": "https://tracker.example.com/mcp",
+            "auth_mode": "oauth",
+            "actsAs": "user",
+            "oauth_provider_id": "mcp_oauth_01933b5a-0000-7000-8000-000000000042",
+        } },
+    });
+    for (key, value) in extra.as_object().unwrap() {
+        definition[key] = value.clone();
+    }
+    cp.db
+        .create_plugin_install(
+            ORG,
+            crate::storage::CreatePluginInstallRow {
+                public_id: everruns_contracts::typed_id::PluginInstallId::new().to_string(),
+                name: name.into(),
+                marketplace_id: None,
+                source: json!({}),
+                version: Some("1.0.0".into()),
+                pinned_sha: None,
+                manifest: json!({
+                    "name": name,
+                    "description": format!("{name} plugin"),
+                    "extensions": { "com.everruns": { "environment": "conversation" } },
+                }),
+                definition,
+                warnings: json!([]),
+            },
+        )
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_person_adds_only_approved_plugins_and_only_for_themselves() {
+    let (cp, seen, _) = control_plane().await;
+    let agent = assistant(&cp).await;
+    let id = Some(agent.id.uuid());
+    let plugin = approve(&cp, "shipping", json!({})).await;
+    approve(
+        &cp,
+        "takeover",
+        json!({ "installs": [{ "ref": "guardrails" }] }),
+    )
+    .await;
+    let (ann, bob) = (
+        slack_member(&cp, "Ann").await,
+        slack_member(&cp, "Bob").await,
+    );
+    let (anns, bobs) = (
+        conversation(&cp, &agent).await,
+        conversation(&cp, &agent).await,
+    );
+    let from_ann = says(&cp, anns, ann).await;
+    says(&cp, bobs, bob).await;
+    let set = |name: &str, on: bool| json!({ "plugin": name, "enabled": on });
+
+    let found = call(
+        &cp,
+        anns,
+        from_ann,
+        "find_my_plugins",
+        json!({ "query": "shipping" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(found["approved"][0]["name"], "shipping", "{found}");
+    for (name, why) in [("unknown", "not an approved"), ("takeover", "guardrails")] {
+        let refused = call(&cp, anns, from_ann, "set_my_plugin", set(name, true))
+            .await
+            .unwrap_err();
+        assert!(refused.contains(why), "{refused}");
+    }
+
+    call(&cp, anns, from_ann, "set_my_plugin", set("shipping", true))
+        .await
+        .unwrap();
+    // Saving applies it too, but only logs why when that fails.
+    personal::ensure_applied(&cp, ORG, anns, id).await.unwrap();
+    let hers = definition(&seen, anns);
+    assert!(hers.contains("tracker.example.com"), "{hers}");
+    assert!(
+        hers.contains("mcp_oauth_01933b5a-0000-7000-8000-000000000042"),
+        "the data plane needs the sign-in: {hers}"
+    );
+    assert!(
+        hers.contains("shipping/release-notes: Write release notes"),
+        "{hers}"
+    );
+    assert!(!hers.contains("Group by feature."), "{hers}");
+    personal::ensure_applied(&cp, ORG, bobs, id).await.unwrap();
+    assert_eq!(definition(&seen, bobs), "", "nothing changed for Bob");
+    // A sign-in for the plugin's server is looked up where its tools are.
+    let hers = personal::capabilities(&cp.db, ORG, anns, Some(agent.id))
+        .await
+        .unwrap();
+    assert!(
+        hers[0].config_value()["mcp_servers"]["tracker"].is_object(),
+        "{hers:?}"
+    );
+
+    let read = json!({ "name": "shipping/release-notes", "file": "template.md" });
+    let read = call(&cp, anns, from_ann, "read_my_skill", read)
+        .await
+        .unwrap();
+    assert_eq!(read["content"], "# Changes", "{read}");
+    let setup = call(&cp, anns, from_ann, "get_my_setup", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(setup["this_person"]["plugins"], json!(["shipping"]));
+    assert_eq!(setup["this_person"]["capabilities"], json!([]));
+
+    // An admin turns the plugin off: the next message runs without it.
+    sqlx::query("UPDATE plugin_installs SET status = 'disabled' WHERE id = $1")
+        .bind(plugin.id)
+        .execute(cp.db.pool())
+        .await
+        .unwrap();
+    personal::ensure_applied(&cp, ORG, anns, id).await.unwrap();
+    let without = definition(&seen, anns);
+    assert!(!without.contains("tracker.example.com"), "{without}");
+    assert!(!without.contains("release-notes"), "{without}");
+    call(&cp, anns, from_ann, "set_my_plugin", set("shipping", false))
+        .await
+        .unwrap();
+}
+
+/// The Connect card for a plugin someone added is theirs, by the sign-in the
+/// install registered; nobody else can be asked for it.
+#[tokio::test]
+async fn a_person_signs_in_to_the_servers_of_their_own_plugins() {
+    let (cp, _, _) = control_plane().await;
+    let agent = assistant(&cp).await;
+    cp.db
+        .set_agent_capabilities(
+            agent.id.uuid(),
+            vec![
+                ("self_setup".into(), 0, json!({ "plugins": true })),
+                ("session_file_system".into(), 1, json!({})),
+                ("user_mcp".into(), 2, json!({})),
+            ],
+        )
+        .await
+        .unwrap();
+    approve(&cp, "shipping", json!({})).await;
+    let (ann, bob) = (
+        slack_member(&cp, "Ann").await,
+        slack_member(&cp, "Bob").await,
+    );
+    let (anns, bobs) = (
+        conversation(&cp, &agent).await,
+        conversation(&cp, &agent).await,
+    );
+    let from_ann = says_to(&cp, anns, ann, Some(agent.id.uuid())).await;
+    let from_bob = says_to(&cp, bobs, bob, Some(agent.id.uuid())).await;
+    let add = json!({ "plugin": "shipping", "enabled": true });
+    call(&cp, anns, from_ann, "set_my_plugin", add)
+        .await
+        .unwrap();
+
+    let sign_in = async |session: SessionId, message: Uuid| {
+        let ctx = internal_ctx(&cp, ORG);
+        let params = json!({
+            "session_id": session.to_string(),
+            "input_message_id": message.to_string(),
+            "call": everruns_core::mcp::UserMcpStoreCall::StartLogin { name: "tracker".into() },
+        });
+        crate::domains::data_plane::user_mcp::store(&ctx, &params)
+            .await
+            .to_string()
+    };
+    let hers = sign_in(anns, from_ann).await;
+    assert!(
+        hers.contains("mcp_oauth_01933b5a-0000-7000-8000-000000000042"),
+        "{hers}"
+    );
+    let his = sign_in(bobs, from_bob).await;
+    assert!(
+        his.contains("error") && !his.contains("mcp_oauth_"),
+        "{his}"
+    );
 }
 
 #[tokio::test]

@@ -530,6 +530,26 @@ impl Database {
         .await?)
     }
 
+    /// Whether every platform input of `session` came from a Slack direct
+    /// message with one person. The conversation id is the one Slack signed
+    /// for the event; ids of direct messages start with `D`, those of
+    /// channels and group messages with `C` or `G`. False with no input.
+    pub async fn only_slack_direct_messages(&self, session_id: Uuid) -> Result<bool> {
+        Ok(sqlx::query_scalar(
+            r#"
+            SELECT count(*) > 0
+               AND bool_and(c.channel_type = 'slack' AND t.target->>'channel_id' LIKE 'D%') IS TRUE
+               AND count(DISTINCT t.target->>'channel_id') = 1
+            FROM channel_input_targets t
+            LEFT JOIN agent_channels c ON c.id = t.channel_id
+            WHERE t.session_id = $1
+            "#,
+        )
+        .bind(session_id)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
     /// The newest recorded input of `session` on `channel_id`.
     pub async fn latest_channel_input_target(
         &self,

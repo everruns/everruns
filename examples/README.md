@@ -12,6 +12,7 @@ repository: these Cargo packages depend on local workspace crates.
 | [Code Review](coding-review-agent/) | Execute a fixed reproduction before reporting a defect | `cargo run -p everruns-coding-review-agent` |
 | [Research](research-agent/) | Search and fetch primary sources | `cargo run -p everruns-research-agent` |
 | [Incident Commander](incident-commander-agent/) | Investigate evidence and persist a safe update | `cargo run -p everruns-incident-commander-agent` |
+| [Personal Agent](personal-agent/) | Let each person add instructions, MCP servers and schedules in chat, with a yes for each | `cargo run -p everruns-personal-agent` |
 | [Bashkit Repo](bashkit-repo-agent/) | Modify and verify a repository through a sandboxed shell | `cargo run -p everruns-bashkit-repo-agent` |
 | [Code Mode MCP](code-mode-mcp-agent/) | Call a 1,000-tool MCP server from Bashkit scripts, with none of its schemas in the prompt | `cargo run -p everruns-code-mode-mcp-agent` |
 | [Poppy Personal Agent](poppy-personal-agent/) | Ask a company's agent for the person over the Personal Agent Protocol | `cargo run -p everruns-poppy-personal-agent -- <company-domain>` |

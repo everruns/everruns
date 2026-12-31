@@ -1871,6 +1871,7 @@ checksum = "a6139a8597ed92cf816dfb33f5dd6cf0bb93a6adc938f11039f371bc5bcd26c3"
 dependencies = [
  "chrono",
  "phf 0.12.1",
+ "serde",
 ]
 
 [[package]]
@@ -4485,6 +4486,7 @@ dependencies = [
  "serde",
  "serde-saphyr",
  "serde_json",
+ "sha1 0.11.0",
  "sha2 0.11.3",
  "similar 3.3.0",
  "tar",
@@ -4590,6 +4592,20 @@ version = "0.55.0"
 dependencies = [
  "everruns-server-macros",
  "utoipa",
+]
+
+[[package]]
+name = "everruns-personal-agent"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "everruns",
+ "everruns-example-demo",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

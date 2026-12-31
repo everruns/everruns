@@ -493,3 +493,16 @@ async fn message_is_the_field_and_text_still_reads_as_it() {
     assert_eq!(send_message_text(&json!({"message": "m"})), Some("m"));
     assert_eq!(send_message_text(&json!({"text": "t"})), Some("t"));
 }
+
+/// What an OpenAI model wrote after reading a page, as its call carried it.
+#[test]
+fn source_markers_do_not_reach_the_person() {
+    let args = json!({"message": "It is out. \u{e200}cite\u{e202}turn4view1\u{e202}turn4search0\u{e201}\nPeople like it \u{e200}cite\u{e202}turn9view1\u{e201}."});
+    let result = json!({"sent": true, "message_id": MessageId::new()});
+    let sent = sent_message(SEND_MESSAGE_TOOL_NAME, "call-1", &args, Some(&result)).unwrap();
+    assert_eq!(sent.text, "It is out.\nPeople like it.");
+    // A lone character is the writer's own.
+    let args = json!({"message": "icon \u{e200} here"});
+    let sent = sent_message(SEND_MESSAGE_TOOL_NAME, "call-1", &args, Some(&result)).unwrap();
+    assert_eq!(sent.text, "icon \u{e200} here");
+}

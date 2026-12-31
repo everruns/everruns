@@ -7,10 +7,11 @@ use async_trait::async_trait;
 use chrono::Utc;
 use everruns_contracts::permissions::{
     AuthorizePermission, DetailField, EffectiveSetting, MAX_REASON_CHARS, MCP_PERMISSION_PREFIX,
-    PERMISSION_REQUEST_SECONDS, PermissionApprovers, PermissionCatalog, PermissionDetail,
-    PermissionGrant, PermissionMode, PermissionOption, PermissionRequest, PermissionScope,
-    PermissionSettings, PermissionTarget, PermissionsAnswer, PermissionsQuery, PermissionsRequest,
-    REQUEST_PERMISSION_TOOL, TOOL_PERMISSION_PREFIX, ToolPermission, bound_details, clip,
+    PERMISSION_ANSWER_OPENS, PERMISSION_REQUEST_SECONDS, PermissionApprovers, PermissionCatalog,
+    PermissionDetail, PermissionGrant, PermissionMode, PermissionOption, PermissionRequest,
+    PermissionScope, PermissionSettings, PermissionTarget, PermissionsAnswer, PermissionsQuery,
+    PermissionsRequest, REQUEST_PERMISSION_TOOL, TOOL_PERMISSION_PREFIX, ToolPermission,
+    bound_details, clip,
 };
 use everruns_contracts::tool_approval_types::{
     StoredToolApproval, one_off_decision_storage_key, permission_answer_storage_key,
@@ -27,6 +28,23 @@ use crate::builtins::tool_hooks::{BeforeToolDecision, BeforeToolHook};
 use crate::builtins::tool_review::{ReviewVerdict, ToolReviewer, build_review_request};
 use crate::builtins::tool_types::{ToolCall, ToolDefinition, ToolResult};
 use crate::tool_context::ToolContext;
+
+/// Longest text of one argument on a card. Long enough for the ones people
+/// have to read, such as a skill or a script.
+const MAX_FIELD_CHARS: usize = 2_000;
+
+/// An argument as the card shows it. A cut is marked: nobody should allow a
+/// text believing they have seen all of it.
+pub(super) fn shown(text: &str) -> String {
+    let text = text.trim();
+    match text.chars().count().saturating_sub(MAX_FIELD_CHARS) {
+        0 => text.to_string(),
+        more => format!(
+            "{}\n[{more} more characters are not shown here]",
+            clip(text, MAX_FIELD_CHARS)
+        ),
+    }
+}
 
 /// Longest a capability may take to say what a call is about.
 const DETAILS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
@@ -424,8 +442,8 @@ impl PermissionGate {
             .filter_map(|field| {
                 let value = match call.arguments.get(&field.argument)? {
                     Value::Null => return None,
-                    Value::String(text) => clip(text, 300),
-                    other => clip(&other.to_string(), 300),
+                    Value::String(text) => shown(text),
+                    other => shown(&other.to_string()),
                 };
                 (!value.is_empty()).then(|| DetailField {
                     label: field.label.clone(),
@@ -708,8 +726,9 @@ impl PermissionGate {
             |expires| {
                 format!(
                     "This needs permission `{permission}`, so it did not run. A person has been \
-                     asked and you will be told their answer; after a yes, call `{name}` again \
-                     with exactly the same arguments. If nobody answers by {expires}, treat it as \
+                     asked. Their answer reaches you as a message that starts with \
+                     \"{PERMISSION_ANSWER_OPENS}\"; after a yes, call `{name}` again with exactly the same \
+                     arguments. If nobody answers by {expires}, treat it as \
                      a no. Do not try to reach the same outcome another way."
                 )
             },

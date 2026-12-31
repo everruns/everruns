@@ -55,7 +55,24 @@ async fn session(
     Ok(found.ok_or_else(|| refused(Kind::NotFound, "Session not found")))
 }
 
-/// Answer `agent_scripts`: the session's agent's active scripts.
+/// The active scripts of `agent`.
+pub(super) async fn of_agent(
+    ctx: &Ctx,
+    agent: everruns_contracts::typed_id::AgentId,
+) -> Result<Vec<Value>, crate::domains::common::CommandError> {
+    let listed = crate::domains::common::dispatch(
+        "list_agent_scripts",
+        json!({ "agent_id": agent.to_string() }),
+        ctx,
+    )
+    .await?;
+    serde_json::from_str(&listed)
+        .map_err(|error| crate::domains::common::CommandError::internal(error.into()))
+}
+
+/// Answer `agent_scripts`: the session's agent's active scripts and, while
+/// one person is in the session, the ones they saved (`personal`). A name the
+/// agent uses is the agent's.
 pub async fn list(cp: &ControlPlane, ctx: &Ctx, params: &Value) -> anyhow::Result<Answer> {
     let session = match session(cp, ctx, params).await? {
         Ok(session) => session,
@@ -67,14 +84,20 @@ pub async fn list(cp: &ControlPlane, ctx: &Ctx, params: &Value) -> anyhow::Resul
             "this session has no agent to keep scripts for",
         ));
     };
-    answer(
-        crate::domains::common::dispatch(
-            "list_agent_scripts",
-            json!({ "agent_id": agent.to_string() }),
-            ctx,
-        )
-        .await,
-    )
+    let mut scripts = match of_agent(ctx, agent).await {
+        Ok(scripts) => scripts,
+        Err(error) => return answer(Err(error)),
+    };
+    let theirs = super::personal::scripts(&cp.db, ctx.org_id(), session.id, agent).await?;
+    for script in theirs {
+        if !scripts
+            .iter()
+            .any(|have| have["name"] == script.name.as_str())
+        {
+            scripts.push(serde_json::to_value(script)?);
+        }
+    }
+    Ok(Answer::Value(Value::Array(scripts)))
 }
 
 /// Answer `agent_script_save`: create or update the script as the turn's

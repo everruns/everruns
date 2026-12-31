@@ -93,8 +93,10 @@ pub(crate) fn permission_card(
     actions.push(button(actions.len(), "Don't allow", &binding(None))?);
     let mut text: String = prompt.text();
     if text.chars().count() > MAX_TEXT_CHARS {
-        text = text.chars().take(MAX_TEXT_CHARS - 1).collect();
-        text.push('…');
+        // Slack's limit for one text. Say so: it may be what they allow.
+        const CUT: &str = "\n[The rest does not fit here]";
+        text = text.chars().take(MAX_TEXT_CHARS - CUT.len()).collect();
+        text.push_str(CUT);
     }
     Some(SlackCard {
         title: Some("Permission needed".into()),

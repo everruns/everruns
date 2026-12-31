@@ -246,6 +246,31 @@ async fn an_expired_person_token_is_refreshed_and_a_refused_refresh_yields_none(
     );
 }
 
+/// In a Slack channel the person's own sign-in is refused with the reason,
+/// not reported as missing: they did connect it.
+#[tokio::test]
+async fn a_shared_place_refuses_the_persons_sign_in_and_says_so() {
+    let (fixture, github) = github_setup(ATTENDED).await;
+    sqlx::query("UPDATE sessions SET source='slack' WHERE id=$1")
+        .bind(fixture.session_id)
+        .execute(fixture.db.pool())
+        .await
+        .unwrap();
+    let error = github_resolver(&fixture, &github)
+        .get_github_token(fixture.session_id, &access(McpServerActsAs::User))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&error, AgentLoopError::Refused(why) if why.contains("direct message")),
+        "{error}"
+    );
+    // An agent that may also act as itself still does.
+    assert_eq!(
+        resolve(&fixture, &github, McpServerActsAs::UserOrService).await,
+        Some(("ghs_agent".to_string(), McpServerActsAs::Service))
+    );
+}
+
 #[tokio::test]
 async fn an_unattended_run_has_no_person() {
     let (fixture, github) = github_setup(UNATTENDED).await;
