@@ -63,8 +63,10 @@ pub const FILES_METHOD_PREFIX: &str = "everruns/files/";
 /// `if_match` (an [`file_etag`] the file must still have);
 /// `write_if_matches` takes `expected_content` and `expected_encoding`
 /// instead; `create_if_absent` `content`; `delete` `recursive`. `read` and
-/// `stat` of a file add its `etag`.
-pub const FILES_OPS: [&str; 9] = [
+/// `stat` of a file add its `etag`. The linked Memory server also supports
+/// `memory_card` on a store root with an optional opaque revision, returning
+/// a conditional MemoryCardProjection.
+pub const FILES_OPS: [&str; 10] = [
     "read",
     "write",
     "write_if_matches",
@@ -74,6 +76,7 @@ pub const FILES_OPS: [&str; 9] = [
     "stat",
     "mkdir",
     "grep",
+    "memory_card",
 ];
 
 /// The method of one file operation.

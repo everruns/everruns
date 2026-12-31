@@ -728,6 +728,26 @@ impl SessionFileSystem for MountFs {
             .await
     }
 
+    async fn memory_card_store(
+        &self,
+        session_id: SessionId,
+        path: &str,
+    ) -> Result<Option<crate::runtime::memory::MemoryStoreSummary>> {
+        let resolved = self.resolve(path)?;
+        let virtual_path = normalize_virtual(path, &self.cwd());
+        // As with list_tree, do not skip any nested mount.
+        if self.mounts.iter().any(|mount| {
+            mount.mount_point != resolved.mount_point
+                && mount_suffix(&virtual_path, &mount.mount_point).is_some()
+        }) {
+            return Ok(None);
+        }
+        resolved
+            .backend
+            .memory_card_store(session_id, &resolved.backend_path)
+            .await
+    }
+
     async fn stat_file(&self, session_id: SessionId, path: &str) -> Result<Option<FileStat>> {
         let resolved = self.resolve(path)?;
         if let Some(stat) = resolved
@@ -1458,42 +1478,5 @@ mod tests {
         assert!(Arc::ptr_eq(&fs, &again));
     }
 
-    #[tokio::test]
-    async fn grep_options_preserve_workspace_prefix_lookalike_paths() {
-        let backend: Arc<dyn SessionFileSystem> = Arc::new(FlatStore::default());
-        backend
-            .write_file(sid(), "/workspacefoo/target.txt", "needle target", "text")
-            .await
-            .unwrap();
-        backend
-            .write_file(sid(), "/foo/decoy.txt", "needle decoy", "text")
-            .await
-            .unwrap();
-        let fs = MountFs::new(backend);
-        for (path, expected) in [
-            ("/workspacefoo", "/workspacefoo/target.txt"),
-            ("/workspacefoo/*.txt", "/workspacefoo/target.txt"),
-            ("/workspace/foo/*.txt", "/foo/decoy.txt"),
-        ] {
-            let result = fs
-                .grep_files_with_options(
-                    sid(),
-                    "needle",
-                    &GrepOptions {
-                        path_pattern: Some(path.into()),
-                        ..Default::default()
-                    },
-                )
-                .await
-                .unwrap();
-            let paths: Vec<_> = result.matches.iter().map(|hit| hit.path.as_str()).collect();
-            assert_eq!(paths, [expected], "filter {path}");
-            let flat = fs.grep_files(sid(), "needle", Some(path)).await.unwrap();
-            assert_eq!(
-                flat.iter().map(|hit| hit.path.as_str()).collect::<Vec<_>>(),
-                [expected],
-                "flat filter {path}"
-            );
-        }
-    }
+    mod grep_options;
 }

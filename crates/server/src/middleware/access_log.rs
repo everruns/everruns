@@ -26,6 +26,11 @@ use axum::extract::MatchedPath;
 use axum::middleware::Next;
 use axum::response::Response;
 
+/// An authenticated, successful internal Memory Card projection. The handler
+/// sets this after inspecting the JSON-RPC result (HTTP 200 alone is not success).
+#[derive(Clone)]
+pub(crate) struct QuietMemoryCardSuccess;
+
 const NOISE_PATHS: &[&str] = &["/health", "/health/ready", "/metrics"];
 
 /// Axum middleware that emits one tracing event per HTTP request.
@@ -52,7 +57,12 @@ pub async fn http_access_log_layer(
     let latency_ms = start.elapsed().as_millis() as u64;
     let status = response.status().as_u16();
 
-    let is_noise = NOISE_PATHS.iter().any(|p| route == *p);
+    let is_noise = NOISE_PATHS.iter().any(|p| route == *p)
+        || (response.status().is_success()
+            && response
+                .extensions()
+                .get::<QuietMemoryCardSuccess>()
+                .is_some());
 
     if status >= 500 {
         tracing::warn!(
@@ -299,5 +309,27 @@ mod tests {
         let capture = run_request(build_app(), "/totally/unknown/path", "req-404");
         let events = capture.events.lock().unwrap().clone();
         assert!(events.is_empty(), "expected no events for unmatched route");
+    }
+    #[test]
+    fn quiet_card_marker_downgrades_only_successful_responses() {
+        use axum::response::IntoResponse;
+        async fn quiet() -> Response {
+            let mut response = "ok".into_response();
+            response.extensions_mut().insert(QuietMemoryCardSuccess);
+            response
+        }
+        async fn refused() -> Response {
+            let mut response = StatusCode::FORBIDDEN.into_response();
+            response.extensions_mut().insert(QuietMemoryCardSuccess);
+            response
+        }
+        let app = Router::new()
+            .route("/quiet", get(quiet))
+            .route("/refused", get(refused))
+            .route_layer(axum::middleware::from_fn(http_access_log_layer));
+        let ok = run_request(app.clone(), "/quiet", "quiet");
+        assert_eq!(ok.events.lock().unwrap()[0].level, tracing::Level::DEBUG);
+        let denied = run_request(app, "/refused", "denied");
+        assert_eq!(denied.events.lock().unwrap()[0].level, tracing::Level::INFO);
     }
 }

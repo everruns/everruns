@@ -36,6 +36,8 @@ use super::ControlPlane;
 use crate::domains::common::Ctx;
 use crate::domains::session_files::{MemoryMountRouter, WorkspaceFileService};
 
+mod card;
+
 /// Knowledge's read-only roots, for a session whose capabilities include it.
 pub const KNOWLEDGE_MOUNTS: [&str; 2] = ["/knowledge", "/knowledge-text"];
 
@@ -157,6 +159,14 @@ async fn run(ctx: &Ctx, params: &Value) -> Result<Value, String> {
     let to_value = |result: serde_json::Result<Value>| result.map_err(|e| e.to_string());
     let failed = |e: everruns_contracts::error::AgentLoopError| e.to_string();
     match params["op"].as_str().unwrap_or_default() {
+        "memory_card" => {
+            let result = card::answer(ctx, session, path, params, &mounts).await;
+            if result.is_err() {
+                metrics::counter!("everruns_memory_card_projections_total", "outcome" => "failed")
+                    .increment(1);
+            }
+            result
+        }
         "read" => to_value(serde_json::to_value(
             files.read_file(session, path).await.map_err(failed)?,
         )),

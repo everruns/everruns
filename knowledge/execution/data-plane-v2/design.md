@@ -2484,7 +2484,7 @@ is mounted read-only from the shard's memory, built once and shared by
 every session; its inline files are written with the create, only where
 absent, as v1 copies them (`crates/agentd/src/session/memory.rs`,
 `crates/agentd/src/capabilities/capability_files.rs`,
-`crates/server/src/domains/data_plane/memory.rs`).
+`crates/server/src/domains/data_plane/memory/mod.rs`).
 
 **Parity, Phase B: Console Chat on shards (2026-11-19).** The console's
 own Chat now runs on a v2 org's data plane like any agent, and is in its

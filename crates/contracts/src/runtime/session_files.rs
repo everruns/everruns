@@ -203,6 +203,16 @@ pub trait SessionFileSystem: Send + Sync {
         Ok(None)
     }
 
+    /// Optional efficient projection of one Memory mount. None means the
+    /// backend does not support it. Errors must not reuse a previous card.
+    async fn memory_card_store(
+        &self,
+        _session_id: SessionId,
+        _path: &str,
+    ) -> Result<Option<crate::runtime::memory::MemoryStoreSummary>> {
+        Ok(None)
+    }
+
     /// Get file metadata
     async fn stat_file(&self, session_id: SessionId, path: &str) -> Result<Option<FileStat>>;
 
@@ -450,6 +460,15 @@ impl SessionFileSystem for WorkspaceScopedFileSystem {
             .list_tree(self.scope(session_id, path), path)
             .await
     }
+    async fn memory_card_store(
+        &self,
+        session_id: SessionId,
+        path: &str,
+    ) -> Result<Option<crate::runtime::memory::MemoryStoreSummary>> {
+        self.inner
+            .memory_card_store(self.scope(session_id, path), path)
+            .await
+    }
     async fn stat_file(&self, session_id: SessionId, path: &str) -> Result<Option<FileStat>> {
         self.inner
             .stat_file(self.scope(session_id, path), path)
@@ -624,6 +643,13 @@ impl<T: SessionFileSystem + ?Sized> SessionFileSystem for std::sync::Arc<T> {
         (**self).list_tree(session_id, path).await
     }
 
+    async fn memory_card_store(
+        &self,
+        session_id: SessionId,
+        path: &str,
+    ) -> Result<Option<crate::runtime::memory::MemoryStoreSummary>> {
+        (**self).memory_card_store(session_id, path).await
+    }
     async fn stat_file(&self, session_id: SessionId, path: &str) -> Result<Option<FileStat>> {
         (**self).stat_file(session_id, path).await
     }
