@@ -32,7 +32,7 @@
     "astro": "^7.4.13",
     "js-yaml": "^4.3.3",
     "marked": "^18.4.4",
-    "mermaid": "12.3.0",
+    "mermaid": "13.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "remark-gfm": "^4.0.1",
