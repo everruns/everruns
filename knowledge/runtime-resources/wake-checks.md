@@ -41,6 +41,15 @@ condition is an ordinary tool call with its approval gate and events. The step
 reads its progress from history, so a turn resumed elsewhere goes on where it
 stopped. A message that joined a running turn is not checked.
 
+Schedules on the same minute fire together and share one turn. Each message's
+own check runs then, and the turn ends quietly only when all of them skip; when
+one passes, the model is told which of the others did not. If a message without
+a check, such as a person's, is among them, the agent answers without checks.
+
+The check reads its tool call's full result, so that result is exempt from the
+shortened view large tool results get. A shortened list of CI checks reads as a
+broken check, and a broken check wakes the agent.
+
 `wake.checked` records the outcome. A skip also leaves one working note, or the
 next wake-up of the session would find an unanswered message and act on it.
 

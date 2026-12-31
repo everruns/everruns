@@ -267,7 +267,9 @@ Shipmail poll sent about 380k prompt tokens per fire because each fire ran on
   capability's model view shows the model only: the leading system messages
   (the latest checkpoint summary, when one exists), the last 10 messages of the
   same schedule's earlier fires, kept as whole fires, newest first, and the
-  current fire with this turn's work. The system prompt is added as usual.
+  current fire with this turn's work. Fires of other schedules that arrived
+  with it are shown too. The system prompt is added as usual.
+- A person's message that arrived with the fire keeps the full history.
 - Everything else, the chat around the schedule and other schedules' fires, is
   left out of the prompt only. Storage stays lossless, and the fire message
   says that older messages are stored but not shown.
