@@ -190,6 +190,11 @@ last user-channel message: synthetic facts can also use that channel. The runtim
 restores the original input and preserves its assembled actor label and media
 through request-local trimming.
 
+When a summary taken mid-turn covers that input, assembly loads the input by its
+ID and only the history after the summary. Reading the whole journal again cost
+one long session 34 seconds before every model call, until the turn hit its
+two-hour limit (2026-12-31).
+
 Recent-history retention is a preference rather than a reason to split a completed
 parallel exchange. Prefix selection accounts for the existing continuity record
 and may cross the preferred recent-message floor to obtain a useful reduction.

@@ -304,7 +304,7 @@ pub async fn assemble_turn_context_from_snapshot(
 
 #[allow(clippy::too_many_arguments)]
 /// [`assemble_turn_context_from_snapshot`], loading only the history after
-/// `floor` when it is set and the turn's input lies after it.
+/// `floor`, and the turn's input, when it is set.
 pub(crate) async fn assemble_turn_context_after(
     snapshot: ResolvedExecutionSnapshot,
     message_retriever: &dyn MessageRetriever,
@@ -332,8 +332,13 @@ pub(crate) async fn assemble_turn_context_after(
     .await
 }
 
-/// The filtered history for `query`: after `floor` when that suffix holds
-/// the turn's input, otherwise all of it. Returns the floor used.
+/// The filtered history for `query`: after `floor` when it is set, with the
+/// turn's input in front when the floor covers it, otherwise all of it.
+/// Returns the floor used.
+///
+/// Decision (2026-12-31): a checkpoint taken mid-turn covers the turn's own
+/// input. Loading everything for that one message cost a 77,000-event session
+/// 34 seconds before every model call for the rest of the turn.
 async fn load_history(
     message_retriever: &dyn MessageRetriever,
     query: MessageQuery,
@@ -343,14 +348,20 @@ async fn load_history(
         let after = query.after_sequence.map_or(floor.after_sequence, |after| {
             after.max(floor.after_sequence)
         });
-        let history = message_retriever
+        let mut history = message_retriever
             .load_filtered_history(query.clone().after_sequence(after))
             .await?;
-        let has_input = floor
-            .input_message_id
-            .is_none_or(|id| history.messages.iter().any(|message| message.id == id));
-        if !history.messages.is_empty() && has_input {
-            return Ok((history, Some(after)));
+        if !history.messages.is_empty() {
+            let covered = floor
+                .input_message_id
+                .filter(|id| history.messages.iter().all(|message| message.id != *id));
+            let Some(id) = covered else {
+                return Ok((history, Some(after)));
+            };
+            if let Some(input) = message_retriever.get(query.session_id, id).await? {
+                history.messages.insert(0, input);
+                return Ok((history, Some(after)));
+            }
         }
     }
     Ok((message_retriever.load_filtered_history(query).await?, None))

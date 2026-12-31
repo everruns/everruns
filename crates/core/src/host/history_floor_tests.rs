@@ -188,14 +188,17 @@ async fn later_turns_load_only_the_history_after_the_checkpoint() {
 }
 
 #[tokio::test]
-async fn the_floor_holds_only_when_the_turn_input_is_after_it() {
+async fn a_floor_past_the_turn_input_adds_only_the_input() {
     use crate::events::{EventContext, InputMessageData};
     use crate::message::RuntimeMessage;
     use crate::message_filter::MessageQuery;
     use crate::{HistoryFloor, host::events::EventHistory};
 
     let session = everruns_contracts::typed_id::SessionId::new();
-    let log = Arc::new(InMemoryEventLog::new());
+    let log = Arc::new(ReadLog {
+        inner: Arc::new(InMemoryEventLog::new()),
+        starts: Arc::default(),
+    });
     let mut ids = Vec::new();
     for text in ["one", "two", "three", "four"] {
         let message = RuntimeMessage::user(text);
@@ -208,7 +211,7 @@ async fn the_floor_holds_only_when_the_turn_input_is_after_it() {
         .await
         .expect("append");
     }
-    let history = EventHistory::new(log);
+    let history = EventHistory::new(log.clone());
     let floor = |input| HistoryFloor {
         after_sequence: 2,
         input_message_id: Some(input),
@@ -221,11 +224,30 @@ async fn the_floor_holds_only_when_the_turn_input_is_after_it() {
     assert_eq!(used, Some(2));
     assert_eq!(loaded.messages.len(), 2);
 
-    // A checkpoint taken mid-turn covers the turn's input: load everything.
+    // A checkpoint taken mid-turn covers the turn's input: that message comes
+    // along, and nothing else before the floor does.
+    log.starts.lock().unwrap().clear();
     let (loaded, used) =
         super::load_history(&history, MessageQuery::new(session), Some(floor(ids[1])))
             .await
             .expect("load");
+    assert_eq!(used, Some(2));
+    let loaded: Vec<_> = loaded.messages.iter().map(|message| message.id).collect();
+    assert_eq!(loaded, [ids[1], ids[2], ids[3]]);
+    let starts = log.starts.lock().unwrap().clone();
+    assert!(
+        starts.contains(&2),
+        "the suffix is read from the floor: {starts:?}"
+    );
+
+    // An input the store does not have: load everything.
+    let (loaded, used) = super::load_history(
+        &history,
+        MessageQuery::new(session),
+        Some(floor(RuntimeMessage::user("elsewhere").id)),
+    )
+    .await
+    .expect("load");
     assert_eq!(used, None);
     assert_eq!(loaded.messages.len(), 4);
 }
