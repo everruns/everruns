@@ -21,7 +21,8 @@
 //! - The node is the install (`node --install`): the control plane drives
 //!   it through the namespace API and reads its feed from `/v1/stream`.
 //! - No memory-pressure process restarts: the process also holds the API, so
-//!   a node level 4 restart would take it down too.
+//!   a node level 4 restart would take it down too. For the same reason its
+//!   memory is measured against the machine (`pressure::shared_process_limit`).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -114,7 +115,7 @@ pub async fn start(cfg: LinkedConfig, host: Arc<dyn Host>) -> anyhow::Result<Lin
     let mut cp = ControlPlane::new(format!("http://{node_addr}"));
     cp.controller = Some(control_plane.clone());
     let SingleNode {
-        node: node_cfg,
+        node: mut node_cfg,
         executor: executor_cfg,
         gateway,
     } = SingleNode::new(
@@ -126,6 +127,7 @@ pub async fn start(cfg: LinkedConfig, host: Arc<dyn Host>) -> anyhow::Result<Lin
         cp,
         Default::default(),
     )?;
+    node_cfg.memory_limit = crate::pressure::shared_process_limit(node_cfg.memory_budget);
     let data_plane = std::env::var("AGENTD_DATA_PLANE").ok();
     let jwks = std::env::var("AGENTD_JWKS_URL")
         .ok()
