@@ -110,9 +110,10 @@ tracing-subscriber = { workspace = true, optional = true }
 # `channel-auth`: JWT verification and the discovery/JWKS caches.
 jsonwebtoken = { workspace = true, optional = true }
 moka = { workspace = true, optional = true }
-# Ed25519: Web Bot Auth request signing (host::web_bot_auth, direct-egress)
-# and injected capabilities' session tokens (session-token).
-ed25519-dalek = { version = "3", optional = true }
+# Ed25519 keys: Web Bot Auth request signing (host::web_bot_auth,
+# direct-egress) and injected capabilities' session tokens (session-token).
+# The one crypto library the whole graph uses.
+aws-lc-rs = { version = "1", optional = true }
 
 [features]
 # Core's default feature set is intentionally empty. Portable structural
@@ -128,7 +129,7 @@ actor-runtime = ["execution-host", "builtins"]
 # A host's own turn loop (`host::TurnLoop`). Part of `host`; a portable host opts
 # in, because isolates have a small upload limit.
 turn-loop = ["engine"]
-direct-egress = ["host", "dep:reqwest", "reqwest/blocking", "dep:ed25519-dalek"]
+direct-egress = ["host", "dep:reqwest", "reqwest/blocking", "dep:aws-lc-rs"]
 process = ["host", "tokio/process", "tokio/time"]
 native-containment = ["process", "dep:tree-sitter", "dep:tree-sitter-bash", "dep:landlock", "dep:libc", "dep:seccompiler"]
 host-shell = ["native-containment"]
@@ -137,8 +138,8 @@ mcp = ["dep:serde_urlencoded"]
 mcp-wag = ["mcp", "dep:jsonwebtoken"]
 mcp-stdio = ["mcp", "process"]
 # Session tokens for injected capabilities (knowledge/execution/injected-capabilities.md):
-# EdDSA signing, JWKS verification and the minting auth provider.
-session-token = ["mcp", "dep:jsonwebtoken", "dep:ed25519-dalek"]
+# HS256 or EdDSA signing, verification and the minting auth provider.
+session-token = ["mcp", "dep:jsonwebtoken", "dep:aws-lc-rs"]
 # Shared voice loop for voice channels (knowledge/framework/voice-agents.md).
 voice = []
 # Shared channel host: reply delivery, session binding, recovery

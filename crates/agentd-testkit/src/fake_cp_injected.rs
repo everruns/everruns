@@ -138,16 +138,11 @@ impl FakeCp {
     /// Panics on a key it cannot use: test setup.
     #[allow(clippy::expect_used)]
     pub fn trust_data_plane(&self, key: &everruns_contracts::dataplane_seal::Key) {
-        let signer = everruns_core::mcp::session_token::SessionTokenSigner::from_pkcs8(
+        let verifier = everruns_core::mcp::session_token::SessionTokenVerifier::from_secret(
             everruns_contracts::dataplane_seal::SESSION_TOKEN_ISSUER,
-            &everruns_contracts::dataplane_seal::session_token_pkcs8(key),
+            &everruns_contracts::dataplane_seal::session_token_secret(key),
         )
-        .expect("a session token key");
-        let verifier = everruns_core::mcp::session_token::SessionTokenVerifier::from_jwks(
-            &signer.jwks(),
-            vec![signer.issuer().into()],
-        )
-        .expect("a verifier");
+        .expect("a session token secret");
         *self.verifier.lock() = Some(std::sync::Arc::new(verifier));
     }
 

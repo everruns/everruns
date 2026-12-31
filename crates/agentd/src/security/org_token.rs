@@ -1,10 +1,13 @@
 //! Org tokens at the gateway (cp-dp-protocol.md, "Org tokens"): a JWT the
-//! control plane signs (EdDSA) that names the org a caller acts for.
+//! control plane signs (ES384) that names the org a caller acts for.
 //!
 //! Decisions:
 //! - Checked against the control plane's JWKS, fetched and cached; an
 //!   new keys are picked up without a restart. After the remote cache
 //!   expires, verification requires a successful refresh.
+//! - ES384 keys, and the Ed25519 keys control planes signed with before. Each
+//!   key verifies only its own algorithm. A control plane drops a retired key
+//!   from its JWKS after a day, and with it goes the last Ed25519 trust.
 //! - Off unless configured (`AGENTD_JWKS_URL`): a test fleet and the step 6
 //!   suites run open, as before. Configured, every `/v1/sessions` call
 //!   needs a token with the `sessions:write` scope (or `admin`).
@@ -23,10 +26,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
-use jsonwebtoken::jwk::{AlgorithmParameters, EllipticCurve, JwkSet, KeyAlgorithm};
+use jsonwebtoken::jwk::{AlgorithmParameters, EllipticCurve, Jwk, JwkSet, KeyAlgorithm};
 use jsonwebtoken::{Algorithm, DecodingKey, Validation};
 use parking_lot::Mutex;
 
+use everruns_contracts::dataplane::ORG_TOKEN_KID_PREFIX;
 pub use everruns_contracts::dataplane::OrgTokenClaims;
 
 /// The scope that may create and drive sessions.
@@ -69,7 +73,7 @@ pub struct OrgTokens {
 
 #[derive(Default)]
 struct Keys {
-    by_kid: HashMap<String, DecodingKey>,
+    by_kid: HashMap<String, (Algorithm, DecodingKey)>,
     fetched: Option<Instant>,
 }
 
@@ -119,15 +123,11 @@ impl OrgTokens {
                 continue;
             };
             // During a rollout the issuer can publish keys for newer verifiers.
-            // This verifier accepts Ed25519 signing keys only.
-            if !matches!(jwk.common.key_algorithm, None | Some(KeyAlgorithm::EdDSA))
-                || !matches!(&jwk.algorithm, AlgorithmParameters::OctetKeyPair(key)
-                    if key.curve == EllipticCurve::Ed25519)
-            {
+            let Some(algorithm) = supported(jwk) else {
                 continue;
-            }
+            };
             let key = DecodingKey::from_jwk(jwk).map_err(|e| e.to_string())?;
-            if by_kid.insert(kid, key).is_some() {
+            if by_kid.insert(kid, (algorithm, key)).is_some() {
                 return Err("duplicate org token signing key id".into());
             }
         }
@@ -163,7 +163,7 @@ impl OrgTokens {
         self.replace_keys(&set, started)
     }
 
-    fn key(&self, kid: &str) -> Result<Option<DecodingKey>, ApiError> {
+    fn key(&self, kid: &str) -> Result<Option<(Algorithm, DecodingKey)>, ApiError> {
         let keys = self.keys.lock();
         if self.jwks_url.is_some() && keys.fetched.is_none_or(|at| at.elapsed() >= KEYS_FOR) {
             return Err((
@@ -177,8 +177,8 @@ impl OrgTokens {
     /// The claims of `token`, checked: signature, expiry, data plane.
     pub async fn verify(&self, token: &str) -> Result<OrgTokenClaims, ApiError> {
         let header = jsonwebtoken::decode_header(token).map_err(unauthorized)?;
-        if header.alg != Algorithm::EdDSA {
-            return Err(unauthorized("org tokens are EdDSA"));
+        if !is_org_token_algorithm(header.alg) {
+            return Err(unauthorized("org tokens are ES384"));
         }
         let kid = header
             .kid
@@ -189,10 +189,11 @@ impl OrgTokens {
         {
             tracing::warn!(%error, "the control plane's keys were not fetched");
         }
-        let key = self
+        let (algorithm, key) = self
             .key(&kid)?
             .ok_or_else(|| unauthorized("the token's key is not known"))?;
-        let mut validation = Validation::new(Algorithm::EdDSA);
+        // The key's algorithm, never the token's: decoding refuses another.
+        let mut validation = Validation::new(algorithm);
         validation.validate_aud = false;
         // Decision: 5 s of clock skew, not jsonwebtoken's 60 s or a
         // generous 30: an org token lives minutes (30 s in the expiry
@@ -206,6 +207,40 @@ impl OrgTokens {
         }
         Ok(claims)
     }
+}
+
+/// The algorithm a published key verifies org tokens with; `None` for a key
+/// this verifier does not use.
+fn supported(jwk: &Jwk) -> Option<Algorithm> {
+    match (&jwk.algorithm, jwk.common.key_algorithm) {
+        (AlgorithmParameters::EllipticCurve(key), None | Some(KeyAlgorithm::ES384))
+            if key.curve == EllipticCurve::P384 =>
+        {
+            Some(Algorithm::ES384)
+        }
+        (AlgorithmParameters::OctetKeyPair(key), None | Some(KeyAlgorithm::EdDSA))
+            if key.curve == EllipticCurve::Ed25519 =>
+        {
+            Some(Algorithm::EdDSA)
+        }
+        _ => None,
+    }
+}
+
+fn is_org_token_algorithm(algorithm: Algorithm) -> bool {
+    matches!(algorithm, Algorithm::ES384 | Algorithm::EdDSA)
+}
+
+/// Whether `token` claims to be an org token: signed with an org token
+/// algorithm by a key named like a control plane's. A hint for telling
+/// credentials apart, not a check.
+pub fn looks_like_org_token(token: &str) -> bool {
+    jsonwebtoken::decode_header(token).is_ok_and(|header| {
+        is_org_token_algorithm(header.alg)
+            && header
+                .kid
+                .is_some_and(|kid| kid.starts_with(ORG_TOKEN_KID_PREFIX))
+    })
 }
 
 impl OrgTokenClaimsExt for OrgTokenClaims {
@@ -297,6 +332,65 @@ mod tests {
         assert!(tokens.key("current").unwrap().is_none());
     }
 
+    fn token(algorithm: Algorithm, kid: &str, key: &jsonwebtoken::EncodingKey) -> String {
+        let mut header = jsonwebtoken::Header::new(algorithm);
+        header.kid = Some(kid.into());
+        let claims = OrgTokenClaims {
+            sub: "user".into(),
+            org: "org".into(),
+            dp: "dp".into(),
+            scope: SESSIONS.into(),
+            iat: 0,
+            exp: 4_102_444_800,
+            jti: "test".into(),
+        };
+        jsonwebtoken::encode(&header, &claims, key).unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_es384_key_and_an_older_ed25519_key_each_verify_only_their_own_algorithm() {
+        use aws_lc_rs::signature::{ECDSA_P384_SHA384_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
+        use base64::Engine as _;
+        let pair = EcdsaKeyPair::generate(&ECDSA_P384_SHA384_FIXED_SIGNING).unwrap();
+        let point = pair.public_key().as_ref();
+        let b64 = |bytes: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
+        let mut set = jwks(true);
+        set.keys.push(
+            serde_json::from_value(serde_json::json!({
+                "kty": "EC", "crv": "P-384", "alg": "ES384", "kid": "new",
+                "x": b64(&point[1..49]), "y": b64(&point[49..]),
+            }))
+            .unwrap(),
+        );
+        let tokens = OrgTokens::new(None, None);
+        tokens.trust(&set).unwrap();
+
+        let der = pair.to_pkcs8v1().unwrap();
+        let ec = jsonwebtoken::EncodingKey::from_ec_der(der.as_ref());
+        let mut ed = hex::decode("302e020100300506032b657004220420").unwrap();
+        ed.extend(
+            hex::decode("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
+                .unwrap(),
+        );
+        let ed = jsonwebtoken::EncodingKey::from_ed_der(&ed);
+        // The public key as an HMAC secret: the classic confusion.
+        let hmac = jsonwebtoken::EncodingKey::from_secret(point).unwrap();
+        for (algorithm, kid, key, ok) in [
+            (Algorithm::ES384, "new", &ec, true),
+            (Algorithm::EdDSA, "current", &ed, true),
+            (Algorithm::ES384, "current", &ec, false),
+            (Algorithm::EdDSA, "new", &ed, false),
+            (Algorithm::HS256, "new", &hmac, false),
+        ] {
+            let token = token(algorithm, kid, key);
+            assert_eq!(
+                tokens.verify(&token).await.is_ok(),
+                ok,
+                "{algorithm:?} with key {kid}"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn remote_keys_expire_when_jwks_refresh_fails() {
         let available = Arc::new(AtomicBool::new(false));
@@ -324,22 +418,11 @@ mod tests {
             hex::decode("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
                 .unwrap(),
         );
-        let mut header = jsonwebtoken::Header::new(Algorithm::EdDSA);
-        header.kid = Some("current".into());
-        let token = jsonwebtoken::encode(
-            &header,
-            &OrgTokenClaims {
-                sub: "user".into(),
-                org: "org".into(),
-                dp: "dp".into(),
-                scope: SESSIONS.into(),
-                iat: 0,
-                exp: 4_102_444_800,
-                jti: "test".into(),
-            },
+        let token = token(
+            Algorithm::EdDSA,
+            "current",
             &jsonwebtoken::EncodingKey::from_ed_der(&der),
-        )
-        .unwrap();
+        );
         assert!(tokens.verify(&token).await.is_ok());
         tokens.keys.lock().fetched = Some(Instant::now() - KEYS_FOR);
         assert_eq!(

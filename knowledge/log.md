@@ -2,6 +2,9 @@
 
 ## 2026-12-30
 
+- [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md#org-tokens): org tokens are ES384 (P-384)
+  and internal [session tokens](execution/injected-capabilities.md#session-tokens) HS256, after the
+  NIST and CISA request to leave P-256 and Ed25519. TM-AUTH-042.
 - [Personal agents](runtime-resources/personal-agents.md): the agent is a shared base; what a person
   changes in chat is a layer of their own, with skills they teach it and approved plugins they add. [User MCP servers](integrations/user-mcp-servers.md) now
   also join the schedules a person made. Threats TM-AGENT-042 and TM-AGENT-043.

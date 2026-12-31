@@ -46,6 +46,23 @@ fn bare_call_config() -> LlmCallConfig {
 }
 
 #[test]
+fn credential_fields_reach_the_driver_by_name() {
+    let fields = [("access_key_id", "id"), ("secret_access_key", "secret")];
+    let config = ProviderConfig::new(DriverId::Bedrock).with_credentials(fields);
+    let driver = DriverConfig::from_provider_config(&config);
+    assert_eq!(driver.credential("access_key_id"), Some("id"));
+    assert_eq!(driver.credential("secret_access_key"), Some("secret"));
+    assert_eq!(driver.credentials.len(), 2);
+    assert!(!format!("{config:?}{driver:?}").contains("secret\""));
+
+    // One key is the same as `with_api_key`, and nothing usable is no key.
+    let config = config.with_credentials([("api_key", "key"), ("region", "")]);
+    assert_eq!(config.api_key.as_deref(), Some("key"));
+    let none: [(&str, &str); 0] = [];
+    assert_eq!(config.with_credentials(none).api_key, None);
+}
+
+#[test]
 fn provider_config_debug_redacts_runtime_values() {
     let config = ProviderConfig::new(DriverId::OpenAI)
         .with_api_key("secret-key")

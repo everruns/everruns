@@ -147,6 +147,10 @@ requests during recovery. Its first subsequent event read must already contain a
 completed turn. It also checks immutable build binding, admission deduplication,
 stale-write refusal and interrupted at-most-once tool recovery.
 
+On Cloudflare it starts only after 30 seconds of unbroken correct answers: a new
+Worker reaches the edge gradually, and early requests can fail at the edge or
+because the session object cannot find its Worker yet.
+
 Backend qualification is specific to the platform and failure tested. Local
 workerd evidence is not evidence of Cloudflare production service behavior.
 Keep those limits with the published validation results.

@@ -145,12 +145,16 @@ async fn process(
         SessionCapabilityConfig, StorageSessionCapabilityConfig,
     };
     let public = super::org_public(org).parse()?;
-    if StorageSessionCapabilityConfig::new(cp.db.clone())
+    let Some(config) = StorageSessionCapabilityConfig::new(cp.db.clone())
         .config(public, session, &["dreaming"])
         .await?
-        .is_none()
-    {
+    else {
         cancel_unconfigured(&adapters, org, session).await?;
+        return Ok((cursor, true));
+    };
+    if let Some(reason) = refusal(&adapters, org, session, config).await? {
+        tracing::debug!(%session, reason, "external dreaming has nowhere to write");
+        stop_unwritable(&adapters, org, session).await?;
         return Ok((cursor, true));
     }
     let adapters = adapters.with_data_plane_maintenance(None);
@@ -256,10 +260,73 @@ pub async fn prepare_command(
     Ok(())
 }
 
+/// Why the session's notes may not be written, if they may not.
+///
+/// Worker's default destination is a person's private Memory, which a session
+/// started by a trigger, a channel or another agent does not have. That is an
+/// answer, not a failure: retrying it reloaded the whole history of every such
+/// session, up to four at a time, for as long as the session existed
+/// (prod, 2026-12-30: 55 refusals in 28 minutes). The pass ends without moving
+/// the cursor, so if the Memory appears later the next completed turn finds
+/// all of the experience still unread.
+async fn refusal(
+    adapters: &DirectWorkerAdapters,
+    org: i64,
+    session: SessionId,
+    config: Value,
+) -> anyhow::Result<Option<&'static str>> {
+    let config: everruns_core::dreaming::DreamingConfig =
+        serde_json::from_value(config).map_err(|_| anyhow::anyhow!("invalid dreaming config"))?;
+    let host = crate::worker_runtime::WorkerRuntimeHost::new(adapters.clone());
+    let files = everruns_core::host::RuntimeHostAdapter::file_store(&host, org);
+    for destination in &config.destinations {
+        if let Err(reason) =
+            everruns_core::host::dreaming::destination_scope(files.as_ref(), session, destination)
+                .await?
+        {
+            return Ok(Some(reason));
+        }
+    }
+    Ok(None)
+}
+
+/// End a queued job whose Memory is gone; its due time would otherwise wake
+/// the session again at once. Unlike [`cancel_unconfigured`] this keeps
+/// finished work, such as proposals waiting for a review.
+async fn stop_unwritable(
+    adapters: &DirectWorkerAdapters,
+    org: i64,
+    session: SessionId,
+) -> anyhow::Result<()> {
+    update_job(adapters, org, session, |job| {
+        let open = !job.completed;
+        job.completed = true;
+        open
+    })
+    .await
+}
+
 async fn cancel_unconfigured(
     adapters: &DirectWorkerAdapters,
     org: i64,
     session: SessionId,
+) -> anyhow::Result<()> {
+    update_job(adapters, org, session, |job| {
+        job.completed = true;
+        job.output = None;
+        job.proposals.clear();
+        true
+    })
+    .await
+}
+
+/// Change the session's retained job and clear its due time. `change` says
+/// whether there was anything to change.
+async fn update_job(
+    adapters: &DirectWorkerAdapters,
+    org: i64,
+    session: SessionId,
+    change: impl Fn(&mut runner::DreamJob) -> bool,
 ) -> anyhow::Result<()> {
     let Some(store) = adapters.dreaming_store() else {
         return Ok(());
@@ -271,10 +338,8 @@ async fn cancel_unconfigured(
         };
         let mut state: runner::DreamSessionState = serde_json::from_str(&row.value)
             .map_err(|_| anyhow::anyhow!("invalid protected maintenance state"))?;
-        if let Some(job) = state.job.as_mut() {
-            job.completed = true;
-            job.output = None;
-            job.proposals.clear();
+        if !state.job.as_mut().is_some_and(&change) && row.due_at.is_none() {
+            return Ok(());
         }
         if store
             .compare_exchange(

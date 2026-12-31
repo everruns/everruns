@@ -298,7 +298,7 @@
         "dev"
       ],
       "id": "browserless",
-      "name": "Browserless",
+      "name": "[Experimental] Browserless",
       "status": "available",
       "tier": "agent",
       "tools": [
