@@ -42,6 +42,8 @@ pub struct LinkedConfig {
     pub api_prefix: String,
     /// `None`: `file://<data>/store`.
     pub store: Option<String>,
+    /// Explicit archive codec; None preserves the selected store profile.
+    pub archive_encoding: Option<crate::store::ArchiveEncoding>,
     /// Turns run at once.
     pub slots: usize,
     pub memory_budget_mb: u64,
@@ -106,7 +108,7 @@ pub async fn start(cfg: LinkedConfig, host: Arc<dyn Host>) -> anyhow::Result<Lin
             format!("file://{}", std::fs::canonicalize(dir)?.display())
         }
     };
-    let store = crate::store::Store::open(&store_url)?;
+    let store = archive_store(crate::store::Store::open(&store_url)?, cfg.archive_encoding)?;
 
     cfg.node_listener.set_nonblocking(true)?;
     let node_listener = tokio::net::TcpListener::from_std(cfg.node_listener)?;
@@ -167,4 +169,71 @@ pub async fn start(cfg: LinkedConfig, host: Arc<dyn Host>) -> anyhow::Result<Lin
         executor,
         tasks,
     })
+}
+
+// Select before starting any executor. The native profile owns its own codec;
+// an explicit plain override must fail rather than partly starting a plane.
+fn archive_store(
+    store: crate::store::Store,
+    choice: Option<crate::store::ArchiveEncoding>,
+) -> anyhow::Result<crate::store::Store> {
+    match choice {
+        None => Ok(store),
+        Some(encoding) => {
+            anyhow::ensure!(
+                store.native_profile.is_none() || encoding == crate::store::ArchiveEncoding::Zstd,
+                "native profile requires compressed archives"
+            );
+            store.with_archive_encoding(encoding)
+        }
+    }
+}
+#[cfg(test)]
+mod archive_tests {
+    use super::*;
+    use crate::store::{ArchiveEncoding, Store};
+    #[test]
+    fn codec_choice_is_explicit_and_rejects_unsupported_stores_before_runtime_start() {
+        let root = tempfile::tempdir().unwrap();
+        let uri = url::Url::from_directory_path(root.path()).unwrap();
+        assert_eq!(
+            archive_store(Store::open(uri.as_str()).unwrap(), None)
+                .unwrap()
+                .archive_encoding,
+            ArchiveEncoding::Plain
+        );
+        assert_eq!(
+            archive_store(
+                Store::open(uri.as_str()).unwrap(),
+                Some(ArchiveEncoding::Zstd)
+            )
+            .unwrap()
+            .archive_encoding,
+            ArchiveEncoding::Zstd
+        );
+        assert!(
+            archive_store(
+                Store::open("memory:///").unwrap(),
+                Some(ArchiveEncoding::Zstd)
+            )
+            .is_err()
+        );
+        let native_uri = format!(
+            "native-v1+{}",
+            url::Url::from_directory_path(root.path().join("native")).unwrap()
+        );
+        assert!(
+            archive_store(
+                Store::open(&native_uri).unwrap(),
+                Some(ArchiveEncoding::Plain)
+            )
+            .is_err()
+        );
+        assert_eq!(
+            archive_store(Store::open(&native_uri).unwrap(), None)
+                .unwrap()
+                .archive_encoding,
+            ArchiveEncoding::Zstd
+        );
+    }
 }

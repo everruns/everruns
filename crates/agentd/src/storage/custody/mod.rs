@@ -61,3 +61,8 @@ pub use profile::{
     NativeActivation, NativeHandoff, NativePrepared, NativePrimary, NativeRecovery, NativeSeeded,
     NativeStatus,
 };
+
+#[cfg(unix)]
+pub(in crate::storage) fn require_archive_filesystem(file: &std::fs::File) -> anyhow::Result<()> {
+    filesystem::require_native(file)
+}

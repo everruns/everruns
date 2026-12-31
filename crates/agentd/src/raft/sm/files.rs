@@ -73,58 +73,8 @@ impl Shared {
         Ok(())
     }
 
-    /// Sessions whose workspace `entries` commit to, pieces of an
-    /// assembled command (`Command::Part`) included.
     pub(super) fn workspace_targets(&self, entries: &[Entry]) -> Vec<SessionId> {
-        fn sessions(command: &Command, out: &mut Vec<SessionId>) {
-            match command {
-                Command::Files { session, .. } => out.push(*session),
-                Command::Batch { commands } | Command::Chain { commands } => {
-                    commands.iter().for_each(|c| sessions(c, out))
-                }
-                _ => {}
-            }
-        }
-        let mut out = Vec::new();
-        // Assemblies as they will stand when each piece applies.
-        let mut pending: HashMap<uuid::Uuid, String> = HashMap::new();
-        for entry in entries {
-            let EntryPayload::Normal(command) = &entry.payload else {
-                continue;
-            };
-            match command {
-                Command::Part {
-                    id,
-                    seq,
-                    total,
-                    data,
-                    ..
-                } => {
-                    let mut text = if *seq == 0 {
-                        String::new()
-                    } else {
-                        pending.remove(id).unwrap_or_else(|| {
-                            self.state
-                                .read()
-                                .parts
-                                .get(id)
-                                .map(|a| a.data.clone())
-                                .unwrap_or_default()
-                        })
-                    };
-                    text.push_str(data);
-                    if seq + 1 < *total {
-                        pending.insert(*id, text);
-                    } else if let Ok(whole) = serde_json::from_str::<Command>(&text) {
-                        sessions(&whole, &mut out);
-                    }
-                }
-                other => sessions(other, &mut out),
-            }
-        }
-        let mut seen = HashSet::new();
-        out.retain(|id| seen.insert(*id));
-        out
+        self.state.read().workspace_targets(entries)
     }
 
     /// Load the unloaded workspace lists of `sessions`, so apply never
@@ -176,5 +126,59 @@ impl Shared {
                 return Ok(state);
             }
         }
+    }
+}
+
+impl ShardState {
+    /// Sessions whose workspace `entries` commit to, pieces of an
+    /// assembled command (`Command::Part`) included.
+    pub(crate) fn workspace_targets(&self, entries: &[Entry]) -> Vec<SessionId> {
+        fn sessions(command: &Command, out: &mut Vec<SessionId>) {
+            match command {
+                Command::Files { session, .. } => out.push(*session),
+                Command::Batch { commands } | Command::Chain { commands } => {
+                    commands.iter().for_each(|c| sessions(c, out))
+                }
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        // Assemblies as they will stand when each piece applies.
+        let mut pending: HashMap<uuid::Uuid, String> = HashMap::new();
+        for entry in entries {
+            let EntryPayload::Normal(command) = &entry.payload else {
+                continue;
+            };
+            match command {
+                Command::Part {
+                    id,
+                    seq,
+                    total,
+                    data,
+                    ..
+                } => {
+                    let mut text = if *seq == 0 {
+                        String::new()
+                    } else {
+                        pending.remove(id).unwrap_or_else(|| {
+                            self.parts
+                                .get(id)
+                                .map(|a| a.data.clone())
+                                .unwrap_or_default()
+                        })
+                    };
+                    text.push_str(data);
+                    if seq + 1 < *total {
+                        pending.insert(*id, text);
+                    } else if let Ok(whole) = serde_json::from_str::<Command>(&text) {
+                        sessions(&whole, &mut out);
+                    }
+                }
+                other => sessions(other, &mut out),
+            }
+        }
+        let mut seen = HashSet::new();
+        out.retain(|id| seen.insert(*id));
+        out
     }
 }

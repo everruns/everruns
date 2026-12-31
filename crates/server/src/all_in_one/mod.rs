@@ -60,6 +60,22 @@ const API_PREFIX: &str = "/api";
 /// The data plane id new orgs are placed on (the Compose one's).
 const DATA_PLANE: &str = "local";
 
+/// Archive transport only; local checkpoints, cadence and retention stay unchanged.
+#[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArchiveCodec {
+    Plain,
+    Zstd,
+}
+#[cfg(feature = "all-in-one")]
+impl From<ArchiveCodec> for everruns_agentd::store::ArchiveEncoding {
+    fn from(codec: ArchiveCodec) -> Self {
+        match codec {
+            ArchiveCodec::Plain => Self::Plain,
+            ArchiveCodec::Zstd => Self::Zstd,
+        }
+    }
+}
+
 #[derive(clap::Args, Debug, Clone)]
 pub struct AllInOneArgs {
     /// Where everything is kept: the database, the data plane's history and
@@ -86,6 +102,10 @@ pub struct AllInOneArgs {
     /// data directory.
     #[arg(long, env = "AGENTD_STORE")]
     pub store: Option<String>,
+    /// Explicit local archive compression. Every recovery/rollback image must
+    /// understand this codec. Omitting it preserves the store's default.
+    #[arg(long, value_enum, env = "AGENTD_ARCHIVE_ENCODING")]
+    pub archive_encoding: Option<ArchiveCodec>,
     /// Turns run at once.
     #[arg(long, env = "EVERRUNS_TURN_SLOTS", default_value = "32")]
     pub slots: usize,
@@ -357,6 +377,7 @@ where
             control_plane: cp.clone(),
             api_prefix: API_PREFIX.to_owned(),
             store: args.store.clone(),
+            archive_encoding: args.archive_encoding.map(Into::into),
             slots: args.slots,
             memory_budget_mb: args.memory_budget_mb,
         },
@@ -635,3 +656,32 @@ impl Env {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests;
+
+#[cfg(test)]
+mod archive_codec_tests {
+    use super::*;
+    use clap::Parser;
+    #[derive(Parser)]
+    struct Entry {
+        #[command(flatten)]
+        args: AllInOneArgs,
+    }
+    #[test]
+    fn explicit_archive_codec_uses_the_all_in_one_entry_point() {
+        let args = Entry::try_parse_from(["everruns-server", "--archive-encoding", "zstd"])
+            .unwrap()
+            .args;
+        assert_eq!(args.archive_encoding, Some(ArchiveCodec::Zstd));
+        assert!(
+            Entry::try_parse_from(["everruns-server", "--archive-encoding", "unsupported"])
+                .is_err()
+        );
+        assert_eq!(
+            Entry::try_parse_from(["everruns-server", "--archive-encoding", "plain"])
+                .unwrap()
+                .args
+                .archive_encoding,
+            Some(ArchiveCodec::Plain)
+        );
+    }
+}
