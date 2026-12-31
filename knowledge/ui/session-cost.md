@@ -44,7 +44,8 @@ alive for 13 days spent $106, and the tab gave no hint of it.
   turn growing as the conversation grows, with failed turns marked underneath.
 - **Usage that is not a token category is shown as usage, not dollars.** Tool calls
   (calls, failures, running time per tool) come from the trace index. Sandbox running
-  and paused time comes from `sandbox_state_transitions`. Sandbox dollars and hosted
+  and paused time comes from the `sandbox_lifecycle` view (recorded state changes, plus the
+  sandbox leases a data plane mirrors). Sandbox dollars and hosted
   tool charges are not recorded per session, so the tab does not invent them.
 - **Who started the turns** groups turns and spend by the input message's initiator
   (person, schedule, agent trigger, channel) and names the session schedule. A notice

@@ -1,6 +1,7 @@
 use super::queries as q;
 use crate::domains::common::*;
 use crate::domains::sessions::{SESSION_MANAGE, SESSION_VIEW};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::SessionTask;
 use everruns_core::session_task::{
     NewTaskMessage, SessionTaskFilter, SessionTaskRegistry, SessionTaskState,
@@ -295,7 +296,7 @@ impl Command for PostSessionTaskMessage {
                             tracing::warn!(
                                 task_id = %task_id,
                                 kind = %task.kind,
-                                error = %e,
+                                error = %e.with_causes(),
                                 "PostSessionTaskMessage: executor deliver failed (best-effort; message is recorded)"
                             );
                         }
@@ -303,7 +304,7 @@ impl Command for PostSessionTaskMessage {
                     Err(e) => {
                         tracing::warn!(
                             task_id = %task_id,
-                            error = %e,
+                            error = %e.with_causes(),
                             "PostSessionTaskMessage: could not build ToolContext; skipping executor deliver (message is recorded)"
                         );
                     }
@@ -312,7 +313,7 @@ impl Command for PostSessionTaskMessage {
             Err(e) => {
                 tracing::warn!(
                     task_id = %task_id,
-                    error = %e,
+                    error = %e.with_causes(),
                     "PostSessionTaskMessage: re-fetch after record failed; skipping executor deliver (message is recorded)"
                 );
             }
@@ -370,7 +371,7 @@ impl Command for CancelSessionTask {
                         tracing::warn!(
                             task_id = %task.id,
                             kind = %task.kind,
-                            error = %e,
+                            error = %e.with_causes(),
                             "CancelSessionTask: executor cancel failed (best-effort)"
                         );
                     }
@@ -378,7 +379,7 @@ impl Command for CancelSessionTask {
                 Err(e) => {
                     tracing::warn!(
                         task_id = %task.id,
-                        error = %e,
+                        error = %e.with_causes(),
                         "CancelSessionTask: could not build ToolContext; skipping executor cancel (cancel intent is recorded)"
                     );
                 }
@@ -398,7 +399,7 @@ impl Command for CancelSessionTask {
             Err(e) => {
                 tracing::warn!(
                     task_id = %self.task_id,
-                    error = %e,
+                    error = %e.with_causes(),
                     "CancelSessionTask: re-fetch after cancel failed; returning snapshot (cancel intent is recorded)"
                 );
                 task

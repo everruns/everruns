@@ -47,7 +47,10 @@ pub async fn oauth_redirect(
                 Ok(url) => url,
                 Err(error) => {
                     // A browser navigation: land back on the login page, not on JSON.
-                    tracing::error!(error = format!("{error:#}"), "OIDC sign-in cannot start");
+                    tracing::error!(
+                        error = %error.with_causes(),
+                        "OIDC sign-in cannot start"
+                    );
                     return Ok((jar, oauth_failure_redirect(&state.config, "oauth_failed")));
                 }
             };
@@ -234,7 +237,10 @@ async fn oauth_callback_inner(
         }
     }
     .map_err(|e| {
-        tracing::error!(error = format!("{e:#}"), "OAuth exchange failed");
+        tracing::error!(
+            error = %e.with_causes(),
+            "OAuth exchange failed"
+        );
         audit::emit(
             state.db.clone(),
             DEFAULT_ORG_ID,
@@ -278,7 +284,7 @@ async fn oauth_callback_inner(
         .get_user_by_oauth(provider_str, &user_info.provider_id)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Database error during OAuth");
+            tracing::error!(error = %e.with_causes(), "Database error during OAuth");
             AuthError::unauthorized("OAuth authentication failed")
         })?;
 
@@ -291,7 +297,7 @@ async fn oauth_callback_inner(
             .get_user_by_email(&user_info.email)
             .await
             .map_err(|e| {
-                tracing::error!(error = %e, "Database error during OAuth");
+                tracing::error!(error = %e.with_causes(), "Database error during OAuth");
                 AuthError::unauthorized("OAuth authentication failed")
             })?;
 
@@ -322,7 +328,7 @@ async fn oauth_callback_inner(
                 .link_oauth_identity(existing.id, provider_str, &user_info.provider_id)
                 .await
                 .map_err(|e| {
-                    tracing::error!(error = %e, "Failed to link OAuth identity");
+                    tracing::error!(error = %e.with_causes(), "Failed to link OAuth identity");
                     AuthError::unauthorized("OAuth authentication failed")
                 })?
                 .ok_or_else(|| {
@@ -337,7 +343,7 @@ async fn oauth_callback_inner(
 
             if let Err(e) = state.db.delete_user_refresh_tokens(linked.id).await {
                 tracing::warn!(
-                    error = %e,
+                    error = %e.with_causes(),
                     user_id = %linked.id,
                     "failed to revoke refresh tokens after OAuth identity link"
                 );
@@ -388,7 +394,7 @@ async fn oauth_callback_inner(
                 })
                 .await
                 .map_err(|e| {
-                    tracing::error!(error = %e, "User creation error during OAuth");
+                    tracing::error!(error = %e.with_causes(), "User creation error during OAuth");
                     AuthError::unauthorized("OAuth authentication failed")
                 })?;
 
@@ -403,7 +409,7 @@ async fn oauth_callback_inner(
                     .add_organization_member(DEFAULT_ORG_ID, created_user.id, "member")
                     .await
                     .map_err(|e| {
-                        tracing::error!(error = %e, "Failed to add OAuth user to default org");
+                        tracing::error!(error = %e.with_causes(), "Failed to add OAuth user to default org");
                         // Continue anyway
                     });
 
@@ -418,7 +424,7 @@ async fn oauth_callback_inner(
                 )
                 .await
                 {
-                    tracing::warn!(error = %e, "Failed to ensure default org harnesses (non-fatal)");
+                    tracing::warn!(error = %e.with_causes(), "Failed to ensure default org harnesses (non-fatal)");
                 }
             }
 

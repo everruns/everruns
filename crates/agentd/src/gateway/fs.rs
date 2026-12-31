@@ -20,6 +20,7 @@
 //!   opaque origin with scripts but no network, so a previewed page cannot
 //!   read the console's cookies or send the document anywhere.
 
+use everruns_contracts::error_causes::LogFault as _;
 use std::sync::Arc;
 
 use axum::body::{Body, Bytes};
@@ -356,6 +357,7 @@ async fn bytes_of(
     let bytes = match value["encoding"].as_str() {
         Some("base64") => base64::engine::general_purpose::STANDARD
             .decode(content)
+            .log_fault("decode file content")
             .map_err(|_| {
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,

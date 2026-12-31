@@ -5,6 +5,7 @@
 // session SQL databases.
 
 use super::error::SqlDbError;
+use everruns_contracts::error_causes::WithCauses as _;
 use rusqlite::Connection;
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use tracing::warn;
@@ -33,7 +34,7 @@ const ALLOWED_PRAGMAS: &[&str] = &[
 /// run unrestricted SQL.
 pub fn install_authorizer(conn: &mut Connection) -> Result<(), SqlDbError> {
     conn.authorizer(Some(authorizer_callback)).map_err(|err| {
-        warn!(error = %err, "failed to install SQLite authorizer");
+        warn!(error = %err.with_causes(), "failed to install SQLite authorizer");
         SqlDbError::Internal(format!("failed to install SQLite authorizer: {err}"))
     })
 }
@@ -43,7 +44,7 @@ pub fn install_authorizer(conn: &mut Connection) -> Result<(), SqlDbError> {
 /// about to be dropped, so a warn-level log is sufficient.
 pub fn remove_authorizer(conn: &mut Connection) {
     if let Err(err) = conn.authorizer(None::<fn(AuthContext<'_>) -> Authorization>) {
-        warn!(error = %err, "failed to remove SQLite authorizer");
+        warn!(error = %err.with_causes(), "failed to remove SQLite authorizer");
     }
 }
 

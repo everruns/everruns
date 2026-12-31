@@ -7,6 +7,7 @@ pub mod types;
 
 pub use types::EffectiveRuleConfig;
 
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::{Permission, Policy, Rule};
 
 /// Managing org check rules is org-wide quality configuration, gated with
@@ -26,7 +27,7 @@ pub async fn load_effective_config(
     match db.list_agent_check_rules(org_id).await {
         Ok(rows) => EffectiveRuleConfig::from_rows(&rows),
         Err(e) => {
-            tracing::warn!(error = %e, org_id, "failed to load agent check rules; using defaults");
+            tracing::warn!(error = %e.with_causes(), org_id, "failed to load agent check rules; using defaults");
             EffectiveRuleConfig::default()
         }
     }

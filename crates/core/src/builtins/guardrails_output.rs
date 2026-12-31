@@ -60,7 +60,7 @@ async fn run_moderation_check(
     {
         Ok(Ok(r)) => r,
         Ok(Err(e)) => {
-            tracing::warn!(check = %check.label, error = %e, "guardrails: moderation call failed, failing open");
+            tracing::warn!(check = %check.label, error = %e.with_causes(), "guardrails: moderation call failed, failing open");
             return None;
         }
         Err(_) => {
@@ -76,7 +76,7 @@ async fn run_moderation_check(
     let parsed = match serde_json::from_str::<serde_json::Value>(fragment) {
         Ok(v) => v,
         Err(e) => {
-            tracing::warn!(check = %check.label, parse_error = %e, raw = %fragment, "guardrails: moderation response parse failed, failing open");
+            tracing::warn!(check = %check.label, parse_error = %e.with_causes(), raw = %fragment, "guardrails: moderation response parse failed, failing open");
             return None;
         }
     };

@@ -46,6 +46,7 @@ use crate::storage::agent_trigger_mcp_subscriptions::{
 };
 use crate::storage::encryption::EncryptionService;
 use chrono::{DateTime, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::{EgressService, McpServerActsAs, McpServerAuthMode, ScopedMcpServer};
 use everruns_integrations::standard_webhooks::{self, SignedHeaders, VerifyError};
 use serde_json::{Value, json};
@@ -286,7 +287,7 @@ pub(super) async fn after_update(
             .update_agent_trigger(after.org_id, after.id, restore)
             .await
         {
-            tracing::warn!(error = %restore_error, trigger_id = %after.id, "failed to restore MCP event trigger after a failed subscribe");
+            tracing::warn!(error = %restore_error.with_causes(), trigger_id = %after.id, "failed to restore MCP event trigger after a failed subscribe");
         }
         return Err(error);
     }
@@ -550,7 +551,7 @@ impl McpEventTriggers {
                 state.last_error = Some(truncate(&error.message(), 512));
                 if let Err(store_error) = self.db.upsert_agent_trigger_mcp_subscription(state).await
                 {
-                    tracing::warn!(error = %store_error, trigger_id = %trigger.id, "failed to record MCP subscribe failure");
+                    tracing::warn!(error = %store_error.with_causes(), trigger_id = %trigger.id, "failed to record MCP subscribe failure");
                 }
                 Err(error)
             }
@@ -595,7 +596,7 @@ impl McpEventTriggers {
             if let Err(error) = outcome {
                 // Reject future deliveries with 410. The remote subscription
                 // is eventually reclaimed by TTL expiry.
-                tracing::info!(trigger_id = %trigger.id, error = %error, "MCP events/unsubscribe failed; relying on TTL expiry");
+                tracing::info!(trigger_id = %trigger.id, error = %error.with_causes(), "MCP events/unsubscribe failed; relying on TTL expiry");
             }
         }
         if let Err(error) = self
@@ -603,7 +604,7 @@ impl McpEventTriggers {
             .delete_agent_trigger_mcp_subscription(trigger.id)
             .await
         {
-            tracing::warn!(%error, trigger_id = %trigger.id, "failed to delete MCP event subscription");
+            tracing::warn!(error = %error.with_causes(), trigger_id = %trigger.id, "failed to delete MCP event subscription");
         }
     }
 
@@ -617,7 +618,7 @@ impl McpEventTriggers {
         {
             Ok(due) => due,
             Err(error) => {
-                tracing::warn!(%error, "failed to list due MCP event subscriptions");
+                tracing::warn!(error = %error.with_causes(), "failed to list due MCP event subscriptions");
                 return 0;
             }
         };
@@ -644,7 +645,7 @@ impl McpEventTriggers {
             match self.subscribe(&trigger, false).await {
                 Ok(_) => refreshed += 1,
                 Err(error) => {
-                    tracing::warn!(trigger_id = %trigger.id, error = %error, "MCP event subscription refresh failed");
+                    tracing::warn!(trigger_id = %trigger.id, error = %error.with_causes(), "MCP event subscription refresh failed");
                 }
             }
         }
@@ -846,7 +847,7 @@ impl McpEventTriggers {
             .and_then(Value::as_str)
             .map(|s| truncate(s, MAX_CURSOR_LEN));
         if let Err(error) = self.db.upsert_agent_trigger_mcp_subscription(state).await {
-            tracing::warn!(%error, trigger_id = %trigger.id, "failed to store MCP event cursor");
+            tracing::warn!(error = %error.with_causes(), trigger_id = %trigger.id, "failed to store MCP event cursor");
         }
 
         let outcome = dispatch_event(

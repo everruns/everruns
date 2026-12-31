@@ -8,6 +8,7 @@ use crate::domains::messages::CreateMessage;
 use crate::domains::sessions::CancelSession;
 use crate::kernel_imports::InputContentPart;
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime_provider::ProviderEndpoint;
 use everruns_contracts::voice::{RealtimeSessionConfig, SharedRealtimeDriver};
 use everruns_core::events::{
@@ -68,7 +69,7 @@ pub(super) async fn start(
     {
         Ok(call) => call,
         Err(error) => {
-            tracing::error!(error = %error, "realtime provider rejected the voice call");
+            tracing::error!(error = %error.with_causes(), "realtime provider rejected the voice call");
             lifecycle::emit(
                 state,
                 plane.as_deref(),
@@ -186,7 +187,7 @@ async fn run(
         .is_some();
     match outcome {
         Err(error) => {
-            tracing::warn!(session_id = %session_id, voice_connection_id = %voice_connection_id, "voice call failed: {error}");
+            tracing::warn!(session_id = %session_id, voice_connection_id = %voice_connection_id, error = %error.with_causes(), "voice call failed");
             lifecycle::emit(
                 &state,
                 plane.as_deref(),
@@ -333,7 +334,7 @@ async fn session_events(
                         match plane.plane.events(&plane.org, plane.session, last).await {
                             Ok(stream) => current.insert(stream),
                             Err(error) => {
-                                tracing::debug!(%error, "voice: data plane stream not reached, retrying");
+                                tracing::debug!(error = %error.with_causes(), "voice: data plane stream not reached, retrying");
                                 continue;
                             }
                         }
@@ -523,7 +524,7 @@ fn resolution_error(
         ))
         .into_response(StatusCode::BAD_REQUEST),
         None => {
-            tracing::error!("No realtime provider for voice: {error}");
+            tracing::error!(error = %error.with_causes(), "No realtime provider for voice");
             ErrorResponse::bad_gateway()
         }
     }

@@ -21,6 +21,7 @@
 //!   plane's own, the rest are former ids still accepted while the control
 //!   plane renames it ([`data_plane_ids`]).
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -187,7 +188,7 @@ impl OrgTokens {
             && !matches!(self.key(&kid), Ok(Some(_)))
             && let Err(error) = self.refresh(url, &kid).await
         {
-            tracing::warn!(%error, "the control plane's keys were not fetched");
+            tracing::warn!(error = %error.with_causes(), "the control plane's keys were not fetched");
         }
         let (algorithm, key) = self
             .key(&kid)?

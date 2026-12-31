@@ -6,6 +6,7 @@
 //! language server started by a [`crate::CodeHost`] (see `manager`).
 
 use anyhow::{Context, Result, anyhow, bail};
+use everruns_contracts::error_causes::WithCauses as _;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::pin::Pin;
@@ -357,7 +358,7 @@ async fn reader_loop(
             Ok(Some(message)) => handle_message(message, &writer, &state).await,
             Ok(None) => break,
             Err(err) => {
-                tracing::debug!(target: "everruns::lsp", "lsp read error: {err:#}");
+                tracing::debug!(target: "everruns::lsp", error = %err.with_causes(), "lsp read error");
                 break;
             }
         }
@@ -379,7 +380,7 @@ async fn handle_message(message: Value, writer: &Arc<Mutex<BoxWriter>>, state: &
             let response = server_request_response(method, message.get("params"), id);
             let mut writer = writer.lock().await;
             if let Err(err) = write_message(&mut *writer, &response).await {
-                tracing::debug!(target: "everruns::lsp", "lsp reply failed: {err:#}");
+                tracing::debug!(target: "everruns::lsp", error = %err.with_causes(), "lsp reply failed");
             }
         }
         // Notification.

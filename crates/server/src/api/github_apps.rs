@@ -30,6 +30,7 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
     routing::{get, post},
 };
+use everruns_contracts::error_causes::WithCauses;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -143,8 +144,8 @@ fn error(status: StatusCode, message: &str) -> ApiError {
     ErrorResponse::new(message.to_string()).into_response(status)
 }
 
-fn internal(context: &str, err: impl std::fmt::Display) -> ApiError {
-    tracing::error!(error = %err, "{context}");
+fn internal<Kind>(context: &str, err: impl WithCauses<Kind>) -> ApiError {
+    tracing::error!(error = %err.with_causes(), "{context}");
     error(StatusCode::INTERNAL_SERVER_ERROR, "Internal error")
 }
 
@@ -273,7 +274,7 @@ async fn list_repositories(
         .mint_installation_token(&credentials, installation_id)
         .await
         .map_err(|e| {
-            tracing::warn!(error = %e, "Failed to mint GitHub installation token");
+            tracing::warn!(error = %e.with_causes(), "Failed to mint GitHub installation token");
             error(StatusCode::BAD_GATEWAY, "GitHub rejected the installation")
         })?;
     let repositories = state
@@ -282,7 +283,7 @@ async fn list_repositories(
         .list_installation_repositories(&token)
         .await
         .map_err(|e| {
-            tracing::warn!(error = %e, "Failed to list GitHub repositories");
+            tracing::warn!(error = %e.with_causes(), "Failed to list GitHub repositories");
             error(
                 StatusCode::BAD_GATEWAY,
                 "Could not list GitHub repositories",

@@ -35,6 +35,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
+use everruns_contracts::error_causes::WithCauses as _;
 use jsonwebtoken::{
     Algorithm, DecodingKey, Validation,
     jwk::{AlgorithmParameters, EllipticCurve, Jwk},
@@ -394,7 +395,7 @@ async fn revoke_on_logout(
             .delete_refresh_token_by_dbsc_id(cookie.value())
             .await
     {
-        tracing::warn!(error = %e, "failed to revoke device-bound session on logout");
+        tracing::warn!(error = %e.with_causes(), "failed to revoke device-bound session on logout");
     }
     let response = next.run(request).await;
     if logout {
@@ -444,7 +445,7 @@ pub async fn register(
         // Expired, signed out, or already bound: one key per session.
         Ok(None) => return status(StatusCode::BAD_REQUEST),
         Err(error) => {
-            tracing::error!(%error, "dbsc registration storage error");
+            tracing::error!(error = %error.with_causes(), "dbsc registration storage error");
             return status(StatusCode::INTERNAL_SERVER_ERROR);
         }
     };
@@ -480,7 +481,7 @@ pub async fn refresh(
         // Signed out, revoked or expired: tell the browser to drop it.
         Ok(None) => return axum::Json(json!({"continue": false})).into_response(),
         Err(error) => {
-            tracing::error!(%error, "dbsc refresh storage error");
+            tracing::error!(error = %error.with_causes(), "dbsc refresh storage error");
             return status(StatusCode::INTERNAL_SERVER_ERROR);
         }
     };
@@ -493,7 +494,7 @@ pub async fn refresh(
             Ok(Some(challenge)) => challenge_response(&challenge, &session_id),
             Ok(None) => axum::Json(json!({"continue": false})).into_response(),
             Err(error) => {
-                tracing::error!(%error, "dbsc challenge storage error");
+                tracing::error!(error = %error.with_causes(), "dbsc challenge storage error");
                 status(StatusCode::INTERNAL_SERVER_ERROR)
             }
         }
@@ -521,7 +522,7 @@ pub async fn refresh(
         // Valid key, stale or reused challenge: ask again.
         Ok(false) => return reissue(state, session_id).await,
         Err(error) => {
-            tracing::error!(%error, "dbsc refresh storage error");
+            tracing::error!(error = %error.with_causes(), "dbsc refresh storage error");
             return status(StatusCode::INTERNAL_SERVER_ERROR);
         }
     }

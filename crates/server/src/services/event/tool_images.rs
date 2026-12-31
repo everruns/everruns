@@ -19,6 +19,7 @@
 
 use crate::storage::{CreateImageRow, StorageBackend};
 use base64::Engine;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::message::{ContentPart, ImageContentPart, ImageFileContentPart};
 use everruns_core::events::EventData;
 
@@ -102,7 +103,7 @@ pub(super) async fn offload(db: &StorageBackend, org_id: i64, data: &mut EventDa
                 });
             }
             Err(error) => {
-                tracing::warn!(tool = %tool_name, error = %error, "failed to store tool image; kept inline");
+                tracing::warn!(tool = %tool_name, error = %error.with_causes(), "failed to store tool image; kept inline");
             }
         }
     }

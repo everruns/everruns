@@ -1,6 +1,7 @@
 // Declarative streaming and tool-hook checks; empty configuration contributes
 // no hooks. See knowledge/execution/guardrails.md.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -14,7 +15,6 @@ use crate::builtins::guardrail_checks::{
     MAX_CHECKS, MAX_ENTRIES_PER_CHECK, MAX_ENTRY_LEN, MAX_JUDGE_PROMPT_LEN, MAX_MCP_REF_LEN,
     MAX_REPLACEMENT_LEN,
 };
-use crate::builtins::mcp_server::mcp_tool_name;
 use crate::builtins::output_guardrail::{
     GuardrailDecision, OutputGuardrail, OutputGuardrailContext, StreamGuardrail,
     StreamGuardrailContext, StreamGuardrailRun,
@@ -24,7 +24,7 @@ use crate::builtins::tool_hooks::{
 };
 use crate::builtins::tool_types::{ToolCall, ToolDefinition, ToolResult};
 use crate::builtins::utility_llm::{UtilityLlmReasoningEffort, UtilityLlmRequest};
-use crate::builtins::{Message, MessageRole};
+use crate::builtins::{Message, MessageRole, mcp_server::mcp_tool_name};
 use crate::tool_context::ToolContext;
 use crate::{DecisionAnswer, DecisionQuestion, DecisionRequest, DecisionsService};
 
@@ -177,7 +177,7 @@ async fn run_judge_check(
         Ok(Err(e)) => {
             tracing::warn!(
                 check = %check.label,
-                error = %e,
+                error = %e.with_causes(),
                 "guardrails: judge call failed, failing open"
             );
             return None;
@@ -214,7 +214,7 @@ async fn run_judge_check(
         Err(e) => {
             tracing::warn!(
                 check = %check.label,
-                parse_error = %e,
+                parse_error = %e.with_causes(),
                 raw = %fragment,
                 "guardrails: judge response parse failed, failing open"
             );
@@ -377,7 +377,7 @@ async fn run_decisions_batch(
         Ok(Err(error)) => {
             tracing::warn!(
                 stage = %stage.as_str(),
-                error = %error,
+                error = %error.with_causes(),
                 "guardrails: judgment request failed, failing open"
             );
             return outcome;
@@ -514,7 +514,7 @@ fn parse_verdict(value: &serde_json::Value, label: &str) -> Option<GuardrailActi
                 Err(e) => {
                     tracing::warn!(
                         check = %label,
-                        parse_error = %e,
+                        parse_error = %e.with_causes(),
                         "guardrails: mcp verdict parse failed, failing open"
                     );
                     return None;
@@ -578,7 +578,7 @@ async fn run_mcp_check(
         Ok(Err(e)) => {
             tracing::warn!(
                 check = %check.label,
-                error = %e,
+                error = %e.with_causes(),
                 "guardrails: mcp call failed, failing open"
             );
             return None;
@@ -597,7 +597,7 @@ async fn run_mcp_check(
     if let Some(error) = &result.error {
         tracing::warn!(
             check = %check.label,
-            error = %error,
+            error = %error.with_causes(),
             "guardrails: mcp endpoint returned error, failing open"
         );
         return None;
@@ -639,7 +639,7 @@ fn compile_config_for_stage(
     let parsed = match GuardrailsConfig::from_value(config).and_then(|c| c.compile()) {
         Ok(compiled) => compiled,
         Err(error) => {
-            tracing::warn!(%error, "guardrails: skipping invalid config");
+            tracing::warn!(error = %error.with_causes(), "guardrails: skipping invalid config");
             return None;
         }
     };

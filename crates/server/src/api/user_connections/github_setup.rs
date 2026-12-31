@@ -225,7 +225,7 @@ pub async fn github_callback(
         .user_can_access_installation(code, installation_id)
         .await
         .map_err(|e| {
-            tracing::warn!(error = %e, "GitHub user authorization failed");
+            tracing::warn!(error = %e.with_causes(), "GitHub user authorization failed");
             (
                 StatusCode::BAD_REQUEST,
                 "GitHub user authorization failed; restart setup".to_string(),
@@ -248,7 +248,7 @@ pub async fn github_callback(
         .verify_installation(installation_id)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "GitHub App installation verification failed");
+            tracing::error!(error = %e.with_causes(), "GitHub App installation verification failed");
             (
                 StatusCode::BAD_REQUEST,
                 "GitHub App installation verification failed".to_string(),
@@ -311,7 +311,7 @@ async fn person_sign_in(
     })?;
     let github = crate::github_user_token::GitHubUserTokens::new(config.endpoints.clone());
     let refused = |e: anyhow::Error| {
-        tracing::warn!(error = %e, "GitHub sign-in failed");
+        tracing::warn!(error = %e.with_causes(), "GitHub sign-in failed");
         (
             StatusCode::BAD_REQUEST,
             "GitHub sign-in failed; connect GitHub again".to_string(),

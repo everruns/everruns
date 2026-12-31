@@ -1,6 +1,7 @@
 //! Consumer-only Work Chat extensions. Every resource is reached through an
 //! authenticated channel and session; this router never accepts management ids.
 use super::*;
+use everruns_contracts::error_causes::WithCauses as _;
 pub(crate) mod experience;
 use crate::domains::agent_channels::record::work_chat::{
     ChatFeatures, ChatInterface, WorkChatConfig, WorkChatPlugins, host_label_ok,
@@ -165,7 +166,7 @@ pub(super) async fn validate_agent(
     )
     .await
     .map_err(|err| {
-        tracing::warn!(%err, "Work Chat capability requirements no longer satisfied");
+        tracing::warn!(error = %err.with_causes(), "Work Chat capability requirements no longer satisfied");
         error(
             StatusCode::CONFLICT,
             "This chat's Agent no longer supports its configured interface",
@@ -604,7 +605,7 @@ pub(crate) async fn write_work_chat_file(
                 .map(Some)
         }
         .map_err(|e| {
-            tracing::debug!(%e,"Consumer file write refused");
+            tracing::debug!(error = %e.with_causes(),"Consumer file write refused");
             error(StatusCode::FORBIDDEN, "File could not be written")
         })?;
         let file = file.ok_or_else(|| {

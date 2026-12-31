@@ -34,6 +34,7 @@
 // commands, or the snapshot read `PendingChange::record` dispatches, sees the
 // outer command's uncommitted rows and commits with it.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
@@ -215,7 +216,7 @@ where
 {
     use tracing::Instrument;
     if let Err(error) = tokio::spawn(effect.in_current_span()).await {
-        tracing::error!(error = %error, "post-commit effect panicked");
+        tracing::error!(error = %error.with_causes(), "post-commit effect panicked");
     }
 }
 

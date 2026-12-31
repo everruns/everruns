@@ -157,7 +157,7 @@ impl Engine {
             .await?;
         for capability in self.registered_capabilities() {
             if let Err(error) = crate::session::register_engine_capability(&runtime, &capability) {
-                tracing::warn!(%error, "Engine capability not registered on query runtime");
+                tracing::warn!(error = %error.with_causes(), "Engine capability not registered on query runtime");
             }
         }
         if let Some(mut existing) = snapshot.execution {
@@ -581,7 +581,7 @@ impl Engine {
                 tracing::warn!(
                     agent = %target.agent,
                     revision = %target.build_id,
-                    %error,
+                    error = %error.with_causes(),
                     "agent definition cannot be hydrated by this Engine"
                 );
                 return Ok(Resolved::Unbuildable(error.to_string()));

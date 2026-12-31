@@ -15,6 +15,7 @@ use crate::kernel_imports::{
 };
 use async_trait::async_trait;
 use chrono::{TimeDelta, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::resource_ownership::lease_registry_metadata as build_registry_metadata;
 use everruns_core::session_resource::{RegisterSessionResource, SessionResourceStatus};
 
@@ -153,7 +154,7 @@ impl LeasedResourceStore for DbLeasedResourceStore {
             tracing::warn!(
                 session_id = %session_id,
                 resource_id = %resource.id,
-                "Failed to auto-register leased resource in session registry: {err}"
+                error = %err.with_causes(), "Failed to auto-register leased resource in session registry"
             );
         }
 
@@ -205,7 +206,7 @@ impl LeasedResourceStore for DbLeasedResourceStore {
             tracing::warn!(
                 session_id = %session_id,
                 resource_id = %res.id,
-                "Failed to update session registry status to released: {err}"
+                error = %err.with_causes(), "Failed to update session registry status to released"
             );
         }
 

@@ -18,6 +18,7 @@ use crate::capability_types::CapabilityStatus;
 use crate::mcp_server::{McpToolDefinition, McpToolLabel, mcp_tool_name};
 use crate::tools::Tool;
 use everruns_contracts::CapabilityId;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::mcp_apps;
 use everruns_contracts::tool_types::{
     BuiltinTool, DeferrablePolicy, ToolDefinition, ToolHints, ToolPolicy,
@@ -91,7 +92,7 @@ pub(crate) fn settle_declared_permission(
     let permission = serde_json::from_value(declared).unwrap_or_else(|error| {
         // A newer control plane may declare what this build cannot read. Ask
         // every time rather than run it unasked.
-        tracing::warn!(%error, "unreadable permission declaration");
+        tracing::warn!(error = %error.with_causes(), "unreadable permission declaration");
         ToolPermission::new("unknown").every_call()
     });
     hints.permission = Some(Box::new(permission));

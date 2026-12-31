@@ -13,6 +13,7 @@
 //! fenced like the observation and logged as a `provider` event. Records of
 //! sessions on a data plane are left alone: their shard owns that state.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -48,7 +49,7 @@ pub fn sync_job(pool: PgPool, service: Option<Arc<SessionSandboxService>>) -> Cl
             let service = service.clone();
             Box::pin(async move {
                 if let Err(error) = sync(&pool, &service).await {
-                    tracing::warn!(%error, "Sandbox provider status sync failed");
+                    tracing::warn!(error = %error.with_causes(), "Sandbox provider status sync failed");
                 }
             })
         },
@@ -110,7 +111,7 @@ async fn sync(pool: &PgPool, service: &SessionSandboxService) -> anyhow::Result<
                 Ok(result) if result.rows_affected() > 0 => {}
                 Ok(_) => return,
                 Err(error) => {
-                    tracing::warn!(sandbox_id = %candidate.id, %error, "Sandbox provider status reservation failed");
+                    tracing::warn!(sandbox_id = %candidate.id, error = %error.with_causes(), "Sandbox provider status reservation failed");
                     return;
                 }
             }
@@ -129,7 +130,7 @@ async fn sync(pool: &PgPool, service: &SessionSandboxService) -> anyhow::Result<
                 }
             };
             if let Err(error) = record_observation(pool, &candidate, status).await {
-                tracing::warn!(sandbox_id = %candidate.id, %error, "Sandbox provider status save failed");
+                tracing::warn!(sandbox_id = %candidate.id, error = %error.with_causes(), "Sandbox provider status save failed");
             }
         })
         .await;

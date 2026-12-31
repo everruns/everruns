@@ -19,6 +19,7 @@ use axum::{
 };
 use axum_extra::extract::Multipart;
 use chrono::{DateTime, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::{ImageId, SessionId};
 use image::ImageFormat;
 use image::ImageReader;
@@ -276,7 +277,7 @@ pub async fn upload_image(
         )
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to store image");
+            tracing::error!(error = %e.with_causes(), "Failed to store image");
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Failed to store image".to_string(),
@@ -319,7 +320,7 @@ pub async fn list_images(
         .list_images(org.org_id, query.limit, query.offset)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to list images");
+            tracing::error!(error = %e.with_causes(), "Failed to list images");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
 
@@ -367,10 +368,10 @@ pub async fn get_image(
         .get_image(org.org_id, image_id.uuid())
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to get image");
+            tracing::error!(error = %e.with_causes(), "Failed to get image");
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "Internal server error".to_string(),
+                crate::middleware::internal_error_message(),
             )
         })?
         .ok_or((StatusCode::NOT_FOUND, "Image not found".to_string()))?;
@@ -442,10 +443,10 @@ pub async fn get_thumbnail(
         .get_image(org.org_id, image_id.uuid())
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to get image");
+            tracing::error!(error = %e.with_causes(), "Failed to get image");
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "Internal server error".to_string(),
+                crate::middleware::internal_error_message(),
             )
         })?
         .ok_or((StatusCode::NOT_FOUND, "Image not found".to_string()))?;
@@ -497,10 +498,10 @@ pub async fn delete_image(
         .delete_image(org.org_id, image_id.uuid())
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to delete image");
+            tracing::error!(error = %e.with_causes(), "Failed to delete image");
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "Internal server error".to_string(),
+                crate::middleware::internal_error_message(),
             )
         })?;
 

@@ -581,7 +581,7 @@ impl Tool for ActivateSkillFromVfsTool {
                 Ok(_) => {}
                 Err(e) => {
                     tracing::warn!(
-                        error = %e,
+                        error = %everruns_contracts::error_causes::WithCauses::with_causes(&e),
                         skill = name,
                         "activate_skill: failed to read session resource registry; falling back to non-cached activation"
                     );
@@ -688,7 +688,7 @@ impl Tool for ActivateSkillFromVfsTool {
                     };
                     if let Err(e) = registry.register(entry).await {
                         tracing::warn!(
-                            error = %e,
+                            error = %everruns_contracts::error_causes::WithCauses::with_causes(&e),
                             skill = %parsed.name,
                             "activate_skill: failed to record activation in session resource registry; skill still returned but re-activation will replay"
                         );

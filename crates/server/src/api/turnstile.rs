@@ -3,6 +3,7 @@
 // operator-configurable in production, so there is no SSRF surface to pin. The
 // pure `interpret` step is unit-tested; the network call is a thin wrapper.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::net::IpAddr;
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -110,7 +111,7 @@ impl TurnstileVerifier {
         let response = match result {
             Ok(response) => response,
             Err(err) => {
-                tracing::warn!(error = %err, "Turnstile siteverify request failed");
+                tracing::warn!(error = %err.with_causes(), "Turnstile siteverify request failed");
                 return TurnstileOutcome::Unavailable;
             }
         };
@@ -121,7 +122,7 @@ impl TurnstileVerifier {
         match response.json::<SiteverifyResponse>().await {
             Ok(decoded) => interpret(&decoded),
             Err(err) => {
-                tracing::warn!(error = %err, "Turnstile siteverify decode failed");
+                tracing::warn!(error = %err.with_causes(), "Turnstile siteverify decode failed");
                 TurnstileOutcome::Unavailable
             }
         }

@@ -164,7 +164,7 @@ impl TaskQueue for PostgresWorkflowEventStore {
             .fetch_all(&mut *tx)
             .await
             .map_err(|e| {
-                error!(error = %e, "Failed to lock workflows for activity start events");
+                error!(error = %e.with_causes(), "Failed to lock workflows for activity start events");
                 StoreError::Database(e.to_string())
             })?;
 
@@ -180,7 +180,7 @@ impl TaskQueue for PostgresWorkflowEventStore {
             .fetch_all(&mut *tx)
             .await
             .map_err(|e| {
-                error!(error = %e, "Failed to get workflow event sequences");
+                error!(error = %e.with_causes(), "Failed to get workflow event sequences");
                 StoreError::Database(e.to_string())
             })?;
 
@@ -230,14 +230,14 @@ impl TaskQueue for PostgresWorkflowEventStore {
                         .push_bind(&r.event_data);
                 });
                 builder.build().execute(&mut *tx).await.map_err(|e| {
-                    error!(error = %e, "Failed to write activity start events");
+                    error!(error = %e.with_causes(), "Failed to write activity start events");
                     StoreError::Database(e.to_string())
                 })?;
             }
         }
 
         crate::commit_transaction(tx).await.map_err(|e| {
-            error!(error = %e, "Failed to commit task claim");
+            error!(error = %e.with_causes(), "Failed to commit task claim");
             StoreError::Database(e.to_string())
         })?;
 
@@ -319,7 +319,7 @@ impl TaskQueue for PostgresWorkflowEventStore {
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to complete task");
+            error!(error = %e.with_causes(), "Failed to complete task");
             StoreError::Database(e.to_string())
         })?;
 
@@ -466,7 +466,7 @@ impl TaskQueue for PostgresWorkflowEventStore {
         .execute(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to cancel pending tasks for workflow");
+            error!(error = %e.with_causes(), "Failed to cancel pending tasks for workflow");
             StoreError::Database(e.to_string())
         })?;
 
@@ -492,7 +492,7 @@ impl TaskQueue for PostgresWorkflowEventStore {
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to get task");
+            error!(error = %e.with_causes(), "Failed to get task");
             StoreError::Database(e.to_string())
         })?
         .ok_or(StoreError::TaskNotFound(task_id))?;
@@ -745,7 +745,7 @@ impl TaskQueue for PostgresWorkflowEventStore {
         .fetch_all(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to mark stale workers as stopped");
+            error!(error = %e.with_causes(), "Failed to mark stale workers as stopped");
             StoreError::Database(e.to_string())
         })?;
 
@@ -800,7 +800,7 @@ impl TaskQueue for PostgresWorkflowEventStore {
         .fetch_all(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to list tasks");
+            error!(error = %e.with_causes(), "Failed to list tasks");
             StoreError::Database(e.to_string())
         })?;
 
@@ -859,7 +859,7 @@ impl PostgresWorkflowEventStore {
             .fetch_one(&mut *connection)
             .await
             .map_err(|e| {
-                error!(error = %e, "Failed to count pending tasks");
+                error!(error = %e.with_causes(), "Failed to count pending tasks");
                 StoreError::Database(e.to_string())
             })?;
             if pending_count >= limit as i64 {
@@ -881,7 +881,7 @@ impl PostgresWorkflowEventStore {
             .fetch_one(&mut *connection)
             .await
             .map_err(|e| {
-                error!(error = %e, "Failed to count standalone pending tasks");
+                error!(error = %e.with_causes(), "Failed to count standalone pending tasks");
                 StoreError::Database(e.to_string())
             })?;
 
@@ -925,7 +925,7 @@ impl PostgresWorkflowEventStore {
         .execute(&mut *connection)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to enqueue task");
+            error!(error = %e.with_causes(), "Failed to enqueue task");
             StoreError::Database(e.to_string())
         })?;
 

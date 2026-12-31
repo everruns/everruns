@@ -11,6 +11,7 @@
 //!   session command, and an unreachable shard answers 503, never the v1
 //!   store.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::session_commands;
 use everruns_contracts::session_sqldb::TableSchema;
 use everruns_contracts::typed_id::SessionId;
@@ -47,7 +48,7 @@ impl PlaneDatabases {
             .command(&session_commands::SQLDB, &op)
             .await
             .map_err(|error| {
-                tracing::warn!(error = %error, session = %self.0.session, "session databases: data plane unreachable");
+                tracing::warn!(error = %error.with_causes(), session = %self.0.session, "session databases: data plane unreachable");
                 CommandError::unavailable(
                     "The session's data plane is unavailable; try again in a moment",
                 )

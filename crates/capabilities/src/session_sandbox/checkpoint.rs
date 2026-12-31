@@ -2,6 +2,7 @@
 //! replaces them with (`workspace_sync`): a host that treats the sandbox as
 //! disposable takes no checkpoint at all.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use serde_json::Value;
 
 use everruns_core::tool_context::ToolContext;
@@ -70,7 +71,7 @@ pub async fn checkpoint_session_sandbox(
             {
                 tracing::warn!(
                     sandbox_id = %sandbox.id,
-                    %error,
+                    error = %error.with_causes(),
                     "failed to attach sandbox checkpoint; leaving it collectable"
                 );
             }
@@ -118,7 +119,7 @@ pub(crate) async fn reconcile_session_sandbox_checkpoint(
     {
         Ok(sandbox) => sandbox,
         Err(error) => {
-            tracing::warn!(%error, "failed to resolve logical sandbox; skipping reconciliation");
+            tracing::warn!(error = %error.with_causes(), "failed to resolve logical sandbox; skipping reconciliation");
             return Ok(());
         }
     };
@@ -127,7 +128,7 @@ pub(crate) async fn reconcile_session_sandbox_checkpoint(
         Ok(Some(head)) => head,
         Ok(None) => return Ok(()),
         Err(error) => {
-            tracing::warn!(%error, "failed to read current checkpoint; skipping reconciliation");
+            tracing::warn!(error = %error.with_causes(), "failed to read current checkpoint; skipping reconciliation");
             return Ok(());
         }
     };
@@ -144,7 +145,7 @@ pub(crate) async fn reconcile_session_sandbox_checkpoint(
     let status = match durable.get_tool_call_status(turn_id, tool_call_id).await {
         Ok(status) => status,
         Err(error) => {
-            tracing::warn!(%error, "failed to read durable tool call status; skipping reconciliation");
+            tracing::warn!(error = %error.with_causes(), "failed to read durable tool call status; skipping reconciliation");
             return Ok(());
         }
     };
@@ -165,7 +166,7 @@ pub(crate) async fn reconcile_session_sandbox_checkpoint(
         Err(error) => {
             tracing::warn!(
                 sandbox_id = %sandbox.id,
-                %error,
+                error = %error.with_causes(),
                 "failed to roll back uncommitted sandbox checkpoint"
             );
             return Ok(());
@@ -226,7 +227,7 @@ async fn record_sandbox_checkpoint(
     {
         Ok(sandbox) => sandbox,
         Err(error) => {
-            tracing::warn!(%error, "failed to resolve logical sandbox; skipping checkpoint record");
+            tracing::warn!(error = %error.with_causes(), "failed to resolve logical sandbox; skipping checkpoint record");
             return None;
         }
     };
@@ -249,7 +250,7 @@ async fn record_sandbox_checkpoint(
     {
         Ok(checkpoint) => checkpoint,
         Err(error) => {
-            tracing::warn!(%error, "failed to record sandbox checkpoint");
+            tracing::warn!(error = %error.with_causes(), "failed to record sandbox checkpoint");
             return None;
         }
     };

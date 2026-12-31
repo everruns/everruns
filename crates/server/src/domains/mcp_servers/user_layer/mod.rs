@@ -22,6 +22,7 @@ use crate::kernel_imports::{
 };
 use crate::storage::{EncryptionService, StorageBackend, UserMcpServerRow};
 use everruns_capabilities::capabilities::{USER_MCP_CAPABILITY_ID, user_mcp_use_enabled};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::capabilities::{CapabilityRegistry, collect_capability_mcp_servers};
 use everruns_core::mcp_oauth_provider_id_for_uuid;
 use uuid::Uuid;
@@ -63,7 +64,7 @@ pub async fn user_mcp_layer(turn: &UserMcpTurn<'_>) -> ScopedMcpServers {
     match try_user_mcp_layer(turn).await {
         Ok(layer) => layer,
         Err(error) => {
-            tracing::warn!(%error, session_id = %turn.session.id, "Skipping user MCP servers for this turn");
+            tracing::warn!(error = %error.with_causes(), session_id = %turn.session.id, "Skipping user MCP servers for this turn");
             ScopedMcpServers::new()
         }
     }

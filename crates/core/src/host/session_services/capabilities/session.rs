@@ -24,6 +24,7 @@ use crate::{
 };
 use async_trait::async_trait;
 use everruns_contracts::error::{AgentLoopError, Result};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::session_spend::SessionSpendReaderExt;
 use everruns_contracts::tool_types::ToolHints;
 use everruns_contracts::typed_id::SessionId;
@@ -387,7 +388,7 @@ impl Tool for GetSessionInfoTool {
                 match reader.0.session_spend(session.id, turn).await {
                     Ok(spend) => spend.and_then(|spend| serde_json::to_value(spend).ok()),
                     Err(error) => {
-                        tracing::warn!(session_id = %session.id, %error, "session spend read failed");
+                        tracing::warn!(session_id = %session.id, error = %error.with_causes(), "session spend read failed");
                         None
                     }
                 }

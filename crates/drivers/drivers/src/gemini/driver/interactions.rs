@@ -27,6 +27,7 @@
 
 use super::*;
 use crate::gemini::computer_use::{self, GeminiComputer};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::native_computer::COMPUTER_TOOL_NAME;
 use everruns_contracts::tool_types::ToolCall;
 use std::collections::HashSet;
@@ -235,7 +236,7 @@ impl GeminiChatDriver {
                             Some(Ok(event)) => match serde_json::from_str::<Value>(&event.data) {
                                 Ok(data) => state.event(&data),
                                 Err(error) => tracing::debug!(
-                                    %error,
+                                    error = %error.with_causes(),
                                     "GeminiDriver: failed to parse interaction event"
                                 ),
                             },

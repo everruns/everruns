@@ -16,7 +16,7 @@ impl DurableAdmin for PostgresWorkflowEventStore {
         .fetch_one(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to count active workflows");
+            error!(error = %e.with_causes(), "Failed to count active workflows");
             StoreError::Database(e.to_string())
         })?;
 
@@ -43,7 +43,7 @@ impl DurableAdmin for PostgresWorkflowEventStore {
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, workflow_id = %workflow_id, "Failed to load workflow");
+            error!(error = %e.with_causes(), workflow_id = %workflow_id, "Failed to load workflow");
             StoreError::Database(e.to_string())
         })?;
 
@@ -90,7 +90,7 @@ impl DurableAdmin for PostgresWorkflowEventStore {
         .fetch_all(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to list workflows");
+            error!(error = %e.with_causes(), "Failed to list workflows");
             StoreError::Database(e.to_string())
         })?;
 
@@ -194,7 +194,7 @@ impl DurableAdmin for PostgresWorkflowEventStore {
         .fetch_all(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to get workflow events");
+            error!(error = %e.with_causes(), "Failed to get workflow events");
             StoreError::Database(e.to_string())
         })?;
 
@@ -221,7 +221,7 @@ impl DurableAdmin for PostgresWorkflowEventStore {
                 .fetch_one(&self.pool)
                 .await
                 .map_err(|e| {
-                    error!(error = %e, "Failed to count workflow events");
+                    error!(error = %e.with_causes(), "Failed to count workflow events");
                     StoreError::Database(e.to_string())
                 })?;
 

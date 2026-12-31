@@ -23,6 +23,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::host::WebBotAuth;
 use everruns_core::host::web_bot_auth::{
     DIRECTORY_MAX_AGE_SECS, DIRECTORY_MEDIA_TYPE, DIRECTORY_PATH,
@@ -85,7 +86,7 @@ async fn signatures_directory(State(state): State<AppState>, headers: HeaderMap)
             (response_headers, directory.body).into_response()
         }
         Err(error) => {
-            tracing::warn!(%error, "could not sign the key directory");
+            tracing::warn!(error = %error.with_causes(), "could not sign the key directory");
             (
                 axum::http::StatusCode::SERVICE_UNAVAILABLE,
                 "key directory unavailable",

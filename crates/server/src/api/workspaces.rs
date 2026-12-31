@@ -24,6 +24,7 @@ use axum::{
     http::StatusCode,
     routing::get,
 };
+use everruns_contracts::error_causes::WithCauses;
 use everruns_contracts::typed_id::WorkspaceId;
 use everruns_core::{Caller, Policy};
 
@@ -280,8 +281,8 @@ fn not_found() -> (StatusCode, Json<ErrorResponse>) {
     )
 }
 
-fn internal_error<E: std::fmt::Display>(e: E) -> (StatusCode, Json<ErrorResponse>) {
-    tracing::error!(error = %e, "workspaces: internal error");
+fn internal_error<Kind>(e: impl WithCauses<Kind>) -> (StatusCode, Json<ErrorResponse>) {
+    tracing::error!(error = %e.with_causes(), "workspaces: internal error");
     (
         StatusCode::INTERNAL_SERVER_ERROR,
         Json(ErrorResponse::new("internal server error")),

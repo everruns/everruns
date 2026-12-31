@@ -4,6 +4,7 @@
 // Decision: Processes in batches to avoid long-running transactions
 
 use crate::background::cluster_jobs::ClusterJob;
+use everruns_contracts::error_causes::WithCauses as _;
 use sqlx::PgPool;
 use std::time::Duration;
 use tracing::{debug, error, info};
@@ -53,7 +54,7 @@ pub fn retention_job(pool: Option<PgPool>, retention_days: u64) -> ClusterJob {
                         info!(archived = count, retention_days, "Archived old events");
                     }
                     Ok(_) => debug!("No events to archive"),
-                    Err(e) => error!(error = %e, "Event retention job failed"),
+                    Err(e) => error!(error = %e.with_causes(), "Event retention job failed"),
                 }
             })
         },

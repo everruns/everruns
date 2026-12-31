@@ -35,6 +35,7 @@
 //!   directory shard within the bound pulls nothing, and one offered a
 //!   session of a suspended or deleted tenant gives it back unrun.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -572,7 +573,7 @@ impl Executor {
                 Ok(tenants) => {
                     self.tenants.heard(tenants.stopped);
                 }
-                Err(error) => tracing::debug!(%error, "tenants not read"),
+                Err(error) => tracing::debug!(error = %error.with_causes(), "tenants not read"),
             }
         }
     }
@@ -602,7 +603,7 @@ impl Executor {
                 let candidates = match self.remote.due_leases(shard).await {
                     Ok(candidates) => candidates,
                     Err(error) => {
-                        tracing::warn!(shard, %error, "due leases could not be read");
+                        tracing::warn!(shard, error = %error.with_causes(), "due leases could not be read");
                         continue;
                     }
                 };
@@ -674,7 +675,7 @@ impl Executor {
                 if announced.is_none_or(|at| at.elapsed() >= QUARANTINE_ANNOUNCE) {
                     announced = Some(std::time::Instant::now());
                     if let Err(error) = self.remote.pull(shard, 0, Duration::ZERO).await {
-                        tracing::debug!(shard, %error, "executor capability heartbeat failed");
+                        tracing::debug!(shard, error = %error.with_causes(), "executor capability heartbeat failed");
                     }
                     continue;
                 }
@@ -703,7 +704,7 @@ impl Executor {
                 }
                 Err(error) => {
                     self.give_back(credits);
-                    tracing::debug!(shard, %error, "pull failed");
+                    tracing::debug!(shard, error = %error.with_causes(), "pull failed");
                     tokio::time::sleep(Duration::from_millis(250)).await;
                 }
             }
@@ -742,11 +743,11 @@ impl Executor {
                 let outcome = match activation.await {
                     Ok(Ok(())) => "completed",
                     Ok(Err(error)) => {
-                        tracing::warn!(%session, %error, "activation stopped");
+                        tracing::warn!(%session, error = %error.with_causes(), "activation stopped");
                         "error"
                     }
                     Err(error) => {
-                        tracing::error!(%session, %error, "activation panicked");
+                        tracing::error!(%session, error = %error.with_causes(), "activation panicked");
                         "panicked"
                     }
                 };

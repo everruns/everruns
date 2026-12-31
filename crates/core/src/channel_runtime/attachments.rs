@@ -13,6 +13,7 @@
 //! [`AttachmentIntake`] is public so surfaces that are not channels (the agent
 //! execution API, MCP tools) take files the same way, with their own store.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -237,7 +238,7 @@ impl AttachmentIntake<'_> {
             data,
         };
         self.store.store(received).await.map_err(|error| {
-            warn!(source = %self.source, file = %name, %error, "attachment not stored");
+            warn!(source = %self.source.with_causes(), file = %name, error = %error.with_causes(), "attachment not stored");
             NotReceived(match error {
                 ChannelError::BadRequest(reason) => reason,
                 _ => "it could not be stored".into(),
@@ -296,7 +297,7 @@ impl AttachmentIntake<'_> {
                 request = request.header("authorization", credential.authorization.clone());
             }
             let response = egress.send_stream(request).await.map_err(|error| {
-                warn!(host = ?parsed.host_str(), %error, "attachment download failed");
+                warn!(host = ?parsed.host_str(), error = %error.with_causes(), "attachment download failed");
                 NotReceived("the download failed".into())
             })?;
             if (300..400).contains(&response.status) {

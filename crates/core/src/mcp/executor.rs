@@ -21,6 +21,7 @@ use crate::{
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use everruns_contracts::error::{AgentLoopError, Result as CoreResult};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::tool_types::ToolDefinition;
 use everruns_contracts::tool_types::{
     FORM_ELICITATION_REQUIRED_CODE, FormElicitationRequired, ToolCall, ToolResult,
@@ -583,7 +584,7 @@ impl McpExecutor {
                 "MCP server '{server_prefix}' does not offer resources"
             )));
         }
-        tracing::warn!(server = %connection.name, error = %error, "MCP resource request failed");
+        tracing::warn!(server = %connection.name, error = %error.with_causes(), "MCP resource request failed");
         Err(AgentLoopError::tool(error.to_string()))
     }
 }
@@ -617,7 +618,7 @@ impl McpToolInvoker for McpExecutor {
         self.execute_mcp_tool_keyed(tool_call, idempotency_key)
             .await
             .map_err(|e| {
-                tracing::error!(error = %e, "MCP tool execution failed");
+                tracing::error!(error = %e.with_causes(), "MCP tool execution failed");
                 AgentLoopError::tool(e.to_string())
             })
     }
@@ -645,7 +646,7 @@ impl McpToolInvoker for McpExecutor {
             )));
         }
         let tools = self.client.discover(&connection).await.map_err(|e| {
-            tracing::warn!(server = %connection.name, error = %e, "MCP tool listing failed");
+            tracing::warn!(server = %connection.name, error = %e.with_causes(), "MCP tool listing failed");
             AgentLoopError::tool(e.to_string())
         })?;
         // Same capability id the turn's own discovery gives this server.

@@ -18,17 +18,25 @@ pub struct ApiError {
     pub action: String,
     pub status: StatusCode,
     pub body: String,
+    /// The `x-request-id` response header: finds the failure in server logs.
+    pub request_id: Option<String>,
 }
 
 impl ApiError {
     /// The error for a response that was not a success. Reads the body.
     pub async fn from_response(action: impl Into<String>, response: reqwest::Response) -> Self {
         let status = response.status();
+        let request_id = response
+            .headers()
+            .get("x-request-id")
+            .and_then(|id| id.to_str().ok())
+            .map(ToOwned::to_owned);
         let body = response.text().await.unwrap_or_default();
         Self {
             action: action.into(),
             status,
             body,
+            request_id,
         }
     }
 
@@ -46,11 +54,44 @@ impl ApiError {
 
 impl std::fmt::Display for ApiError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} ({}): {}", self.action, self.status, self.body)
+        write!(f, "{} ({}): ", self.action, self.status)?;
+        match serde_json::from_str::<Value>(&self.body) {
+            Ok(problem) if problem["title"].is_string() || problem["detail"].is_string() => {
+                write_problem(f, &problem)?;
+            }
+            _ => f.write_str(&self.body)?,
+        }
+        // On a refusal the message is the answer; a fault needs the server logs.
+        match &self.request_id {
+            Some(id) if self.status.is_server_error() => write!(f, "\nRequest ID: {id}"),
+            _ => Ok(()),
+        }
     }
 }
 
 impl std::error::Error for ApiError {}
+
+/// An RFC 9457 problem document as text: what went wrong, its stable code, and
+/// what to do about it when the server says so.
+fn write_problem(f: &mut std::fmt::Formatter<'_>, problem: &Value) -> std::fmt::Result {
+    let message = problem["detail"].as_str().or(problem["title"].as_str());
+    f.write_str(message.unwrap_or_default())?;
+    if let Some(code) = problem["code"].as_str() {
+        write!(f, " [{code}]")?;
+    }
+    for hint in problem["allowed_actions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|action| action["hint"].as_str())
+    {
+        write!(f, "\n{hint}")?;
+    }
+    if let Some(seconds) = problem["retry_after_seconds"].as_u64() {
+        write!(f, "\nTry again in {seconds} s.")?;
+    }
+    Ok(())
+}
 
 /// The error to report for a failed command.
 ///
@@ -555,6 +596,7 @@ mod tests {
             action: "API request failed".into(),
             status: StatusCode::FORBIDDEN,
             body: r#"{"code":"forbidden"}"#.into(),
+            request_id: None,
         };
         assert!(!forbidden.is_insufficient_scope());
         assert_eq!(
@@ -567,6 +609,7 @@ mod tests {
             action: "API request failed".into(),
             status: StatusCode::BAD_REQUEST,
             body: REFUSAL.into(),
+            request_id: None,
         };
         assert!(!not_forbidden.is_insufficient_scope());
         assert!(
@@ -591,5 +634,29 @@ mod tests {
             .unwrap_err();
 
         assert!(err.to_string().contains("503"), "{err}");
+    }
+
+    #[test]
+    fn a_problem_reads_as_message_code_next_step_and_request_id() {
+        let mut error = ApiError {
+            action: "API request failed".into(),
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            body: r#"{"title":"Service Unavailable","status":503,"detail":"Database capacity is temporarily unavailable","code":"database_pool_exhausted","allowed_actions":[{"rel":"retry-later","hint":"Retry the same request."}],"retry_after_seconds":1,"request_id":"req-1"}"#.into(),
+            request_id: Some("req-1".into()),
+        };
+        assert_eq!(
+            error.to_string(),
+            "API request failed (503 Service Unavailable): Database capacity is temporarily \
+             unavailable [database_pool_exhausted]\nRetry the same request.\nTry again in 1 s.\n\
+             Request ID: req-1"
+        );
+
+        // A refusal needs no log lookup, and a body that is not a problem is shown as it came.
+        error.status = StatusCode::BAD_REQUEST;
+        error.body = "missing field `id`".into();
+        assert_eq!(
+            error.to_string(),
+            "API request failed (400 Bad Request): missing field `id`"
+        );
     }
 }

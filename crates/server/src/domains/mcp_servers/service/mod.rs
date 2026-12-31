@@ -18,6 +18,7 @@ use crate::storage::{
 use anyhow::{Result, anyhow};
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
 use chrono::{DateTime, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::mcp_apps::McpInteractiveViews;
 use everruns_core::host::DirectEgressService;
 use everruns_core::{
@@ -704,14 +705,14 @@ impl McpServerService {
                 if Self::cache_within_max_stale(row) {
                     tracing::warn!(
                         server_id = %row.id.uuid(),
-                        error = %err,
+                        error = %err.with_causes(),
                         "Failed to refresh MCP tool cache; serving cached tools within max stale window"
                     );
                     Self::cached_tools(row)
                 } else {
                     tracing::warn!(
                         server_id = %row.id.uuid(),
-                        error = %err,
+                        error = %err.with_causes(),
                         "Failed to refresh expired MCP tool cache; omitting stale tools"
                     );
                     Vec::new()
@@ -768,7 +769,7 @@ impl McpServerService {
             if let Err(err) = service.refresh_tools(&Caller::internal(org_id), id).await {
                 tracing::warn!(
                     server_id = %id,
-                    error = %err,
+                    error = %err.with_causes(),
                     "Background MCP tool refresh failed; cache remains stale until max stale age"
                 );
             }

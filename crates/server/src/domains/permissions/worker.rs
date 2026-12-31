@@ -15,6 +15,7 @@ use crate::domains::roles::store::{self as role_store, Holder};
 use crate::domains::roles::worker::approver_identity;
 use crate::domains::sessions::SESSION_VIEW;
 use crate::domains::user_connections::commands::worker::owned_session;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::permissions::{
     AuthorizePermission, PermissionAccount, PermissionApprovers, PermissionScope,
     PermissionsAnswer, PermissionsQuery, PermissionsRequest,
@@ -109,7 +110,7 @@ impl Turn {
             None => None,
             Some(config) => {
                 let config = RolesConfig::from_value(&config).map_err(|error| {
-                    tracing::warn!(%error, "roles config unreadable");
+                    tracing::warn!(error = %error.with_causes(), "roles config unreadable");
                     CommandError::unavailable("The agent's role settings could not be read")
                 })?;
                 let set = role_store::set_by_name(pool, org, &config.role_set).await?;

@@ -1,3 +1,4 @@
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use crate::domains::agent_channels::record::slack_channel::SlackChannelConfig;
@@ -206,14 +207,14 @@ fn decrypt_json(
         .decrypt_to_string(encrypted)
         .and_then(|json| serde_json::from_str(&json).map_err(Into::into))
         .unwrap_or_else(|error| {
-            tracing::error!(%error, field, "Failed to decrypt ingress field");
+            tracing::error!(error = %error.with_causes(), field, "Failed to decrypt ingress field");
             serde_json::Value::Null
         })
 }
 
 fn channel_auth_fail_closed(value: serde_json::Value) -> Box<ChannelAuthConfig> {
     Box::new(serde_json::from_value(value).unwrap_or_else(|error| {
-        tracing::error!(%error, "Failed to parse channel authentication");
+        tracing::error!(error = %error.with_causes(), "Failed to parse channel authentication");
         serde_json::from_value(serde_json::json!({"mode": "http_basic"}))
             .expect("fail-closed channel authentication is valid")
     }))

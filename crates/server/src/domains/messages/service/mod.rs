@@ -25,6 +25,7 @@ use crate::storage::{
 };
 use anyhow::Result;
 use chrono::Utc;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::{
     AgentId, HarnessId, MessageId, PrincipalId, SessionId, SessionParticipantId,
 };
@@ -498,7 +499,7 @@ impl MessageService {
                 Ok(None) => {}
                 Err(error) => tracing::warn!(
                     session_id = %ctx.session_id,
-                    error = %error,
+                    error = %error.with_causes(),
                     "Could not read pending reactions; they wait for the next message"
                 ),
             }
@@ -730,7 +731,7 @@ impl MessageService {
                 tracing::warn!(
                     session_id = %session_id,
                     message_id = %message.id,
-                    error = %error,
+                    error = %error.with_causes(),
                     "Failed to record the turn request notification for a stored message"
                 );
             }
@@ -748,7 +749,7 @@ impl MessageService {
             tracing::warn!(
                 org_id = ctx.org_id,
                 session_id = %session_id,
-                error = %release_err,
+                error = %release_err.with_causes(),
                 "Failed to release active-turn slot after message-create failure"
             );
         }
@@ -851,7 +852,7 @@ impl MessageService {
                 tracing::warn!(
                     org_id,
                     session_id = %session_id,
-                    error = %err,
+                    error = %err.with_causes(),
                     "Failed to resolve session owner for message metadata"
                 );
                 return None;
@@ -907,7 +908,7 @@ impl MessageService {
             ) {
                 Ok(message) => messages.push(message),
                 Err(e) => {
-                    tracing::warn!(event_id = %event_row.id, error = %e, "Failed to parse message from event");
+                    tracing::warn!(event_id = %event_row.id, error = %e.with_causes(), "Failed to parse message from event");
                 }
             }
         }

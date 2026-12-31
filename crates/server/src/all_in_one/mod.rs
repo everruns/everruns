@@ -44,6 +44,7 @@ mod chat;
 mod front;
 mod secrets;
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -423,7 +424,7 @@ where
     if let Some(postgres) = postgres
         && let Err(error) = postgres.stop().await
     {
-        tracing::warn!(%error, "bundled PostgreSQL did not stop cleanly");
+        tracing::warn!(error = %error.with_causes(), "bundled PostgreSQL did not stop cleanly");
     }
     result
 }
@@ -532,7 +533,10 @@ async fn start_chat(
     match started {
         Ok(app) => app.map(|app| (chat, app)),
         Err(error) => {
-            tracing::error!(error = format!("{error:#}"), "the chat pages did not start");
+            tracing::error!(
+                error = %error.with_causes(),
+                "the chat pages did not start"
+            );
             None
         }
     }

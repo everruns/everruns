@@ -46,9 +46,8 @@ mod skills;
 mod tasks;
 mod tool_registry;
 
-use crate::auth::AuthMethod;
 use crate::auth::middleware::AuthUser;
-use crate::auth::{AuthState, ResolvedOrg};
+use crate::auth::{AuthMethod, AuthState, ResolvedOrg};
 use crate::domains::agent_channels::record::slack_provisioning::SlackAppProvisioner;
 use crate::domains::budgets::BudgetService;
 use crate::domains::common::{Command, CommandError, CommandErrorKind, Ctx};
@@ -66,9 +65,8 @@ use axum::{
     response::{IntoResponse, Response},
     routing::post,
 };
-use everruns_contracts::session_sqldb::SessionSqlDbStore;
-use everruns_core::host::HostComposition;
-use everruns_core::host::TurnBackend;
+use everruns_contracts::{error_causes::WithCauses as _, session_sqldb::SessionSqlDbStore};
+use everruns_core::host::{HostComposition, TurnBackend};
 use everruns_core::mcp_server::{McpErrorCode, McpExecuteError, classify_mcp_execute_error};
 use everruns_core::{Caller, OrgRole};
 use everruns_durable::WorkflowEventStore;
@@ -654,7 +652,14 @@ fn resource_error(resource: &str, e: CommandError) -> String {
         | CommandErrorKind::RateLimited(msg)
         | CommandErrorKind::Unavailable(msg)
         | CommandErrorKind::Unprocessable(msg) => msg,
-        CommandErrorKind::Internal(err) => format!("Failed to list {resource}: {err}"),
+        // THREAT[TM-API-005]: the cause goes to the log, not to the client.
+        CommandErrorKind::Internal(err) => {
+            tracing::error!(resource, error = %err.with_causes(), "MCP resource read failed");
+            format!(
+                "Failed to read {resource}: {}",
+                crate::middleware::internal_error_message()
+            )
+        }
     }
 }
 
@@ -1437,12 +1442,12 @@ mod resources_read_policy_tests {
     }
 
     #[test]
-    fn resource_error_internal_prefixes_resource_name() {
+    fn resource_error_internal_hides_the_cause() {
         let msg = resource_error(
             "providers",
             CommandError::internal(anyhow::anyhow!("connection refused")),
         );
-        assert_eq!(msg, "Failed to list providers: connection refused");
+        assert_eq!(msg, "Failed to read providers: Internal server error");
     }
 
     // ----- Policy enforcement on list commands -----

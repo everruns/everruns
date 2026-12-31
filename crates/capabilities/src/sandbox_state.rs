@@ -5,6 +5,7 @@
 //! needs to reconnect to or replace one physical incarnation.
 
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use thiserror::Error;
 
 use everruns_contracts::typed_id::SessionId;
@@ -178,7 +179,7 @@ pub async fn load_session_sandbox_state(
                     .delete_secret(context.session_id, SESSION_SANDBOX_SECRET_NAME)
                     .await
             {
-                tracing::warn!(%error, "adopted sandbox state but could not remove legacy secret");
+                tracing::warn!(error = %error.with_causes(), "adopted sandbox state but could not remove legacy secret");
             }
             return Ok(Some(SessionSandboxState {
                 sandbox: Some(sandbox),

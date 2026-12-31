@@ -21,6 +21,7 @@
 //
 // The Chat Completions API remains supported for backward compatibility.
 
+use crate::error_causes::WithCauses as _;
 use async_trait::async_trait;
 use futures::StreamExt;
 use http::header::HeaderMap;
@@ -362,7 +363,7 @@ impl ChatDriver for OpenResponsesProtocolChatDriver {
         };
         let first_connect = match first_connect {
             Err(error) if background && super::background::is_rejection(&error) => {
-                tracing::warn!(model = %request.model, %error, "background mode rejected; retrying in foreground");
+                tracing::warn!(model = %request.model, error = %error.with_causes(), "background mode rejected; retrying in foreground");
                 background = false;
                 super::background::mark(&mut request_body, false);
                 self.connect_response(

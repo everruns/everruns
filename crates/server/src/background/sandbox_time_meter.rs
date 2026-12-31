@@ -11,6 +11,7 @@
 // here: an org rate is per running hour. A session's own spend
 // (`get_session_info`) adds a provider's stopped-disk charge.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -41,7 +42,7 @@ pub fn meter_job(budgets: Arc<BudgetService>) -> ClusterJob {
                 match budgets.meter_sandbox_spans(METER_BATCH).await {
                     Ok(0) => debug!("no sandbox time to meter"),
                     Ok(count) => debug!(count, "metered sandbox running time"),
-                    Err(error) => warn!(%error, "Sandbox time meter failed"),
+                    Err(error) => warn!(error = %error.with_causes(), "Sandbox time meter failed"),
                 }
             })
         },

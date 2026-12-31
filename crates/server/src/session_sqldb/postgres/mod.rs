@@ -31,6 +31,7 @@ use super::pages::{PageDiff, PageDigest, diff_connection, open_from_pages};
 use super::validation::validate_database_name;
 use crate::storage::{CreateSessionDatabase, Database, SessionDatabaseRow};
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::session_sqldb::{
     DatabaseInfo, SessionSqlDbError, SessionSqlDbStore, SqlExecuteResult, SqlQueryResult,
     TableSchema,
@@ -260,7 +261,7 @@ fn info(row: SessionDatabaseRow) -> DatabaseInfo {
 }
 
 fn internal(err: anyhow::Error) -> SessionSqlDbError {
-    warn!(error = %err, "session SQL database storage failed");
+    warn!(error = %err.with_causes(), "session SQL database storage failed");
     SessionSqlDbError::Internal(format!("session database storage failed: {err}"))
 }
 

@@ -8,6 +8,7 @@
 use super::{TaskTransition, TaskTransitionObserver};
 use crate::kernel_imports::{EgressRequest, EgressRequestKind, EgressService};
 use crate::storage::StorageBackend;
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 /// Delivers org task webhooks and per-task push configs for one transition.
@@ -145,7 +146,7 @@ impl TaskTransitionObserver for TaskWebhookNotifier {
                     url = %target.url,
                     task_id = %task.id,
                     event = ?event,
-                    "Task webhook delivery failed (best-effort): {e}"
+                    error = %e.with_causes(), "Task webhook delivery failed (best-effort)"
                 );
             }
         }

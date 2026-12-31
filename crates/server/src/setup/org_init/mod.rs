@@ -28,6 +28,7 @@ use crate::storage::{
 };
 use anyhow::{Context, Result};
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -145,7 +146,7 @@ pub async fn run_org_initializers(
                 tracing::warn!(
                     org_id,
                     initializer = initializer.name(),
-                    error = %e,
+                    error = %e.with_causes(),
                     "Optional org initializer failed (non-fatal)"
                 );
             }
@@ -204,7 +205,7 @@ pub async fn seed_default_plugin_marketplace(db: &StorageBackend, org_id: i64) {
             tracing::warn!(
                 org_id,
                 name = DEFAULT_MARKETPLACE_NAME,
-                error = %e,
+                error = %e.with_causes(),
                 "Failed to seed default plugin marketplace (non-fatal)"
             );
         }

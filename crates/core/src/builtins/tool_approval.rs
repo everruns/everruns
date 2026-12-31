@@ -20,6 +20,7 @@
 // server's tool-approvals API records the answer for the retried call.
 // Spec: knowledge/execution/tool-approval.md.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
@@ -595,7 +596,7 @@ pub(super) async fn session_policy(
         Err(error) => {
             tracing::warn!(
                 session_id = %context.session_id,
-                %error,
+                error = %error.with_causes(),
                 "tool approval policy unavailable; using the agent's config alone"
             );
             return None;
@@ -620,7 +621,7 @@ async fn session_mode_switch(context: &ToolContext) -> Option<ApprovalMode> {
     {
         Ok(value) => value.as_deref().and_then(ApprovalMode::parse),
         Err(error) => {
-            tracing::warn!(session_id = %context.session_id, %error, "could not read the session's approval mode");
+            tracing::warn!(session_id = %context.session_id, error = %error.with_causes(), "could not read the session's approval mode");
             None
         }
     }
@@ -674,7 +675,7 @@ async fn save_streak(context: &ToolContext, streak: AutoReviewStreak) {
         .set_value(context.session_id, AUTO_REVIEW_STREAK_KEY, &raw)
         .await
     {
-        tracing::warn!(session_id = %context.session_id, %error, "could not record the auto review streak");
+        tracing::warn!(session_id = %context.session_id, error = %error.with_causes(), "could not record the auto review streak");
     }
 }
 
@@ -861,7 +862,7 @@ impl ToolApprovalHook {
             .emit(EventRequest::new(context.session_id, event_context, data))
             .await
         {
-            tracing::warn!(session_id = %context.session_id, %error, "failed to emit tool.reviewed");
+            tracing::warn!(session_id = %context.session_id, error = %error.with_causes(), "failed to emit tool.reviewed");
         }
     }
 

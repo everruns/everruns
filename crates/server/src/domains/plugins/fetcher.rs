@@ -8,6 +8,7 @@
 //   url         — direct git URL plugin sources are not supported in v1;
 //                 marketplace sync from a URL source is handled in commands.rs
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -755,7 +756,7 @@ pub(crate) async fn mcp_server_wants_oauth(url: &str, egress: &Arc<dyn EgressSer
     match egress.send_stream(request).await {
         Ok(response) => wants_oauth(response.status, &response.headers),
         Err(error) => {
-            tracing::info!(url, %error, "MCP auth probe failed; treating the server as public");
+            tracing::info!(url, error = %error.with_causes(), "MCP auth probe failed; treating the server as public");
             false
         }
     }

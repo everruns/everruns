@@ -1,5 +1,6 @@
 //! Delivery waits for authority assignment without delaying inbound acknowledgement.
 use super::*;
+use everruns_contracts::error_causes::WithCauses as _;
 
 pub(super) async fn prepare_delivery(inner: &Inner, turn: &Delivery) -> bool {
     let mut renewed = tokio::time::Instant::now();
@@ -30,14 +31,14 @@ pub(super) async fn prepare_delivery(inner: &Inner, turn: &Delivery) -> bool {
                         .await
                 };
                 if let Err(error) = completion {
-                    warn!(%error, "channel: could not clear settled admission delivery");
+                    warn!(error = %error.with_causes(), "channel: could not clear settled admission delivery");
                 }
                 return false;
             }
             Ok(Ok(SendResolution::Suspended)) => return false,
             Ok(Ok(SendResolution::Pending)) => {}
             Ok(Err(error)) => {
-                warn!(%error, "channel: admission lookup failed; delivery retained");
+                warn!(error = %error.with_causes(), "channel: admission lookup failed; delivery retained");
                 return false;
             }
             Err(_) => {
@@ -56,7 +57,7 @@ pub(super) async fn prepare_delivery(inner: &Inner, turn: &Delivery) -> bool {
                 )
                 .await
             {
-                warn!(%error, "channel: admission delivery ownership lost");
+                warn!(error = %error.with_causes(), "channel: admission delivery ownership lost");
                 return false;
             }
             renewed = tokio::time::Instant::now();
@@ -93,7 +94,7 @@ pub(super) fn assigned_events(
                     return futures::stream::empty().boxed();
                 }
                 Err(error) => {
-                    warn!(%error, "channel: streaming admission lookup failed");
+                    warn!(error = %error.with_causes(), "channel: streaming admission lookup failed");
                     return futures::stream::empty().boxed();
                 }
             }

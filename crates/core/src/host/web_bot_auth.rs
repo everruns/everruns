@@ -33,6 +33,7 @@
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use everruns_contracts::error_causes::WithCauses as _;
 use sha2::{Digest, Sha256};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -187,7 +188,7 @@ impl WebBotAuth {
         let mut signer = match built {
             Ok(signer) => signer,
             Err(error) => {
-                tracing::warn!(%error, "invalid Web Bot Auth configuration; signing disabled");
+                tracing::warn!(error = %error.with_causes(), "invalid Web Bot Auth configuration; signing disabled");
                 return None;
             }
         };

@@ -31,6 +31,7 @@ use crate::domains::budgets::{BudgetService, EventTriggerGate};
 use crate::domains::health_issues::background_work;
 use crate::storage::{AgentRow, AgentTriggerRow, StorageBackend};
 use chrono::{DateTime, Duration, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 /// Daily budget each event trigger gets on its first event, in USD. It covers
@@ -136,7 +137,7 @@ pub async fn check(
                 }
             }
             Err(error) => {
-                tracing::warn!(%error, trigger_id = %trigger.id, "could not read the subject's last run")
+                tracing::warn!(error = %error.with_causes(), trigger_id = %trigger.id, "could not read the subject's last run")
             }
         }
     }
@@ -214,7 +215,7 @@ async fn pause(db: &StorageBackend, trigger: &AgentTriggerRow) {
         .update_agent_trigger(trigger.org_id, trigger.id, update)
         .await
     {
-        tracing::warn!(%error, trigger_id = %trigger.id, "could not turn off a runaway trigger");
+        tracing::warn!(error = %error.with_causes(), trigger_id = %trigger.id, "could not turn off a runaway trigger");
     }
 }
 

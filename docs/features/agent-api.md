@@ -452,7 +452,7 @@ an upgrade, so they can continue returning `409` until that lease expires.
 
 ## Errors and status codes
 
-Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`application/problem+json`) with `title`, `status` and `detail`, and a `code` where one applies.
+Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`application/problem+json`) with `title`, `status` and `detail`, a `code` where one applies, and a `request_id`. Quote the `request_id` when you report a problem: the server's logs carry it.
 
 | Status | When |
 |---|---|

@@ -18,6 +18,7 @@ use crate::kernel_imports::{
     contracts::provider::DriverId,
 };
 use everruns_contracts::error::{AgentLoopError, LlmErrorKind};
+use everruns_contracts::error_causes::WithCauses as _;
 use serde::Serialize;
 use utoipa::ToSchema;
 
@@ -75,7 +76,7 @@ pub async fn check_credentials(
     let driver = match registry.create_provider(&config) {
         Ok(driver) => driver,
         Err(e) => {
-            tracing::debug!(error = %e, "Credential check: no driver for provider type");
+            tracing::debug!(error = %e.with_causes(), "Credential check: no driver for provider type");
             return CredentialCheckResult::Unsupported;
         }
     };
@@ -88,7 +89,7 @@ pub async fn check_credentials(
         Err(e) => {
             // Detail stays server-side: the response body of a failed provider
             // call is not something to echo back to the browser.
-            tracing::info!(error = %e, "Credential check failed");
+            tracing::info!(error = %e.with_causes(), "Credential check failed");
             classify_failure(&e)
         }
     }

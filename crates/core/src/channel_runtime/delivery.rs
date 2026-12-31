@@ -36,6 +36,7 @@
 //! - No I/O happens outside the adapter, so the same object runs in a
 //!   Framework task, serve, and the server's Postgres-driven dispatcher.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -618,7 +619,7 @@ impl TurnDelivery {
                     .collect::<Vec<_>>()
                     .join("\n\n");
                 if let Err(error) = self.post_message(text, Some("aggregate-final")).await {
-                    warn!(session_id = %self.session_id, %error, "channel: aggregate reply needs recovery");
+                    warn!(session_id = %self.session_id, error = %error.with_causes(), "channel: aggregate reply needs recovery");
                     return;
                 }
             }
@@ -665,7 +666,7 @@ impl TurnDelivery {
         {
             let notice = self.notice(event_type);
             if let Err(error) = self.post(notice).await {
-                warn!(session_id = %self.session_id, %error, "channel: could not post the end-of-turn notice");
+                warn!(session_id = %self.session_id, error = %error.with_causes(), "channel: could not post the end-of-turn notice");
             }
         }
         self.finished = true;
@@ -734,7 +735,7 @@ impl TurnDelivery {
                     );
                 }
                 Err(error) => {
-                    warn!(session_id = %self.session_id, %error, "channel: could not open a stream, posting the message whole");
+                    warn!(session_id = %self.session_id, error = %error.with_causes(), "channel: could not open a stream, posting the message whole");
                     if self.journal.is_none()
                         || !matches!(
                             error,
@@ -902,7 +903,7 @@ impl TurnDelivery {
             if let Some(journal) = &self.journal
                 && let Err(error) = journal.save(self.snapshot()).await
             {
-                warn!(%error, "channel: could not checkpoint aggregate reply");
+                warn!(error = %error.with_causes(), "channel: could not checkpoint aggregate reply");
             }
             return;
         }
@@ -1083,7 +1084,7 @@ impl TurnDelivery {
                 .post_scoped_message(rest, None, format!("reply:{message_id}:rich"))
                 .await;
             if let Err(error) = &posted {
-                warn!(session_id = %self.session_id, %error, "channel: could not post a held-back rich block");
+                warn!(session_id = %self.session_id, error = %error.with_causes(), "channel: could not post a held-back rich block");
             }
             return flushed.or(stopped).or(posted
                 .err()
@@ -1126,7 +1127,7 @@ impl TurnDelivery {
         match result {
             DeliveryResult::Ok => self.last_status = Some(status),
             error => {
-                warn!(session_id = %self.session_id, %error, "channel: could not set the status");
+                warn!(session_id = %self.session_id, error = %error.with_causes(), "channel: could not set the status");
             }
         }
     }
@@ -1146,7 +1147,7 @@ impl TurnDelivery {
         | DeliveryResult::RateLimited { .. }
         | DeliveryResult::Partial { .. }) = result
         {
-            warn!(session_id = %self.session_id, %error, "channel: could not set the title");
+            warn!(session_id = %self.session_id, error = %error.with_causes(), "channel: could not set the title");
         }
     }
 
@@ -1202,7 +1203,7 @@ impl TurnDelivery {
         match result {
             DeliveryResult::Ok => {}
             error => {
-                warn!(session_id = %self.session_id, %error, "channel: could not show an MCP App view");
+                warn!(session_id = %self.session_id, error = %error.with_causes(), "channel: could not show an MCP App view");
             }
         }
     }
@@ -1245,7 +1246,7 @@ impl TurnDelivery {
                         self.delivered = true;
                     }
                     error => {
-                        warn!(session_id = %self.session_id, %error, "channel: could not update task progress");
+                        warn!(session_id = %self.session_id, error = %error.with_causes(), "channel: could not update task progress");
                     }
                 }
             }
@@ -1266,7 +1267,7 @@ impl TurnDelivery {
                         self.delivered = true;
                     }
                     Err(error) => {
-                        warn!(session_id = %self.session_id, %error, "channel: could not post task progress");
+                        warn!(session_id = %self.session_id, error = %error.with_causes(), "channel: could not post task progress");
                     }
                 }
             }
@@ -1385,7 +1386,7 @@ impl TurnDelivery {
         | DeliveryResult::RateLimited { .. }
         | DeliveryResult::Partial { .. }) = result
         {
-            warn!(session_id = %self.session_id, %error, "channel: could not mirror a reaction");
+            warn!(session_id = %self.session_id, error = %error.with_causes(), "channel: could not mirror a reaction");
         }
     }
 
@@ -1459,7 +1460,7 @@ impl TurnDelivery {
         match result {
             DeliveryResult::Ok => true,
             error => {
-                warn!(session_id = %self.session_id, %error, "channel: could not acknowledge with a reaction");
+                warn!(session_id = %self.session_id, error = %error.with_causes(), "channel: could not acknowledge with a reaction");
                 false
             }
         }

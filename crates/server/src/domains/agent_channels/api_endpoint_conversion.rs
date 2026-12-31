@@ -25,6 +25,7 @@
 //   nothing) and a warning names it. The owner adds a key and republishes.
 // - Visibility is `messages`: the old routes returned only final agent text.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use serde::Deserialize;
@@ -145,7 +146,7 @@ pub async fn convert_api_endpoint_channels(
             Ok(Some(false)) => report.disabled += 1,
             Ok(None) => report.skipped += 1,
             Err(error) => {
-                tracing::error!(channel = %id, %error, "api_endpoint channel conversion failed");
+                tracing::error!(channel = %id, error = %error.with_causes(), "api_endpoint channel conversion failed");
                 report.skipped += 1;
             }
         }
@@ -163,7 +164,9 @@ pub async fn convert_at_startup(db: &StorageBackend, encryption: Option<&Arc<Enc
             skipped = report.skipped,
             "Converted api_endpoint channels to api channels"
         ),
-        Err(error) => tracing::error!(%error, "api_endpoint channel conversion did not run"),
+        Err(error) => {
+            tracing::error!(error = %error.with_causes(), "api_endpoint channel conversion did not run")
+        }
     }
 }
 

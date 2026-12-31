@@ -11,6 +11,7 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
 };
+use everruns_contracts::error_causes::LogFault as _;
 use everruns_contracts::typed_id::ProviderId;
 use everruns_drivers::chatgpt::auth::TokenStore;
 use everruns_drivers::chatgpt::{ChatGptRegistration, CodexAuth, login::LoginAttempt, oauth};
@@ -72,6 +73,7 @@ async fn row(
         .db
         .get_provider(org.org_id, id.uuid())
         .await
+        .log_fault("get provider")
         .map_err(|_| ErrorResponse::internal_error())?
         .filter(|r| {
             r.provider_type == "chatgpt"
@@ -172,6 +174,7 @@ pub async fn login(
     let saved = store
         .load()
         .await
+        .log_fault("load ChatGPT connection")
         .map_err(|_| ErrorResponse::internal_error())?;
     let hint = saved
         .as_ref()
@@ -200,11 +203,13 @@ pub async fn login(
     let lease = store
         .lock()
         .await
+        .log_fault("lock ChatGPT connection")
         .map_err(|_| ErrorResponse::internal_error())?;
     let mut settings = state
         .db
         .get_provider(org.org_id, row.id.uuid())
         .await
+        .log_fault("get provider")
         .map_err(|_| ErrorResponse::internal_error())?
         .ok_or_else(|| ErrorResponse::not_found("Provider"))?
         .settings;
@@ -222,6 +227,7 @@ pub async fn login(
             },
         )
         .await
+        .log_fault("update provider")
         .map_err(|_| ErrorResponse::internal_error())?;
     row.settings = settings;
     drop(lease);
@@ -367,6 +373,7 @@ pub async fn disconnect(
         org.org_id,
         row.id,
     )
+    .log_fault("open ChatGPT connection")
     .map_err(|_| ErrorResponse::internal_error())?;
     chatgpt::disconnect(&store).await.map_err(|_|ErrorResponse::new("Revocation was not confirmed. The connection was retained. Retry or disconnect the app in ChatGPT settings.").into_response(StatusCode::BAD_GATEWAY))?;
     change.finish(&row.id.to_string()).await;
@@ -450,15 +457,18 @@ pub async fn import(
         org.org_id,
         row.id,
     )
+    .log_fault("open ChatGPT connection")
     .map_err(|_| ErrorResponse::internal_error())?;
     let lease = store
         .lock()
         .await
+        .log_fault("lock ChatGPT connection")
         .map_err(|_| ErrorResponse::internal_error())?;
     let current = state
         .db
         .get_provider(org.org_id, row.id.uuid())
         .await
+        .log_fault("get provider")
         .map_err(|_| ErrorResponse::internal_error())?
         .ok_or_else(|| ErrorResponse::not_found("Provider"))?;
     row.settings = current.settings;
@@ -474,6 +484,7 @@ pub async fn import(
             },
         )
         .await
+        .log_fault("update provider")
         .map_err(|_| ErrorResponse::internal_error())?;
     drop(lease);
     save_connection(&state, &row, auth).await.map_err(|_| {

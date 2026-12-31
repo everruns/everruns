@@ -8,6 +8,7 @@
 // shared Notify wakes the worker immediately after enqueue; the worker also
 // polls for catch-up, which is what picks up delayed session scores.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -86,7 +87,9 @@ impl EventListener for ObserverMatchListener {
     async fn on_event(&self, event: &Event) {
         match super::system::enqueue_event(&self.db, event).await {
             Ok(inserted) if inserted > 0 => self.wake.notify_one(),
-            Err(error) => error!(error = %error, "System compaction observer matching failed"),
+            Err(error) => {
+                error!(error = %error.with_causes(), "System compaction observer matching failed")
+            }
             _ => {}
         }
         if !self.user_observers_enabled {
@@ -104,7 +107,7 @@ impl EventListener for ObserverMatchListener {
             _ => return,
         };
         if let Err(e) = self.handle_slice(event, slice).await {
-            error!(error = %e, "Observer matching failed");
+            error!(error = %e.with_causes(), "Observer matching failed");
         }
     }
 

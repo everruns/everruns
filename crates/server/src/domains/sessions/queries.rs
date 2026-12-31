@@ -2,6 +2,7 @@ use crate::domains::common::{CommandError, Ctx};
 use crate::domains::data_plane::session_plane::{self, SessionPlane};
 use crate::domains::sessions::record::{Session, SessionActivity, SessionStatus};
 use crate::storage::StorageBackend;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::HarnessId;
 use everruns_core::host::TurnBackend;
 use std::sync::Arc;
@@ -92,7 +93,7 @@ pub async fn show_running_turn(
         }
         Ok(Ok(false)) => {}
         Ok(Err(error)) => {
-            tracing::debug!(%session_id, %error, "the shard did not say whether a turn runs");
+            tracing::debug!(%session_id, error = %error.with_causes(), "the shard did not say whether a turn runs");
         }
         Err(_) => {
             tracing::debug!(%session_id, "the shard did not say in time whether a turn runs");

@@ -1,5 +1,6 @@
 #[path = "native_compaction.rs"]
 mod native_compaction;
+use everruns_contracts::error_causes::WithCauses as _;
 use native_compaction::try_apply_native_compaction;
 
 #[path = "request_budget.rs"]
@@ -235,7 +236,7 @@ async fn proactive_compaction(
             Err(error) => {
                 tracing::warn!(
                     session_id = %context.session_id,
-                    error = %error,
+                    error = %error.with_causes(),
                     "ReasonAtom: proactive compaction attempt watermark lookup failed"
                 );
                 true
@@ -307,7 +308,7 @@ async fn proactive_compaction(
             {
                 tracing::warn!(
                     session_id = %context.session_id,
-                    error = %error,
+                    error = %error.with_causes(),
                     "ReasonAtom: proactive compaction attempt watermark write failed"
                 );
             }
@@ -1075,7 +1076,7 @@ async fn reactive_compaction(
                 }
                 Err(error) => tracing::warn!(
                     session_id = %context.session_id,
-                    error = %error,
+                    error = %error.with_causes(),
                     "ReasonAtom: summarization failed, continuing"
                 ),
             }
@@ -1274,7 +1275,7 @@ async fn install_trim_floor(context: &ProactiveCompactionContext<'_>, budget_tok
     if let Err(error) = store.install(checkpoint).await {
         tracing::warn!(
             session_id = %context.session_id,
-            error = %error,
+            error = %error.with_causes(),
             "ReasonAtom: trim floor write failed"
         );
     }

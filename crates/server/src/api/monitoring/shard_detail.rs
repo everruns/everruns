@@ -12,6 +12,7 @@ use axum::{
     http::StatusCode,
 };
 use chrono::{DateTime, Duration, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
@@ -143,7 +144,7 @@ pub async fn get_fleet_monitoring_shard_detail(
         .monitoring_shard_detail_scope(&shard)
         .await
         .map_err(|error| {
-            tracing::warn!(%error,"load shard detail scope");
+            tracing::warn!(error = %error.with_causes(),"load shard detail scope");
             ErrorResponse::new("could not resolve shard authority")
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
         })?;
@@ -191,7 +192,7 @@ pub(super) async fn answer(
                         .collect();
                 }
                 Err(error) => {
-                    tracing::warn!(%error, shard, "Monitoring detail store did not answer");
+                    tracing::warn!(error = %error.with_causes(), shard, "Monitoring detail store did not answer");
                     out.reason = Some(format!("The detail store did not answer: {error}"));
                 }
             }

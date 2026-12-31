@@ -25,6 +25,7 @@
 //!   the request, acknowledges it, and hands it to the host in the background,
 //!   so the relevance judge and session creation never hold the answer up.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -128,7 +129,7 @@ impl SlackHostDriver {
         )
         .await
         .unwrap_or_else(|error| {
-            tracing::warn!(%error, "could not read whether the agent is personal; keeping the channel apart");
+            tracing::warn!(error = %error.with_causes(), "could not read whether the agent is personal; keeping the channel apart");
             true
         })
     }
@@ -144,7 +145,7 @@ impl SlackHostDriver {
         )
         .await
         {
-            tracing::warn!(channel_id = %self.channel.public_id, %error, "Failed to record Slack delivery evidence");
+            tracing::warn!(channel_id = %self.channel.public_id, error = %error.with_causes(), "Failed to record Slack delivery evidence");
         }
     }
 
@@ -772,7 +773,7 @@ impl TurnDeliveryPlanner for SlackTurnPlanner {
             Some(session) => match self.state.db.get_session(self.org_id, session).await {
                 Ok(row) => row,
                 Err(error) => {
-                    tracing::warn!(%session_id, %error, "Slack delivery: could not read the session's hints");
+                    tracing::warn!(%session_id, error = %error.with_causes(), "Slack delivery: could not read the session's hints");
                     None
                 }
             },
@@ -833,7 +834,7 @@ impl SlackTurnPlanner {
             Ok(Some(agent)) => agent,
             Ok(None) => return false,
             Err(error) => {
-                tracing::warn!(%agent_id, %error, "Slack delivery: could not read the agent");
+                tracing::warn!(%agent_id, error = %error.with_causes(), "Slack delivery: could not read the agent");
                 return false;
             }
         };

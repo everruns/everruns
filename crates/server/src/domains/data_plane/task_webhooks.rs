@@ -22,6 +22,7 @@
 //!   target whose secret does not open is never sent unsigned: it is
 //!   skipped, and logged.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use everruns_contracts::dataplane::PushTarget;
@@ -71,7 +72,7 @@ pub async fn targets(
             match open(cp, org_id, session_id, &target.label, &sealed).await {
                 Ok(secret) => target.secret = Some(secret),
                 Err(error) => {
-                    tracing::warn!(org_id, config = %target.label, %error, "push config secret did not open; not delivered");
+                    tracing::warn!(org_id, config = %target.label, error = %error.with_causes(), "push config secret did not open; not delivered");
                     continue;
                 }
             }
@@ -163,7 +164,7 @@ async fn send(
                 url = %target.url,
                 task_id = %task_id,
                 event,
-                "task webhook delivery failed (best-effort): {error}"
+                error = %error.with_causes(), "task webhook delivery failed (best-effort)"
             );
         }
     }

@@ -21,6 +21,7 @@
 //   (`DefaultDataPlaneInitializer`), so a script that creates an org and
 //   starts a session at once lands on v2 too.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::time::Duration;
 
 use super::{ControlPlane, enable_org};
@@ -95,7 +96,7 @@ pub async fn run(cp: ControlPlane, plane: DefaultDataPlane) {
         {
             Ok(()) => break,
             Err(error) => {
-                tracing::warn!(%error, "default data plane: registration failed; retrying");
+                tracing::warn!(error = %error.with_causes(), "default data plane: registration failed; retrying");
                 tokio::time::sleep(EVERY).await;
             }
         }
@@ -103,7 +104,7 @@ pub async fn run(cp: ControlPlane, plane: DefaultDataPlane) {
     tracing::info!(data_plane = %plane.id, url = %plane.url, "default data plane for new orgs");
     loop {
         if let Err(error) = place_orgs(&cp, &plane).await {
-            tracing::warn!(%error, "default data plane: placing orgs failed");
+            tracing::warn!(error = %error.with_causes(), "default data plane: placing orgs failed");
         }
         tokio::time::sleep(EVERY).await;
     }

@@ -8,6 +8,7 @@ use super::{
 };
 use crate::common_dto::ListResponse;
 use crate::domains::common::*;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::events::{
     EventContext, EventRequest, FILE_OP_CREATE, FILE_OP_UPDATE, FileWrittenData,
 };
@@ -257,7 +258,7 @@ impl Command for CreateWorkspaceFile {
                 },
             );
             if let Err(error) = event_service.emit(event).await {
-                tracing::warn!(error = %error, path = %file.path, "Failed to emit file.written event");
+                tracing::warn!(error = %error.with_causes(), path = %file.path, "Failed to emit file.written event");
             }
         }
 
@@ -361,7 +362,7 @@ impl Command for UpdateWorkspaceFile {
                 },
             );
             if let Err(error) = event_service.emit(event).await {
-                tracing::warn!(error = %error, path = %file.path, "Failed to emit file.written event");
+                tracing::warn!(error = %error.with_causes(), path = %file.path, "Failed to emit file.written event");
             }
         }
 
@@ -580,7 +581,7 @@ impl Command for SearchWorkspaceFiles {
                 if msg.contains("regex") || msg.contains("pattern") {
                     CommandError::bad_request(format!("Invalid regex: {msg}"))
                 } else {
-                    tracing::error!("Session file search error: {error}");
+                    tracing::error!(error = %error.with_causes(), "Session file search error");
                     CommandError::internal(anyhow::anyhow!("{error}"))
                 }
             })?;

@@ -22,6 +22,7 @@ use crate::auth::middleware::OrgAdmin;
 use crate::auth::oauth::GitHubInstallationResult;
 use crate::github_apps::{EVERRUNS_APP_CONNECTION_TYPE, GITHUB_PROVIDER};
 use crate::storage::CreateOrganizationConnectionRow;
+use everruns_contracts::error_causes::WithCauses;
 use everruns_core::OrgRole;
 
 /// `PendingOAuthState::mode` of an org admin's link.
@@ -85,8 +86,8 @@ pub struct LinkQuery {
     pub popup: Option<bool>,
 }
 
-fn internal(context: &str, error: impl std::fmt::Display) -> (StatusCode, String) {
-    tracing::error!(%error, "{context}");
+fn internal<Kind>(context: &str, error: impl WithCauses<Kind>) -> (StatusCode, String) {
+    tracing::error!(error = %error.with_causes(), "{context}");
     (StatusCode::INTERNAL_SERVER_ERROR, "Internal error".into())
 }
 

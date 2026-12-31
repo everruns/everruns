@@ -11,6 +11,7 @@
 
 // Design: knowledge/runtime-resources/session-attachments.md.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -96,7 +97,7 @@ async fn seed(
         )
         .await
         .map_err(|error| {
-            tracing::warn!(%path, %error, "attachment not written to session files");
+            tracing::warn!(%path, error = %error.with_causes(), "attachment not written to session files");
             "it could not be stored".to_string()
         })
 }

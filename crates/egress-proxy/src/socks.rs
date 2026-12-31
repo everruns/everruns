@@ -17,6 +17,7 @@
 // through whatever terminates TLS in front of the listener; the listener
 // itself never sees the public internet in a hosted deployment.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -54,7 +55,7 @@ impl Proxy {
             let (stream, peer) = match listener.accept().await {
                 Ok(accepted) => accepted,
                 Err(err) => {
-                    tracing::warn!(error = %err, "egress proxy SOCKS accept failed");
+                    tracing::warn!(error = %err.with_causes(), "egress proxy SOCKS accept failed");
                     tokio::time::sleep(Duration::from_millis(50)).await;
                     continue;
                 }

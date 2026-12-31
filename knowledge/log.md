@@ -10,6 +10,8 @@
   the platform edge is its own `everruns-edge` binary again, built in the agentd group; the data
   plane image carries `agentd` and `everruns-edge`, no server binary. Replaces the 2026-12-16
   one-binary decision for the edge only.
+- [Error handling](foundations/error-handling.md): logs print an error with all its causes, credentials
+  removed, and error answers carry the request ID ([Correlation IDs](operations/correlation-ids.md)).
 
 ## 2026-12-30
 

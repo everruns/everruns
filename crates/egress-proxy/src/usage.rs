@@ -18,6 +18,7 @@
 // self-hosted operator reads usage from the logs; a hosted control plane
 // books it (`HttpUsageSink`).
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -184,7 +185,7 @@ impl UsageAggregator {
                 signals: signals[window(signals.len())].to_vec(),
             };
             if let Err(err) = sink.send(&batch).await {
-                tracing::warn!(error = %err, "egress usage flush failed; will retry");
+                tracing::warn!(error = %err.with_causes(), "egress usage flush failed; will retry");
                 let rest = items[start.min(items.len())..].to_vec();
                 report.requeued = rest.len();
                 self.requeue(rest);

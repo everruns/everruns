@@ -11,6 +11,7 @@
 //!   prompt stays inline and the event is still written.
 
 use anyhow::Result;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::events::{EventData, EventRequest};
 
 use super::EventService;
@@ -38,7 +39,7 @@ impl EventService {
             Ok(()) => data.request = Some(Box::new(refs)),
             Err(error) => tracing::warn!(
                 session_id = %request.session_id,
-                error = %error,
+                error = %error.with_causes(),
                 "failed to store model call prompt; kept inline"
             ),
         }

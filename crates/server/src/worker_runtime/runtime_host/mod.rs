@@ -28,6 +28,7 @@ use everruns_capabilities::{
 };
 use everruns_contracts::driver_registry::DriverRegistry;
 use everruns_contracts::error::Result;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::tool_types::{ConnectionRequired, ConnectionRequiredSubject};
 use everruns_contracts::typed_id::{AgentId, MessageId, SessionId};
 use std::sync::Arc;
@@ -219,7 +220,7 @@ impl<A: WorkerAdapters> McpConnectionResolver for WorkerMcpResolver<A> {
                     tracing::warn!(
                         server = %info.name,
                         provider,
-                        %error,
+                        error = %error.with_causes(),
                         "failed to resolve MCP OAuth connection token"
                     );
                     pending_oauth_provider = Some(pending_oauth_connection(

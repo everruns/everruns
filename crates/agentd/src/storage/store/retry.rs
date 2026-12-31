@@ -1,5 +1,6 @@
 //! Retry transport failures; a permanent adapter refusal is not an outage.
 use super::{Duration, store_failed, store_succeeded};
+use everruns_contracts::error_causes::WithCauses as _;
 
 pub(crate) async fn retry<T, F, Fut>(op: F) -> anyhow::Result<T>
 where
@@ -22,7 +23,7 @@ where
             ) => return Err(error.into()),
             Err(error) if attempt >= 5 => return Err(error.into()),
             Err(error) => {
-                tracing::debug!(%error, "object store retry");
+                tracing::debug!(error = %error.with_causes(), "object store retry");
                 tokio::time::sleep(delay).await;
                 delay *= 2;
             }

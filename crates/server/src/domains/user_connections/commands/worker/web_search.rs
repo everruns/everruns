@@ -11,6 +11,7 @@
 use super::owned_session;
 use crate::domains::common::*;
 use crate::domains::sessions::SESSION_VIEW;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::web_search::{WEB_SEARCH_ACCOUNT_PROVIDERS, WebSearchOrgSettings};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -38,7 +39,7 @@ impl Command for WorkerGetWebSearchSettings {
         crate::domains::organizations::web_search::web_search_settings(&ctx.db, ctx.org_id())
             .await
             .map_err(|error| {
-                tracing::error!(%error, "Failed to load web search settings");
+                tracing::error!(error = %error.with_causes(), "Failed to load web search settings");
                 CommandError::internal(anyhow::anyhow!("Failed to load web search settings"))
             })
     }
@@ -89,7 +90,7 @@ impl Command for WorkerGetWebSearchAccountKey {
             .decrypt_to_string(&encrypted)
             .map(Some)
             .map_err(|error| {
-                tracing::error!(%error, "Failed to decrypt search account key");
+                tracing::error!(error = %error.with_causes(), "Failed to decrypt search account key");
                 failed()
             })
     }

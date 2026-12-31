@@ -1,6 +1,7 @@
 //! Configuration and environment resolution for the Braintrust event listener.
 
 use crate::DeploymentGrade;
+use everruns_contracts::error_causes::WithCauses as _;
 use serde::Deserialize;
 use tokio::time::Duration;
 use tracing::{error, info};
@@ -178,7 +179,7 @@ impl BraintrustConfig {
             Err(e) => {
                 error!(
                     project_name = %project_name,
-                    error = %e,
+                    error = %e.with_causes(),
                     "Failed to resolve Braintrust project name"
                 );
                 None

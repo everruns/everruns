@@ -8,6 +8,7 @@
 // helpers, and stores the produced NDJSON back on the row. If the server
 // crashes mid-export the row stays non-terminal for diagnosis.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::{Arc, LazyLock};
 
 use crate::domains::evals::record::EvalRun;
@@ -117,7 +118,7 @@ pub fn spawn_dataset_export(
     crate::storage::transaction::spawn_after_commit(async move {
         let _permit = permit;
         if let Err(e) = run_dataset_export(&db, dataset_id, &run, &req).await {
-            tracing::error!(dataset_id = %dataset_id, error = %e, "Dataset export failed");
+            tracing::error!(dataset_id = %dataset_id, error = %e.with_causes(), "Dataset export failed");
             if let Err(update_err) = db
                 .update_eval_run_dataset(
                     dataset_id,
@@ -130,7 +131,7 @@ pub fn spawn_dataset_export(
                 .await
             {
                 tracing::error!(
-                    dataset_id = %dataset_id, error = %update_err,
+                    dataset_id = %dataset_id, error = %update_err.with_causes(),
                     "Failed to mark dataset export as failed"
                 );
             }

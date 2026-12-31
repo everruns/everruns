@@ -1,6 +1,7 @@
 //! Finish directory slot handoffs after the directory leader that assigned
 //! them dies before its delayed `DropSlot` task runs.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -80,7 +81,7 @@ impl Node {
                         pending.remove(&slot);
                     }
                     Err(error) => {
-                        tracing::debug!(slot, %error, "slot cleanup will retry");
+                        tracing::debug!(slot, error = %error.with_causes(), "slot cleanup will retry");
                     }
                 }
             }

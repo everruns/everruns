@@ -1,5 +1,6 @@
 //! The model-facing `web_search` tool.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -146,14 +147,16 @@ impl WebSearchTool {
             {
                 Ok(Some(token)) if !token.is_empty() => return Some(token),
                 Ok(_) => {}
-                Err(error) => debug!("{connection_provider} connection lookup failed: {error}"),
+                Err(error) => {
+                    debug!(error = %error.with_causes(), "{connection_provider} connection lookup failed")
+                }
             }
         }
         if let Some(storage) = &context.storage_store {
             match storage.get_secret(context.session_id, secret).await {
                 Ok(Some(key)) if !key.is_empty() => return Some(key),
                 Ok(_) => {}
-                Err(error) => debug!("{secret} secret lookup failed: {error}"),
+                Err(error) => debug!(error = %error.with_causes(), "{secret} secret lookup failed"),
             }
         }
         app_key.cloned()

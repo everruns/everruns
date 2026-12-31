@@ -15,6 +15,7 @@ use axum::{
 };
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use chrono::{DateTime, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 
 use super::common::{ApiOptionExt, ApiResultExt, ListResponse};
 use serde::{Deserialize, Serialize};
@@ -210,7 +211,7 @@ pub async fn list_users(
         .list_users_by_org(org.org_id, query.search.as_deref())
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to list users");
+            tracing::error!(error = %e.with_causes(), "Failed to list users");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
 
@@ -322,7 +323,7 @@ pub async fn switch_org(
         .list_user_organizations(auth.id)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to list user organizations");
+            tracing::error!(error = %e.with_causes(), "Failed to list user organizations");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
 
@@ -384,7 +385,7 @@ pub async fn delete_account(
     auth: AuthUser,
 ) -> Result<Json<DeleteAccountResponse>, StatusCode> {
     let deleted = state.db.delete_user_account(auth.id).await.map_err(|e| {
-        tracing::error!(error = %e, "Failed to delete user account");
+        tracing::error!(error = %e.with_causes(), "Failed to delete user account");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
 
@@ -420,13 +421,13 @@ pub async fn export_user_data(
         .export_user_data(auth.id)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to export user data");
+            tracing::error!(error = %e.with_causes(), "Failed to export user data");
             StatusCode::INTERNAL_SERVER_ERROR
         })?
         .ok_or(StatusCode::NOT_FOUND)?;
 
     let export: ExportUserDataResponse = serde_json::from_value(export_value).map_err(|e| {
-        tracing::error!(error = %e, "Failed to deserialize export data");
+        tracing::error!(error = %e.with_causes(), "Failed to deserialize export data");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
 

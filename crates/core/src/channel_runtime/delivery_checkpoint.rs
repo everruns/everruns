@@ -203,7 +203,7 @@ impl TurnDelivery {
             && (self.finished || self.adapter.aggregate_replies() || journal.has_changes())
             && let Err(error) = journal.save(self.snapshot()).await
         {
-            warn!(session_id = %self.session_id, %error, "channel: output checkpoint failed; writes stopped");
+            warn!(session_id = %self.session_id, error = %error.with_causes(), "channel: output checkpoint failed; writes stopped");
         }
     }
 

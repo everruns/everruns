@@ -17,6 +17,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
+use everruns_contracts::error_causes::WithCauses;
 use everruns_core::{Caller, Policy};
 use mime_guess::from_path;
 use serde::{Deserialize, Serialize};
@@ -235,7 +236,7 @@ fn err_to_response(e: MemoryFsError) -> (StatusCode, Json<ErrorResponse>) {
         MemoryFsError::Other(inner) => {
             // Internal errors (e.g. SQL failures) may carry sensitive context.
             // Log server-side and surface a generic 500 to the caller.
-            tracing::error!(error = %inner, "memory_files: internal error");
+            tracing::error!(error = %inner.with_causes(), "memory_files: internal error");
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "internal server error".to_string(),
@@ -618,8 +619,8 @@ fn ensure_leading_slash(path: &str) -> String {
     }
 }
 
-fn internal<E: std::fmt::Display>(e: E) -> (StatusCode, Json<ErrorResponse>) {
-    tracing::error!(error = %e, "memory_files: internal error");
+fn internal<Kind>(e: impl WithCauses<Kind>) -> (StatusCode, Json<ErrorResponse>) {
+    tracing::error!(error = %e.with_causes(), "memory_files: internal error");
     (
         StatusCode::INTERNAL_SERVER_ERROR,
         Json(ErrorResponse::new("internal server error")),

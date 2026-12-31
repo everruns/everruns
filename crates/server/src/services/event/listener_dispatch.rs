@@ -28,6 +28,7 @@
 //!   One slow listener holds up the sessions of its shard; [`SHARDS`] keeps
 //!   that share small.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -161,7 +162,7 @@ async fn run_shard(mut jobs: mpsc::Receiver<Job>) {
                     if let Err(e) = handle.await {
                         tracing::error!(
                             listener = name,
-                            error = %e,
+                            error = %e.with_causes(),
                             "EventListener panicked or was cancelled"
                         );
                     }

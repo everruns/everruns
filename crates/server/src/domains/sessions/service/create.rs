@@ -3,6 +3,7 @@
 use super::*;
 use crate::domains::harnesses::record::HarnessExecution;
 use crate::domains::sandbox_templates::record::SandboxTargetKind;
+use everruns_contracts::error_causes::WithCauses as _;
 
 impl SessionService {
     pub fn new(db: Arc<StorageBackend>) -> Self {
@@ -511,7 +512,7 @@ impl SessionService {
             )
             .await
         {
-            tracing::warn!(session_id = %row.id, error = %format!("{error:#}"), "the data plane did not create the session");
+            tracing::warn!(session_id = %row.id, error = %error.with_causes(), "the data plane did not create the session");
             // A record nothing runs would take messages nobody answers.
             self.db.delete_session(org_id, row.id).await?;
             return Err(crate::errors::ConflictError::new(

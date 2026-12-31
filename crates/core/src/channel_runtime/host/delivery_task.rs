@@ -1,5 +1,6 @@
 //! Leased channel reply delivery after authoritative assignment.
 use super::*;
+use everruns_contracts::error_causes::WithCauses as _;
 
 pub(super) async fn run_delivery(
     inner: Arc<Inner>,
@@ -89,7 +90,7 @@ pub(super) async fn run_delivery(
             .enable_checkpoints(inner.store.clone(), inner.holder.clone(), &session_id)
             .await
         {
-            warn!(%session_id, %error, "channel: delivery checkpoint unavailable; no provider writes attempted");
+            warn!(%session_id, error = %error.with_causes(), "channel: delivery checkpoint unavailable; no provider writes attempted");
             return;
         }
         if !save_links(&inner, &channel, &session_id, &mut delivery).await {
@@ -143,7 +144,7 @@ pub(super) async fn run_delivery(
                 finished = &mut pumping => break finished,
                 _ = renew.tick() => {
                     if let Err(error) = inner.store.renew_pending(&session_id, &input_message_id, &inner.holder, inner.lease).await {
-                        warn!(%session_id, %error, "channel: delivery ownership lost; writes stopped");
+                        warn!(%session_id, error = %error.with_causes(), "channel: delivery ownership lost; writes stopped");
                         return;
                     }
                 }
@@ -170,7 +171,7 @@ pub(super) async fn run_delivery(
             .await
     };
     if let Err(error) = completion {
-        warn!(%session_id, %error, "channel: could not clear a pending delivery");
+        warn!(%session_id, error = %error.with_causes(), "channel: could not clear a pending delivery");
     }
 }
 
@@ -199,7 +200,9 @@ async fn learn_input_key(
     match inner.store.message_key(channel.name(), &message).await {
         Ok(Some(key)) => delivery.know_message_key(message.message_id, key),
         Ok(None) => {}
-        Err(error) => warn!(%session_id, %error, "channel: could not look up the answered message"),
+        Err(error) => {
+            warn!(%session_id, error = %error.with_causes(), "channel: could not look up the answered message")
+        }
     }
 }
 
@@ -236,7 +239,9 @@ async fn learn_reacted_key(
     match inner.store.message_key(channel.name(), &message).await {
         Ok(Some(key)) => delivery.know_message_key(message_id, key),
         Ok(None) => {}
-        Err(error) => warn!(%session_id, %error, "channel: could not look up a message key"),
+        Err(error) => {
+            warn!(%session_id, error = %error.with_causes(), "channel: could not look up a message key")
+        }
     }
 }
 
@@ -258,7 +263,7 @@ async fn save_links(
             .link_message(channel.name(), &key, &message)
             .await
         {
-            warn!(%session_id, %error, "channel: could not link a posted message");
+            warn!(%session_id, error = %error.with_causes(), "channel: could not link a posted message");
             saved = false;
         }
     }

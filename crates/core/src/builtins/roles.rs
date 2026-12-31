@@ -15,6 +15,7 @@
 // - Only a one-off answer lets a held call run. An "always" answer for the
 //   tool, given for some other gate, does not count here.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -185,7 +186,7 @@ async fn ask(
         Ok(Some(answer)) => Ok(answer),
         Ok(None) => Err("roles cannot be looked up in this runtime".into()),
         Err(error) => {
-            tracing::warn!(session_id = %context.session_id, %error, "roles lookup failed");
+            tracing::warn!(session_id = %context.session_id, error = %error.with_causes(), "roles lookup failed");
             Err("roles could not be looked up".into())
         }
     }
@@ -559,7 +560,9 @@ pub struct RolesCapability;
 
 fn config_or_warn(config: &Value) -> Option<RolesConfig> {
     RolesConfig::from_value(config)
-        .inspect_err(|error| tracing::warn!(%error, "roles: skipping invalid config"))
+        .inspect_err(
+            |error| tracing::warn!(error = %error.with_causes(), "roles: skipping invalid config"),
+        )
         .ok()
 }
 

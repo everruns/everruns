@@ -123,7 +123,9 @@ pub async fn run(
                         tasks.spawn(invoke_and_record(svc, encryption, egress, endpoint));
                     }
                 }
-                Err(error) => tracing::warn!(%error, "External endpoint scheduling failed"),
+                Err(error) => {
+                    tracing::warn!(error = %error.with_causes(), "External endpoint scheduling failed")
+                }
             }
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
@@ -143,7 +145,7 @@ async fn invoke_and_record(
         return;
     }
     let error = result.err().map(|error| {
-        tracing::warn!(deployment = %id, %error, "External agent invocation failed");
+        tracing::warn!(deployment = %id, error = %error.with_causes(), "External agent invocation failed");
         "External execution failed; inspect the endpoint and retry the message".to_string()
     });
     let _ = sqlx::query("UPDATE custom_workers SET last_error = $2, last_invoked_at = NOW() WHERE id = $1 AND adapter_token_encrypted = $3")

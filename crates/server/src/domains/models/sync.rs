@@ -16,6 +16,7 @@ use crate::services::provider_resolver::resolve_provider_api_key;
 use crate::storage::{CreateModelRow, EncryptionService, ProviderRow, StorageBackend, UpdateModel};
 use anyhow::{Context, Result};
 use chrono::Utc;
+use everruns_contracts::error_causes::WithCauses as _;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -140,7 +141,7 @@ impl ModelSyncService {
                 // Provider-side failure (bad key, outage), surfaced to the caller.
                 tracing::warn!(
                     provider_id = %provider_id,
-                    error = %e,
+                    error = %e.with_causes(),
                     "Failed to list models from provider"
                 );
                 return Ok(SyncResult::Failed {
@@ -536,7 +537,7 @@ pub(crate) async fn seed_registry_models(
             Err(error) => tracing::debug!(
                 provider_id = %provider_row.id,
                 model_id,
-                %error,
+                error = %error.with_causes(),
                 "Registry model not added (likely added concurrently)"
             ),
         }

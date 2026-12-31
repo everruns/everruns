@@ -28,6 +28,7 @@
 pub(crate) mod page;
 
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use serde_json::{Value, json};
 
 use everruns_contracts::native_computer::{BROWSER_BATCH_SKIPPED, NATIVE_BATCH_KEY};
@@ -732,7 +733,7 @@ async fn save(context: &ToolContext, key: &str, value: &str) {
     if let Some(storage) = context.storage_store.as_ref()
         && let Err(e) = storage.set_value(context.session_id, key, value).await
     {
-        warn!("browser_use: failed to save {key}: {e}");
+        warn!(error = %e.with_causes(), "browser_use: failed to save {key}");
     }
 }
 
@@ -816,10 +817,12 @@ impl Connected {
                 if let Err(e) =
                     register_session_endpoint(context, endpoint, &browser_context_id).await
                 {
-                    warn!("browser_use: failed to persist the browser session: {e:?}");
+                    warn!(error = %e.with_causes(), "browser_use: failed to persist the browser session");
                 }
             }
-            Err(e) => warn!("browser_use: failed to keep the browser alive: {e}"),
+            Err(e) => {
+                warn!(error = %e.with_causes(), "browser_use: failed to keep the browser alive")
+            }
         }
         session.disconnect().await;
     }

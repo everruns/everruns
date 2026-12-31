@@ -1,4 +1,5 @@
 use super::*;
+use everruns_contracts::error_causes::WithCauses as _;
 
 // ============================================================================
 // DaytonaReadFileTool
@@ -414,7 +415,7 @@ impl Tool for DaytonaDownloadWorkspaceTool {
                             }
                         }
                         Err(e) => {
-                            debug!("Skipping {full_path}: {e}");
+                            debug!(error = %e.with_causes(), "Skipping {full_path}");
                             skipped += 1;
                         }
                     }

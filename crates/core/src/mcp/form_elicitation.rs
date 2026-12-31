@@ -27,6 +27,7 @@
 //! an `ask_user` card; the API that collects the answer records it durably; and
 //! the retry that follows finds it here.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -745,7 +746,7 @@ impl FormElicitationHandler for StoredFormAnswers {
                 tracing::warn!(
                     server = %elicitation.server_name,
                     tool = %elicitation.tool_name,
-                    %error,
+                    error = %error.with_causes(),
                     "Could not read a recorded form answer; asking again"
                 );
                 None

@@ -10,6 +10,7 @@
 use super::owned_session;
 use crate::domains::common::*;
 use crate::domains::sessions::SESSION_VIEW;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::tool_approval_policy::{
     PERSONAL_APPROVAL_PREFERENCE_KEY, PersonalToolApproval, SessionToolApprovalPolicy,
 };
@@ -36,7 +37,7 @@ impl Command for WorkerGetToolApprovalPolicy {
     async fn execute(self, ctx: &Ctx) -> Result<SessionToolApprovalPolicy, CommandError> {
         let session_id = owned_session(ctx, &self.session_id).await?;
         let failed = |error: anyhow::Error| {
-            tracing::error!(%error, "Failed to load tool approval policy");
+            tracing::error!(error = %error.with_causes(), "Failed to load tool approval policy");
             CommandError::internal(anyhow::anyhow!("Failed to load tool approval policy"))
         };
         let org = ctx

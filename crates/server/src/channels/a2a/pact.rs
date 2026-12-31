@@ -21,6 +21,7 @@
 //   needs no table of its own.
 // See `knowledge/integrations/a2a-channel.md`.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 
 use axum::{
@@ -499,7 +500,7 @@ async fn send_message(
     let result = match result {
         Ok(result) => result,
         Err(err) => {
-            tracing::warn!(error = %err, "PACT message:send failed to start a turn");
+            tracing::warn!(error = %err.with_causes(), "PACT message:send failed to start a turn");
             return a2a_error(INTERNAL, "The agent could not take the message");
         }
     };
@@ -765,7 +766,7 @@ fn agent_reply(
 }
 
 fn internal(err: anyhow::Error) -> Response {
-    tracing::error!(error = %err, "PACT request failed");
+    tracing::error!(error = %err.with_causes(), "PACT request failed");
     a2a_error(INTERNAL, "Internal error")
 }
 

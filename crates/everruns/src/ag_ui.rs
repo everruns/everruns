@@ -207,6 +207,7 @@
 
 mod stream;
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::{HashMap, HashSet};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -1314,7 +1315,7 @@ impl Session {
         let query = match self.history().limit(256) {
             Ok(query) => query,
             Err(error) => {
-                tracing::debug!(%error, "AG-UI: history page size refused; no initial state");
+                tracing::debug!(error = %error.with_causes(), "AG-UI: history page size refused; no initial state");
                 return None;
             }
         };
@@ -1331,7 +1332,7 @@ impl Session {
                 Err(error) => {
                     tracing::debug!(
                         session_id = %self.session_id(),
-                        %error,
+                        error = %error.with_causes(),
                         "AG-UI: history unreadable; no initial state"
                     );
                     return None;

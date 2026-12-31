@@ -1,3 +1,4 @@
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 
@@ -63,7 +64,7 @@ async fn emit_lifecycle_event(
         event_data,
     );
     if let Err(error) = emitter.emit(request).await {
-        tracing::warn!(%error, "failed to emit managed Sandbox lifecycle event");
+        tracing::warn!(error = %error.with_causes(), "failed to emit managed Sandbox lifecycle event");
     }
 }
 
@@ -104,7 +105,7 @@ pub async fn take_replacement_notice(
     if let Err(error) = save_session_sandbox_state(context, state).await {
         // Shown again on the next command rather than never.
         tracing::warn!(
-            ?error,
+            error = %error.with_causes(),
             "could not record the sandbox replacement notice as seen"
         );
     }

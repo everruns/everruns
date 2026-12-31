@@ -90,7 +90,7 @@ impl Schedules for PostgresWorkflowEventStore {
         .execute(&mut *connection)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to create schedule");
+            error!(error = %e.with_causes(), "Failed to create schedule");
             StoreError::Database(e.to_string())
         })?;
 
@@ -118,7 +118,7 @@ impl Schedules for PostgresWorkflowEventStore {
         .fetch_optional(&mut *connection)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to get schedule");
+            error!(error = %e.with_causes(), "Failed to get schedule");
             StoreError::Database(e.to_string())
         })?
         .ok_or(StoreError::ScheduleNotFound(id))?;
@@ -160,7 +160,7 @@ impl Schedules for PostgresWorkflowEventStore {
         .fetch_all(&mut *connection)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to list schedules");
+            error!(error = %e.with_causes(), "Failed to list schedules");
             StoreError::Database(e.to_string())
         })?;
 
@@ -189,7 +189,7 @@ impl Schedules for PostgresWorkflowEventStore {
         .fetch_one(&mut *connection)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to count schedules");
+            error!(error = %e.with_causes(), "Failed to count schedules");
             StoreError::Database(e.to_string())
         })?;
 
@@ -249,7 +249,7 @@ impl Schedules for PostgresWorkflowEventStore {
         .execute(&mut *connection)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to update schedule");
+            error!(error = %e.with_causes(), "Failed to update schedule");
             StoreError::Database(e.to_string())
         })?;
 
@@ -271,7 +271,7 @@ impl Schedules for PostgresWorkflowEventStore {
             .execute(&mut *connection)
             .await
             .map_err(|e| {
-                error!(error = %e, "Failed to delete schedule");
+                error!(error = %e.with_causes(), "Failed to delete schedule");
                 StoreError::Database(e.to_string())
             })?;
 
@@ -440,7 +440,7 @@ impl Schedules for PostgresWorkflowEventStore {
         .execute(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to update next trigger");
+            error!(error = %e.with_causes(), "Failed to update next trigger");
             StoreError::Database(e.to_string())
         })?;
 
@@ -465,7 +465,7 @@ impl Schedules for PostgresWorkflowEventStore {
         .execute(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to skip schedule trigger");
+            error!(error = %e.with_causes(), "Failed to skip schedule trigger");
             StoreError::Database(e.to_string())
         })?;
 
@@ -498,7 +498,7 @@ impl Schedules for PostgresWorkflowEventStore {
         .execute(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to create schedule execution");
+            error!(error = %e.with_causes(), "Failed to create schedule execution");
             StoreError::Database(e.to_string())
         })?;
 
@@ -520,7 +520,7 @@ impl Schedules for PostgresWorkflowEventStore {
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to get schedule execution");
+            error!(error = %e.with_causes(), "Failed to get schedule execution");
             StoreError::Database(e.to_string())
         })?
         .ok_or(StoreError::ScheduleExecutionNotFound(id))?;
@@ -552,7 +552,7 @@ impl Schedules for PostgresWorkflowEventStore {
         .execute(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to complete schedule execution");
+            error!(error = %e.with_causes(), "Failed to complete schedule execution");
             StoreError::Database(e.to_string())
         })?;
 
@@ -585,7 +585,7 @@ impl Schedules for PostgresWorkflowEventStore {
         .execute(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to fail schedule execution");
+            error!(error = %e.with_causes(), "Failed to fail schedule execution");
             StoreError::Database(e.to_string())
         })?;
 
@@ -618,7 +618,7 @@ impl Schedules for PostgresWorkflowEventStore {
         .execute(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to skip schedule execution");
+            error!(error = %e.with_causes(), "Failed to skip schedule execution");
             StoreError::Database(e.to_string())
         })?;
 
@@ -658,7 +658,7 @@ impl Schedules for PostgresWorkflowEventStore {
         .fetch_all(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to list schedule executions");
+            error!(error = %e.with_causes(), "Failed to list schedule executions");
             StoreError::Database(e.to_string())
         })?;
 
@@ -678,7 +678,7 @@ impl Schedules for PostgresWorkflowEventStore {
         .fetch_one(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to count running executions");
+            error!(error = %e.with_causes(), "Failed to count running executions");
             StoreError::Database(e.to_string())
         })?;
 
@@ -693,7 +693,7 @@ impl Schedules for PostgresWorkflowEventStore {
             .fetch_optional(&self.pool)
             .await
             .map_err(|e| {
-                error!(error = %e, "Failed to read the last scheduled task");
+                error!(error = %e.with_causes(), "Failed to read the last scheduled task");
                 StoreError::Database(e.to_string())
             })?;
         Ok(pending.unwrap_or(false))
@@ -718,7 +718,7 @@ impl Schedules for PostgresWorkflowEventStore {
         .fetch_one(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to get schedule stats");
+            error!(error = %e.with_causes(), "Failed to get schedule stats");
             StoreError::Database(e.to_string())
         })?;
 
@@ -742,7 +742,7 @@ impl Schedules for PostgresWorkflowEventStore {
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to get last execution status");
+            error!(error = %e.with_causes(), "Failed to get last execution status");
             StoreError::Database(e.to_string())
         })?;
 
@@ -785,7 +785,7 @@ impl Schedules for PostgresWorkflowEventStore {
         .execute(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to register scheduler instance");
+            error!(error = %e.with_causes(), "Failed to register scheduler instance");
             StoreError::Database(e.to_string())
         })?;
 
@@ -811,7 +811,7 @@ impl Schedules for PostgresWorkflowEventStore {
         .execute(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to heartbeat scheduler instance");
+            error!(error = %e.with_causes(), "Failed to heartbeat scheduler instance");
             StoreError::Database(e.to_string())
         })?;
 
@@ -830,7 +830,7 @@ impl Schedules for PostgresWorkflowEventStore {
         .fetch_all(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to list scheduler instances");
+            error!(error = %e.with_causes(), "Failed to list scheduler instances");
             StoreError::Database(e.to_string())
         })?;
 
@@ -858,7 +858,7 @@ impl Schedules for PostgresWorkflowEventStore {
         .execute(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to deregister scheduler instance");
+            error!(error = %e.with_causes(), "Failed to deregister scheduler instance");
             StoreError::Database(e.to_string())
         })?;
 

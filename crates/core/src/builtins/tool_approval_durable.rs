@@ -6,6 +6,7 @@
 // binds a one-off answer to the exact call that was shown.
 // Spec: knowledge/execution/tool-approval.md.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::rt::Instant;
 use std::collections::VecDeque;
 use std::sync::{LazyLock, Mutex, PoisonError};
@@ -258,7 +259,7 @@ impl DurableToolApprover {
                 tracing::warn!(
                     session_id = %context.session_id,
                     tool_name = %tool_call.name,
-                    %error,
+                    error = %error.with_causes(),
                     "approval could not read its decisions; blocking the call"
                 );
                 (ApprovalDecision::Unavailable, None)
@@ -446,7 +447,7 @@ impl ToolApprover for DurableToolApprover {
                 tracing::warn!(
                     session_id = %session_id,
                     tool_name = %tool_call.name,
-                    %error,
+                    error = %error.with_causes(),
                     "tool approval could not read its decisions; blocking the call"
                 );
                 ApprovalDecision::Unavailable

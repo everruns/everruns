@@ -8,6 +8,7 @@
 //! standalone agentd does not leak what its sessions left running.
 
 use anyhow::{Result, anyhow};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::LeasedResource;
 use everruns_core::{
@@ -100,7 +101,7 @@ async fn cleanup_daytona(
         Err(error) if is_daytona_not_found(&error) => {
             warn!(
                 sandbox_id = %resource.external_id,
-                error = %error,
+                error = %error.with_causes(),
                 "Daytona sandbox already gone during cleanup"
             );
         }
@@ -155,7 +156,7 @@ async fn cleanup_browserless(
         Err(error) if is_browserless_already_gone(&error) => {
             warn!(
                 external_id = %resource.external_id,
-                error = %error,
+                error = %error.with_causes(),
                 "Browserless session already gone during cleanup"
             );
         }

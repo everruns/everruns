@@ -1,5 +1,6 @@
 //! HTTP client for the TypeSafe System One endpoint.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -134,7 +135,7 @@ impl TypeSafeAIClient {
                 attempt,
                 max_attempts = self.retry.max_attempts,
                 wait_ms = wait.as_millis() as u64,
-                "typesafe: retrying after {error}"
+                error = %error.with_causes(), "typesafe: retrying after"
             );
             tokio::time::sleep(wait).await;
             delay = delay.saturating_mul(2);

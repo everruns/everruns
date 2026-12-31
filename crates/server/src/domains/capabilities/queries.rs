@@ -17,6 +17,7 @@ use crate::kernel_imports::{
     parse_plugin_capability_id,
 };
 use crate::storage::StorageBackend;
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex};
 use uuid::Uuid;
@@ -57,7 +58,7 @@ pub(crate) fn deserialize_persisted_definition(
                 tracing::error!(
                     capability = %name,
                     row_id = %row_id,
-                    %error,
+                    error = %error.with_causes(),
                     "Stored declarative capability definition could not be parsed; the capability contributes nothing until the row is repaired"
                 );
             }

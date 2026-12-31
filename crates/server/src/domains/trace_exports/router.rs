@@ -3,6 +3,7 @@ use super::transport::DestinationTransport;
 use super::{DestinationConfig, TraceProvider, TraceSecrets};
 use crate::storage::{EncryptionService, StorageBackend, trace_exports::TracingDestinationRow};
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::host::observability::braintrust::{
     BraintrustContentConfig, BraintrustDeliveryConfig, BraintrustPayloadMode,
     BraintrustThinkingMode,
@@ -522,7 +523,7 @@ async fn with_prompt(db: &Arc<StorageBackend>, event: &Event) -> Option<Event> {
         Ok(true) => Some(event),
         Ok(false) => None,
         Err(error) => {
-            tracing::warn!(error = %error, "trace export: model call prompt not loaded");
+            tracing::warn!(error = %error.with_causes(), "trace export: model call prompt not loaded");
             None
         }
     }

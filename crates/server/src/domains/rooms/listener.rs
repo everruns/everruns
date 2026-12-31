@@ -21,6 +21,7 @@ use crate::domains::messages::MessageService;
 use crate::domains::sessions::SessionService;
 use crate::kernel_imports::contracts::typed_id::SessionId;
 use crate::storage::{CreateRoomMessageRow, StorageBackend};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::events::CONVERSATION_MESSAGE;
 use serde_json::json;
 use std::sync::{Arc, OnceLock};
@@ -64,7 +65,7 @@ impl everruns_core::event_listeners::EventListener for RoomPostListener {
             Ok(true) => return,
             Ok(false) => {}
             Err(error) => {
-                tracing::warn!(%error,"could not queue Room post");
+                tracing::warn!(error = %error.with_causes(),"could not queue Room post");
                 return;
             }
         }
@@ -91,7 +92,7 @@ impl everruns_core::event_listeners::EventListener for RoomPostListener {
             )
             .await
             {
-                tracing::warn!(%session_id, %error, "rooms: could not post an agent's message");
+                tracing::warn!(%session_id, error = %error.with_causes(), "rooms: could not post an agent's message");
             }
         });
     }

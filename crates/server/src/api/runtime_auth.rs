@@ -10,6 +10,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     routing::post,
 };
+use everruns_contracts::error_causes::{LogFault as _, WithCauses as _};
 use std::sync::Arc;
 #[derive(Clone)]
 pub struct AppState {
@@ -34,6 +35,7 @@ async fn exchange(
     let (context, channel) =
         super::channel_ingress::resolve_channel(&state.db, state.encryption.as_ref(), &endpoint)
             .await
+            .log_fault("resolve channel")
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
             .ok_or(StatusCode::NOT_FOUND)?;
     if super::channel_ingress::channel_liveness(&context, &channel).is_err() {
@@ -43,6 +45,7 @@ async fn exchange(
         .db
         .application_for_channel(channel.internal_id)
         .await
+        .log_fault("application for channel")
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .is_some()
     {
@@ -91,6 +94,7 @@ pub(crate) async fn exchange_mcp_identity(
     let (context, channel) =
         super::channel_ingress::resolve_channel(&state.db, state.encryption.as_ref(), &endpoint)
             .await
+            .log_fault("resolve channel")
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
             .ok_or(StatusCode::NOT_FOUND)?;
     if channel.channel_type != ChannelType::WorkChat
@@ -102,6 +106,7 @@ pub(crate) async fn exchange_mcp_identity(
         .db
         .application_for_channel(channel.internal_id)
         .await
+        .log_fault("application for channel")
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .is_some()
     {
@@ -159,7 +164,10 @@ async fn mint_identity(
         {
             Ok(true) => {}
             Ok(false) => return Err(StatusCode::FORBIDDEN),
-            Err(_) => return Err(StatusCode::INTERNAL_SERVER_ERROR),
+            Err(error) => {
+                tracing::error!(error = %error.with_causes(), "Failed to check the work chat audience");
+                return Err(StatusCode::INTERNAL_SERVER_ERROR);
+            }
         }
     }
     let user = state
@@ -174,6 +182,7 @@ async fn mint_identity(
             management_user_id: None,
         })
         .await
+        .log_fault("resolve runtime identity")
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     if user.status != "active" {
         return Err(StatusCode::UNAUTHORIZED);
@@ -182,6 +191,7 @@ async fn mint_identity(
         .db
         .list_actor_bindings(context.org_id, user.id)
         .await
+        .log_fault("list actor bindings")
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let binding = bindings
         .iter()
@@ -193,6 +203,7 @@ async fn mint_identity(
         .ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
     let token = crate::auth::jwt::JwtService::new(state.auth.config.jwt.clone())
         .generate_runtime_token(context.org_id, user.id, endpoint, binding.id)
+        .log_fault("generate runtime token")
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(
         serde_json::json!({"access_token":token,"token_type":"Bearer","expires_in":900,"actor_id":user.id}),
@@ -225,6 +236,7 @@ async fn api_channel_principal(
     };
     match super::agent_api_auth::verified_identity(&checks, context, channel, &config, headers)
         .await
+        .log_fault("verified identity")
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
     {
         Ok(Some(identity)) => Ok(Principal {

@@ -39,6 +39,7 @@
 //! - Only agents with MCP servers pay for this: the rest of a session
 //!   create does not resolve anything.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashSet;
 
 use everruns_contracts::dataplane::{self as dp, MCP_OAUTH, mcp_binding_secret};
@@ -158,7 +159,7 @@ pub async fn prepare_layers(
             // that server's tools.
             outcome => {
                 let error = outcome.err().map(|e| e.to_string()).unwrap_or_default();
-                tracing::warn!(org_id, agent_key, server = %name, %error, "MCP server left out of the data plane's copy");
+                tracing::warn!(org_id, agent_key, server = %name, error = %error.with_causes(), "MCP server left out of the data plane's copy");
                 unresolved.push(name.clone());
                 continue;
             }

@@ -7,6 +7,7 @@
 use crate::domains::harnesses::record::{Harness, HarnessStatus, merge_harness};
 use everruns_contracts::CapabilityRef as AgentCapabilityConfig;
 use everruns_contracts::error::Result;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::HarnessId;
 use uuid::Uuid;
 
@@ -37,7 +38,7 @@ pub async fn resolve_effective_harness(
             .get_harness(org_id, current_harness_id)
             .await
             .map_err(|e| {
-                tracing::error!(error = %e, "Failed to get harness");
+                tracing::error!(error = %e.with_causes(), "Failed to get harness");
                 store_error("Failed to get harness")
             })?;
         let Some(row) = row else {

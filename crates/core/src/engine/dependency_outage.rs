@@ -30,6 +30,7 @@
 //   stop a turn by itself; the model decides to end it (user: automatic turn
 //   stops misfired before).
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{LazyLock, Mutex};
 
@@ -338,7 +339,7 @@ pub async fn schedule_check(
     let schedules = match store.list_schedules(session_id).await {
         Ok(schedules) => schedules,
         Err(error) => {
-            tracing::warn!(%session_id, %error, "outage wait: could not list schedules");
+            tracing::warn!(%session_id, error = %error.with_causes(), "outage wait: could not list schedules");
             return Wait::Unavailable;
         }
     };
@@ -388,7 +389,7 @@ pub async fn cancel_queued_checks(
         .filter(|s| queued_check(s, running).is_some_and(|queued| queued == key))
     {
         if let Err(error) = store.cancel_schedule(session_id, schedule.id).await {
-            tracing::warn!(%session_id, %error, "outage wait: could not cancel a queued check");
+            tracing::warn!(%session_id, error = %error.with_causes(), "outage wait: could not cancel a queued check");
         }
     }
 }

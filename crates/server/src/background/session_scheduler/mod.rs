@@ -29,6 +29,7 @@ use crate::execution_metadata;
 use crate::services::EventService;
 use crate::storage::{DbSessionTaskRegistry, StorageBackend};
 use chrono::Utc;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::{MessageId, SessionId};
 use everruns_core::events::{EventContext, EventRequest, InputMessageData};
 use everruns_core::host::TurnBackend;
@@ -121,7 +122,7 @@ pub fn spawn_session_scheduler(
             )
             .await
             {
-                everruns_core::report_repeated_failure!(error, error = %e, "Session schedule poll failed");
+                everruns_core::report_repeated_failure!(error, error = %e.with_causes(), "Session schedule poll failed");
             }
             // Fires a data plane sent back for its Slack sessions
             // (`data_plane::schedules`).
@@ -213,7 +214,7 @@ async fn poll_and_trigger(
                     "Org's unattended budget for today is spent; skipping this schedule fire"
                 );
                 if let Err(error) = schedule_service.defer(org_id, schedule_id).await {
-                    tracing::error!(schedule_id = %schedule_id, error = %error, "Failed to defer schedule");
+                    tracing::error!(schedule_id = %schedule_id, error = %error.with_causes(), "Failed to defer schedule");
                 }
                 continue;
             }
@@ -249,7 +250,7 @@ async fn poll_and_trigger(
             Err(e) => {
                 tracing::error!(
                     schedule_id = %schedule_id,
-                    error = %e,
+                    error = %e.with_causes(),
                     "Failed to mark schedule as triggered"
                 );
                 continue;
@@ -305,7 +306,7 @@ async fn poll_and_trigger(
                 tracing::error!(
                     schedule_id = %schedule_id,
                     session_id = %session_id,
-                    error = %e,
+                    error = %e.with_causes(),
                     "Failed to fetch session for schedule"
                 );
                 continue;
@@ -393,7 +394,7 @@ async fn poll_and_trigger(
                 Err(error) => tracing::warn!(
                     schedule_id = %schedule_id,
                     session_id = %session_id,
-                    error = %format!("{error:#}"),
+                    error = %error.with_causes(),
                     "Schedule fire could not go through Slack; firing without it"
                 ),
             }
@@ -426,7 +427,7 @@ async fn poll_and_trigger(
                 tracing::error!(
                     schedule_id = %schedule_id,
                     session_id = %session_id,
-                    error = %format!("{error:#}"),
+                    error = %error.with_causes(),
                     "The data plane did not take the scheduled message"
                 );
                 continue;
@@ -473,7 +474,7 @@ async fn poll_and_trigger(
             tracing::error!(
                 schedule_id = %schedule_id,
                 session_id = %session_id,
-                error = %e,
+                error = %e.with_causes(),
                 "Failed to store the scheduled message and start its turn"
             );
         } else {
@@ -496,7 +497,7 @@ async fn stop_schedule(
 ) {
     tracing::info!(schedule_id = %schedule_id, org_id, reason, "Stopping schedule");
     if let Err(error) = schedule_service.stop(org_id, schedule_id, reason).await {
-        tracing::error!(schedule_id = %schedule_id, error = %error, "Failed to stop schedule");
+        tracing::error!(schedule_id = %schedule_id, error = %error.with_causes(), "Failed to stop schedule");
     }
 }
 
@@ -565,7 +566,7 @@ async fn fire_monitor_tasks(
             tracing::warn!(
                 session_id = %session_id,
                 schedule_id = %schedule_id_str,
-                error = %e,
+                error = %e.with_causes(),
                 "fire_monitor_tasks: failed to list monitor tasks"
             );
             return MonitorFire::default();
@@ -614,7 +615,7 @@ async fn fire_monitor_tasks(
         {
             tracing::warn!(
                 task_id = %task.id,
-                error = %e,
+                error = %e.with_causes(),
                 "fire_monitor_tasks: record_message failed"
             );
         }
@@ -635,7 +636,7 @@ async fn fire_monitor_tasks(
         {
             tracing::warn!(
                 task_id = %task.id,
-                error = %e,
+                error = %e.with_causes(),
                 "fire_monitor_tasks: failed to transition one-shot monitor to Succeeded"
             );
         }
@@ -671,7 +672,7 @@ pub(crate) async fn reconcile_orphaned_monitors(
     {
         Ok(c) => c,
         Err(e) => {
-            tracing::warn!(error = %e, "reconcile_orphaned_monitors: query failed");
+            tracing::warn!(error = %e.with_causes(), "reconcile_orphaned_monitors: query failed");
             return;
         }
     };
@@ -705,7 +706,7 @@ pub(crate) async fn reconcile_orphaned_monitors(
                     session_id = %session_id,
                     task_id = %task_id,
                     schedule_id = %schedule_id,
-                    error = %e,
+                    error = %e.with_causes(),
                     "reconcile_orphaned_monitors: failed to cancel task"
                 );
             }

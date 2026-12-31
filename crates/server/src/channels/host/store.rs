@@ -6,6 +6,7 @@
 //! [`super::resolver`]), so every key here is that id. A name that is not one
 //! cannot have rows: lookups find nothing and writes are refused.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -310,7 +311,7 @@ impl ChannelStore for PgChannelStore {
                 }),
                 // Unreadable now means unreadable on every later claim too.
                 Err(error) => {
-                    tracing::warn!(%error, session_id = %row.session_id, "channel host: unreadable delivery target; output ledgers are retained");
+                    tracing::warn!(error = %error.with_causes(), session_id = %row.session_id, "channel host: unreadable delivery target; output ledgers are retained");
                     if self
                         .db
                         .channel_delivery_checkpoint(row.session_id, &row.input_message_id)

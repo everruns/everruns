@@ -8,6 +8,7 @@
 //! decode the new version, so it waits out a rollout first; a step nobody
 //! has to remember beats new commands staying inert after every release.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -70,7 +71,7 @@ impl Node {
             }
             if let Err(error) = self.members_support(next).await {
                 if ready.take().is_some() {
-                    tracing::info!(%error, version = next, "protocol finalize waits again");
+                    tracing::info!(error = %error.with_causes(), version = next, "protocol finalize waits again");
                 }
                 continue;
             }
@@ -88,7 +89,9 @@ impl Node {
                     );
                     ready = None;
                 }
-                Err(error) => tracing::warn!(%error, version = next, "finalizing the protocol"),
+                Err(error) => {
+                    tracing::warn!(error = %error.with_causes(), version = next, "finalizing the protocol")
+                }
             }
         }
     }

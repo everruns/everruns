@@ -4,6 +4,7 @@
 // can expose multiple entry points with different tokens and invocation
 // behavior.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -342,7 +343,7 @@ async fn invoke_trigger_webhook(
     );
     let config: crate::domains::agent_triggers::record::WebhookTriggerConfig =
         serde_json::from_value(config_value).map_err(|error| {
-            tracing::error!(%error, %ingress_id, "Webhook trigger config did not deserialize");
+            tracing::error!(error = %error.with_causes(), %ingress_id, "Webhook trigger config did not deserialize");
             not_found()
         })?;
     let provided_token = extract_webhook_token(&headers).ok_or_else(unauthorized)?;
@@ -480,7 +481,7 @@ fn not_found() -> (StatusCode, Json<ErrorResponse>) {
 }
 
 fn internal_error(error: anyhow::Error) -> (StatusCode, Json<ErrorResponse>) {
-    tracing::error!(error = %error, "Failed to invoke ingress webhook");
+    tracing::error!(error = %error.with_causes(), "Failed to invoke ingress webhook");
     ErrorResponse::new("Internal server error".to_string())
         .into_response(StatusCode::INTERNAL_SERVER_ERROR)
 }

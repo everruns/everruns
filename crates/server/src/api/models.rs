@@ -25,6 +25,7 @@ use axum::{
     http::StatusCode,
     routing::{get, post},
 };
+use everruns_contracts::error_causes::LogFault as _;
 use serde::Deserialize;
 use std::sync::Arc;
 use utoipa::{IntoParams, ToSchema};
@@ -368,6 +369,7 @@ async fn profiles_for_caller(
                     .uuid(),
             )
             .await
+            .log_fault("get provider")
             .map_err(|_| {
                 ErrorResponse::new("Failed to read provider")
                     .into_response(StatusCode::INTERNAL_SERVER_ERROR)

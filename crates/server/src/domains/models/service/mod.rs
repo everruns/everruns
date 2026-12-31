@@ -13,6 +13,7 @@ use crate::kernel_imports::{
 use crate::services::ProviderResolverService;
 use crate::storage::{CreateModelRow, ModelRow, ModelWithProviderRow, StorageBackend, UpdateModel};
 use anyhow::Result;
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use tracing::error;
 use uuid::Uuid;
@@ -236,7 +237,7 @@ impl ModelService {
                 error!(
                     org_id = caller.org_id,
                     model_id = %id,
-                    error = %err,
+                    error = %err.with_causes(),
                     "Failed to read llm model"
                 );
             })?;
@@ -261,7 +262,7 @@ impl ModelService {
                 error!(
                     org_id = caller.org_id,
                     provider_id = %provider_id,
-                    error = %err,
+                    error = %err.with_causes(),
                     "Failed to list llm models for provider"
                 );
             })?;
@@ -276,7 +277,7 @@ impl ModelService {
             .inspect_err(|err| {
                 error!(
                     org_id = caller.org_id,
-                    error = %err,
+                    error = %err.with_causes(),
                     "Failed to list llm models"
                 );
             })?;
@@ -305,7 +306,7 @@ impl ModelService {
             .inspect_err(|err| {
                 error!(
                     org_id = caller.org_id,
-                    error = %err,
+                    error = %err.with_causes(),
                     "Failed to list llm models for filtering"
                 );
             })?;
@@ -319,7 +320,7 @@ impl ModelService {
             .inspect_err(|err| {
                 error!(
                     org_id = caller.org_id,
-                    error = %err,
+                    error = %err.with_causes(),
                     "Failed to list llm providers for stale detection"
                 );
             })?;

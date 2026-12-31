@@ -85,6 +85,7 @@
 //!   parked would leave the actor runnable on a turn that can only park again.
 
 use crate::engine::TurnExecution;
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use everruns_contracts::error::{AgentLoopError, Result};
@@ -241,7 +242,7 @@ impl<H: ActorHosts> SessionActorDriver<H> {
             tracing::warn!(
                 session_id = %actor.session_id,
                 retry = retries,
-                error = %error,
+                error = %error.with_causes(),
                 "Actor turn hit a retryable failure; running it again from the log on this lease"
             );
             if !self.wind_down(&lease, &made, retries).await {
@@ -267,7 +268,7 @@ impl<H: ActorHosts> SessionActorDriver<H> {
                     }
                 }
                 Err(error) => {
-                    tracing::warn!(session_id = %actor.session_id, error = %error, "Actor release failed; the lease will expire");
+                    tracing::warn!(session_id = %actor.session_id, error = %error.with_causes(), "Actor release failed; the lease will expire");
                 }
             },
             Ok(Finish::HandOff) if !lease.is_lost() => match lease.hand_off().await {
@@ -281,18 +282,18 @@ impl<H: ActorHosts> SessionActorDriver<H> {
                     tracing::info!(session_id = %actor.session_id, "Store cannot hand off; the lease will expire and the turn resumes from the log");
                 }
                 Err(error) => {
-                    tracing::warn!(session_id = %actor.session_id, error = %error, "Actor hand-off failed; the lease will expire");
+                    tracing::warn!(session_id = %actor.session_id, error = %error.with_causes(), "Actor hand-off failed; the lease will expire");
                 }
             },
             Ok(Finish::Retry(error)) => {
-                tracing::warn!(session_id = %actor.session_id, error = %error, "Actor turn kept failing; the lease will expire and the turn resumes from the log");
+                tracing::warn!(session_id = %actor.session_id, error = %error.with_causes(), "Actor turn kept failing; the lease will expire and the turn resumes from the log");
             }
             Ok(_) => {}
             Err(error) if session_deleted(&lease, &error).await => {
                 tracing::info!(session_id = %actor.session_id, "Session deleted, stopping turn");
             }
             Err(error) => {
-                tracing::warn!(session_id = %actor.session_id, error = %error, "Actor turn failed; the lease will expire and the turn resumes from the log");
+                tracing::warn!(session_id = %actor.session_id, error = %error.with_causes(), "Actor turn failed; the lease will expire and the turn resumes from the log");
             }
         }
     }
@@ -707,7 +708,7 @@ impl<H: ActorHosts> SessionActorDriver<H> {
                 tracing::warn!(
                     session_id = %drive.session_id,
                     turn_id = %drive.turn_id,
-                    error = %error,
+                    error = %error.with_causes(),
                     "Actor turn's queued events were not stored; the turn resumes from the log"
                 );
                 Finish::Retry(error)
@@ -740,7 +741,7 @@ impl<H: ActorHosts> SessionActorDriver<H> {
                 tracing::warn!(
                     session_id = %drive.session_id,
                     turn_id = %drive.turn_id,
-                    error = %error,
+                    error = %error.with_causes(),
                     "Actor turn hit a retryable failure; the turn resumes from the log"
                 );
                 Finish::Retry(error)
@@ -804,7 +805,7 @@ impl<H: ActorHosts> SessionActorDriver<H> {
         tracing::error!(
             session_id = %drive.session_id,
             turn_id = %drive.turn_id,
-            error = %error,
+            error = %error.with_causes(),
             "Actor turn failed"
         );
         let user_error =

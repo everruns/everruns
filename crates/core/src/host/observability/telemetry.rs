@@ -7,6 +7,7 @@
 // (`crate::telemetry::gen_ai`) and span-name helpers that execution
 // and exporters share.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use opentelemetry::KeyValue;
 use opentelemetry::trace::TracerProvider as _;
 use opentelemetry_otlp::{SpanExporter, WithExportConfig, WithHttpConfig};
@@ -209,7 +210,7 @@ pub fn init_telemetry(config: TelemetryConfig) -> TelemetryGuard {
             tracing::info!(endpoint = %endpoint, "OpenTelemetry tracing enabled");
         }
         Some(Err(e)) => {
-            tracing::warn!(error = %e, "Failed to initialize OTLP tracer, continuing without tracing");
+            tracing::warn!(error = %e.with_causes(), "Failed to initialize OTLP tracer, continuing without tracing");
         }
         None => {
             tracing::debug!("OpenTelemetry tracing disabled: OTEL_EXPORTER_OTLP_ENDPOINT not set");

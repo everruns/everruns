@@ -1,6 +1,7 @@
 //! Installations, schedules, leased resources, session tasks, and agent channels.
 
 use super::*;
+use everruns_contracts::error_causes::WithCauses as _;
 
 impl StorageBackend {
     // ============================================
@@ -66,7 +67,7 @@ impl StorageBackend {
                     session_id = %session_id,
                     task_id = %task_id,
                     result_path = %result_path,
-                    error = %e,
+                    error = %e.with_causes(),
                     "Retention prune: failed to delete task artifacts (best-effort; blob GC will reclaim)"
                 );
             }

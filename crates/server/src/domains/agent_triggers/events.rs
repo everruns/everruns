@@ -36,6 +36,7 @@ use crate::storage::AgentRow;
 use crate::storage::AgentTriggerRow;
 use crate::storage::StorageBackend;
 use crate::storage::agent_trigger_deliveries::CreateAgentTriggerDeliveryRow;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::channel::SessionBinding;
 use serde_json::Value;
 use std::sync::Arc;
@@ -291,7 +292,7 @@ pub async fn dispatch_trigger_event(
         && route.channel.is_some()
         && let Err(error) = db.end_trigger_hand_off(delivery.id).await
     {
-        tracing::warn!(%error, delivery_id = %delivery.id, "failed run may still be handed off");
+        tracing::warn!(error = %error.with_causes(), delivery_id = %delivery.id, "failed run may still be handed off");
     }
     if let Err(error) = db
         .finish_agent_trigger_delivery(
@@ -303,7 +304,7 @@ pub async fn dispatch_trigger_event(
         )
         .await
     {
-        tracing::warn!(%error, delivery_id = %delivery.id, "failed to record trigger delivery outcome");
+        tracing::warn!(error = %error.with_causes(), delivery_id = %delivery.id, "failed to record trigger delivery outcome");
     }
     prune(db, trigger).await;
     result.map(TriggerEventOutcome::Dispatched)
@@ -462,7 +463,7 @@ impl ObservedChange {
             .prune_agent_trigger_subject_values(trigger.id, SUBJECT_VALUE_LIMIT)
             .await
         {
-            tracing::warn!(%error, trigger_id = %trigger.id, "failed to prune trigger subject values");
+            tracing::warn!(error = %error.with_causes(), trigger_id = %trigger.id, "failed to prune trigger subject values");
         }
         Ok(())
     }
@@ -482,7 +483,7 @@ impl ObservedChange {
             }
         };
         if let Err(error) = result {
-            tracing::warn!(%error, trigger_id = %trigger.id, "failed to restore trigger subject value");
+            tracing::warn!(error = %error.with_causes(), trigger_id = %trigger.id, "failed to restore trigger subject value");
         }
     }
 }
@@ -505,7 +506,7 @@ pub(super) async fn prune(db: &Arc<StorageBackend>, trigger: &AgentTriggerRow) {
         .prune_agent_trigger_delivery_history(trigger.id, 90)
         .await
     {
-        tracing::warn!(%error, trigger_id = %trigger.id, "failed to prune trigger deliveries");
+        tracing::warn!(error = %error.with_causes(), trigger_id = %trigger.id, "failed to prune trigger deliveries");
     }
 }
 
@@ -529,7 +530,7 @@ pub(super) fn failure_reason(
 ) -> String {
     if let crate::domains::common::CommandErrorKind::Internal(inner) = &error.kind {
         let reference = uuid::Uuid::now_v7();
-        tracing::error!(%reference, %trigger_id, error = %format!("{inner:#}"), "agent trigger run failed");
+        tracing::error!(%reference, %trigger_id, error = %inner.with_causes(), "agent trigger run failed");
         return format!("Internal error (ref {reference})");
     }
     truncate(&error.to_string(), MAX_EVENT_FIELD_LEN)

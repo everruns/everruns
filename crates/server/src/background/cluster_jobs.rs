@@ -30,6 +30,7 @@
 // sweep run this way (`worker_jobs.rs`); they used to need a v1 worker to
 // claim them, and kept the worker's retry behaviour when they moved here.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -161,7 +162,7 @@ pub async fn start(
                 if let Err(error) = ensure_schedule(store.as_ref(), &spec).await {
                     // Still serve the activity: another replica may have the
                     // schedule in place.
-                    tracing::error!(schedule = job.schedule, %error, "Failed to bootstrap cluster job schedule");
+                    tracing::error!(schedule = job.schedule, error = %error.with_causes(), "Failed to bootstrap cluster job schedule");
                 }
                 handlers.push((
                     job.activity,
@@ -176,7 +177,7 @@ pub async fn start(
             }
             _ => {
                 if let Err(error) = disable_schedule(store.as_ref(), job.schedule).await {
-                    tracing::warn!(schedule = job.schedule, %error, "Failed to disable cluster job schedule");
+                    tracing::warn!(schedule = job.schedule, error = %error.with_causes(), "Failed to disable cluster job schedule");
                 }
             }
         }
@@ -200,7 +201,7 @@ pub async fn start(
         pool.register_handler(activity, move |task| run(task));
     }
     if let Err(error) = pool.start().await {
-        tracing::error!(%error, "Failed to start cluster job pool");
+        tracing::error!(error = %error.with_causes(), "Failed to start cluster job pool");
         return None;
     }
     tracing::info!("Cluster job pool started");

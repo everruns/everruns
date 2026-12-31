@@ -9,6 +9,7 @@ use super::limits::{
     MAX_RESULT_ROWS, MAX_RESULT_SIZE_BYTES, PROGRESS_HANDLER_INTERVAL, QUERY_TIMEOUT_SECS,
 };
 use super::types::{ColumnSchema, SqlExecuteResult, SqlQueryResult, TableSchema};
+use everruns_contracts::error_causes::WithCauses as _;
 use rusqlite::Connection;
 use serde_json::Value;
 use std::sync::Arc;
@@ -39,14 +40,14 @@ fn install_progress_handler(conn: &mut Connection, interrupted: Arc<AtomicBool>)
         PROGRESS_HANDLER_INTERVAL,
         Some(move || interrupted.load(Ordering::Relaxed)),
     ) {
-        warn!(error = %err, "failed to install SQLite progress handler; query timeout degraded");
+        warn!(error = %err.with_causes(), "failed to install SQLite progress handler; query timeout degraded");
     }
 }
 
 /// Remove the progress handler.
 fn clear_progress_handler(conn: &mut Connection) {
     if let Err(err) = conn.progress_handler(0, None::<fn() -> bool>) {
-        warn!(error = %err, "failed to clear SQLite progress handler");
+        warn!(error = %err.with_causes(), "failed to clear SQLite progress handler");
     }
 }
 

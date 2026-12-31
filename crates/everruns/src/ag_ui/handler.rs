@@ -13,6 +13,7 @@
 // are the run's own `RUN_ERROR`. Internal errors are logged and answered with
 // a fixed message, so store and runtime details never reach the client.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Duration;
@@ -396,7 +397,7 @@ impl AgUiHandler {
             Ok(run) => sse_response(run),
             Err(AgUiError::InvalidInput(why)) => problem(StatusCode::BAD_REQUEST, &why),
             Err(error) => {
-                tracing::error!(error = %error, "AG-UI run failed to start");
+                tracing::error!(error = %error.with_causes(), "AG-UI run failed to start");
                 problem(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "the run could not be started",

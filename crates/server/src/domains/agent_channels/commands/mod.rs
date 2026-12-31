@@ -9,6 +9,7 @@ use crate::domains::common::*;
 use crate::records::AgentChannelId;
 use crate::storage::UpdateField;
 use crate::storage::{CreateAgentChannelRow, IngressChannelRow, UpdateAgentChannelRow};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::AgentId;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -477,7 +478,7 @@ impl Command for UpdateAgentChannelCmd {
             // It reads the changed row, so it starts once that commits.
             crate::storage::transaction::spawn_after_commit(async move {
                 if let Err(error) = service.check(&id).await {
-                    tracing::warn!(%error,"Could not reconcile changed Slack channel");
+                    tracing::warn!(error = %error.with_causes(),"Could not reconcile changed Slack channel");
                 }
             });
         }

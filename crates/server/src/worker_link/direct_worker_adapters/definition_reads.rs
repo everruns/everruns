@@ -1,5 +1,6 @@
 // Stored definition loading stays in the server; callers project portable execution views.
 use super::*;
+use everruns_contracts::error_causes::WithCauses as _;
 
 impl DirectWorkerAdapters {
     /// Load the stored platform Session record (server-internal; EVE-882).
@@ -18,7 +19,7 @@ impl DirectWorkerAdapters {
             .get_session(org_id, session_id_typed)
             .await
             .map_err(|e| {
-                tracing::error!(error = %e, "Failed to get session");
+                tracing::error!(error = %e.with_causes(), "Failed to get session");
                 store_error("Failed to get session")
             })?;
 
@@ -197,7 +198,7 @@ impl DirectWorkerAdapters {
             .get_agent_by_public_id(org_id, &public_id)
             .await
             .map_err(|e| {
-                tracing::error!(error = %e, "Failed to get agent");
+                tracing::error!(error = %e.with_causes(), "Failed to get agent");
                 store_error("Failed to get agent")
             })?;
         match row {

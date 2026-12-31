@@ -20,6 +20,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::post,
 };
+use everruns_contracts::error_causes::WithCauses as _;
 use serde_json::json;
 
 use super::channel_webhooks::ChannelWebhookState;
@@ -109,7 +110,7 @@ async fn receive(
         }
         Err(InboundRejection::BadRequest(reason)) => error(StatusCode::BAD_REQUEST, reason),
         Err(InboundRejection::Failed(err)) => {
-            tracing::warn!(%ingress_id, error = %err, "MCP event trigger dispatch failed");
+            tracing::warn!(%ingress_id, error = %err.with_causes(), "MCP event trigger dispatch failed");
             error(StatusCode::INTERNAL_SERVER_ERROR, "Internal error")
         }
     }

@@ -35,6 +35,7 @@
 //!   the actor has nothing left to run, it maps the session's latest terminal
 //!   turn event.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -137,7 +138,7 @@ impl CancelWaiter {
                             .is_some_and(|at| at > chrono::Utc::now()) => {}
                 Ok(_) => return,
                 Err(error) => {
-                    tracing::warn!(session_id = %session_id, error = %error, "Failed to read the cancelled session's actor");
+                    tracing::warn!(session_id = %session_id, error = %error.with_causes(), "Failed to read the cancelled session's actor");
                     return;
                 }
             }

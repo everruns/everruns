@@ -10,6 +10,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
+use everruns_contracts::error_causes::LogFault as _;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -108,6 +109,7 @@ impl AppState {
             .db
             .get_user(user.id)
             .await
+            .log_fault("get user")
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())?
             .ok_or_else(|| unauthorized(self, kind, id))?;
         let subject = user.external_id.unwrap_or_else(|| user.id.to_string());

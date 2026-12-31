@@ -23,7 +23,7 @@ impl CircuitBreakers for PostgresWorkflowEventStore {
         .execute(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to create circuit breaker");
+            error!(error = %e.with_causes(), "Failed to create circuit breaker");
             StoreError::Database(e.to_string())
         })?;
 
@@ -52,7 +52,7 @@ impl CircuitBreakers for PostgresWorkflowEventStore {
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to get circuit breaker");
+            error!(error = %e.with_causes(), "Failed to get circuit breaker");
             StoreError::Database(e.to_string())
         })?;
 
@@ -128,7 +128,7 @@ impl CircuitBreakers for PostgresWorkflowEventStore {
             .execute(&self.pool)
             .await
             .map_err(|e| {
-                error!(error = %e, "Failed to update circuit breaker");
+                error!(error = %e.with_causes(), "Failed to update circuit breaker");
                 StoreError::Database(e.to_string())
             })?;
 
@@ -149,7 +149,7 @@ impl CircuitBreakers for PostgresWorkflowEventStore {
         .fetch_all(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to list circuit breakers");
+            error!(error = %e.with_causes(), "Failed to list circuit breakers");
             StoreError::Database(e.to_string())
         })?;
 
@@ -188,7 +188,7 @@ impl CircuitBreakers for PostgresWorkflowEventStore {
         .execute(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to force open circuit breaker");
+            error!(error = %e.with_causes(), "Failed to force open circuit breaker");
             StoreError::Database(e.to_string())
         })?;
 
@@ -205,7 +205,7 @@ impl CircuitBreakers for PostgresWorkflowEventStore {
             .execute(&self.pool)
             .await
             .map_err(|e| {
-                error!(error = %e, "Failed to create circuit breaker in open state");
+                error!(error = %e.with_causes(), "Failed to create circuit breaker in open state");
                 StoreError::Database(e.to_string())
             })?;
         }
@@ -232,7 +232,7 @@ impl CircuitBreakers for PostgresWorkflowEventStore {
         .execute(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to force close circuit breaker");
+            error!(error = %e.with_causes(), "Failed to force close circuit breaker");
             StoreError::Database(e.to_string())
         })?;
 
@@ -256,7 +256,7 @@ impl CircuitBreakers for PostgresWorkflowEventStore {
         .execute(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to delete circuit breaker");
+            error!(error = %e.with_causes(), "Failed to delete circuit breaker");
             StoreError::Database(e.to_string())
         })?;
 

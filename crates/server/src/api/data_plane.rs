@@ -5,6 +5,8 @@
 //! Health and spend questions to their own install (`node --install`), and
 //! the server reads the install's public `/v1/stream` (`stream_pull.rs`).
 
+use everruns_contracts::error_causes::WithCauses;
+
 use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
@@ -31,8 +33,8 @@ fn control_plane(state: &ApiState) -> Result<Arc<ControlPlane>, (StatusCode, Str
     state.data_plane().map_err(internal)
 }
 
-fn internal(error: impl std::fmt::Display) -> (StatusCode, String) {
-    tracing::warn!(%error, "data plane call failed");
+fn internal<Kind>(error: impl WithCauses<Kind>) -> (StatusCode, String) {
+    tracing::warn!(error = %error.with_causes(), "data plane call failed");
     (
         StatusCode::INTERNAL_SERVER_ERROR,
         "the control plane could not answer".into(),

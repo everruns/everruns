@@ -35,6 +35,7 @@
 //!   (`data_plane.rs`); participants, thread context and the title stay
 //!   with the control plane, which keeps the session's record.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
@@ -692,7 +693,7 @@ impl ServerChannelPort {
         }
         thread_context.track_participant(actor);
         if let Err(error) = self.save_thread_context(session, &thread_context).await {
-            tracing::warn!(%session, %error, "channel host: could not keep a thread's participants");
+            tracing::warn!(%session, error = %error.with_causes(), "channel host: could not keep a thread's participants");
         }
     }
 
@@ -725,7 +726,7 @@ impl ServerChannelPort {
         {
             Ok(row) => row.and_then(|row| decode_thread_context(&row.value)),
             Err(error) => {
-                tracing::warn!(%session, %error, "channel host: could not read a thread context");
+                tracing::warn!(%session, error = %error.with_causes(), "channel host: could not read a thread context");
                 None
             }
         }
@@ -850,7 +851,7 @@ impl ServerChannelPort {
                                     // Ending the stream leaves the delivery
                                     // pending; a later recovery resumes it.
                                     Err(error) => {
-                                        tracing::warn!(session_id = %params.session_id, %error, "channel: event replay stopped");
+                                        tracing::warn!(session_id = %params.session_id, error = %error.with_causes(), "channel: event replay stopped");
                                         return Some((futures::stream::iter(events), None));
                                     }
                                 }

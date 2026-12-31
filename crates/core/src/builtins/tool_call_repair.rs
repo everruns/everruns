@@ -39,6 +39,7 @@
 // over `MAX_SALVAGE_INPUT_BYTES`, scans without recursion, and never allocates
 // proportionally more than the input. See the security notes on each helper.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use crate::builtins::capabilities::{Capability, CapabilityLocalization};
@@ -580,7 +581,7 @@ impl FinalizedToolCallsHook for ToolCallRepairHook {
             {
                 tracing::warn!(
                     session_id = %context.session_id,
-                    error = %error,
+                    error = %error.with_causes(),
                     "failed to emit tool.call_repaired event"
                 );
             }

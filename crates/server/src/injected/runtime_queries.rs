@@ -6,6 +6,7 @@ use super::{
 use crate::domains::data_plane::calls::{Answer, KNOWLEDGE, SESSION_SPEND};
 use anyhow::Result;
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::capabilities::{
     DeclarativeCapabilityDefinition,
     injected::{InjectedAttach, InjectedCapabilityDefinition, InjectedServer, InjectedToolNames},
@@ -92,7 +93,7 @@ impl Tool for Query {
             }
             Ok(Answer::Error { message, .. }) => ToolExecutionResult::tool_error(message),
             Err(error) => {
-                tracing::warn!(%error,"runtime query failed");
+                tracing::warn!(error = %error.with_causes(),"runtime query failed");
                 ToolExecutionResult::tool_error("Runtime query service unavailable")
             }
         }

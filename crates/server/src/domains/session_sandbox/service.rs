@@ -19,6 +19,7 @@ use everruns_capabilities::session_sandbox::{
     SessionSandboxConfig, ensure_session_sandbox_running, pause_session_sandbox,
     session_sandbox_config_from_capabilities,
 };
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::{
     EgressScope, EgressService, Event, EventData, EventListener, ScopedEgressService,
@@ -98,7 +99,7 @@ impl SessionSandboxService {
             Ok(Some(config)) if config.auto_start => config,
             Ok(_) => return,
             Err(err) => {
-                tracing::warn!(session_id = %session_id, error = %err, "Invalid session_sandbox config");
+                tracing::warn!(session_id = %session_id, error = %err.with_causes(), "Invalid session_sandbox config");
                 return;
             }
         };
@@ -168,7 +169,7 @@ impl SessionSandboxService {
             if let Err(err) = &result {
                 tracing::warn!(
                     session_id = %session_id,
-                    error = ?err,
+                    error = %err.with_causes(),
                     "Failed to auto-pause session sandbox"
                 );
             }
@@ -387,7 +388,7 @@ impl SessionSandboxService {
         let org_id = match self.db.get_session_organization_id(session_id).await {
             Ok(org_id) => org_id,
             Err(err) => {
-                tracing::warn!(%session_id, error = %err, "session org lookup failed");
+                tracing::warn!(%session_id, error = %err.with_causes(), "session org lookup failed");
                 None
             }
         };
@@ -446,13 +447,13 @@ fn log_auto_start_failure(session_id: SessionId, err: &everruns_core::ToolExecut
     if is_expected_auto_start_failure(err) {
         tracing::info!(
             session_id = %session_id,
-            error = ?err,
+            error = %err.with_causes(),
             "Session sandbox auto-start skipped: provider connection required"
         );
     } else {
         tracing::warn!(
             session_id = %session_id,
-            error = ?err,
+            error = %err.with_causes(),
             "Failed to auto-start session sandbox"
         );
     }

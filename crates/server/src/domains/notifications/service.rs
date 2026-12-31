@@ -12,6 +12,7 @@
 //   not something this user is waiting on.
 
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::{MessageId, NotificationId, SessionId};
 use everruns_core::events::TURN_FAILED;
 use everruns_core::{Event, EventData, EventListener, TURN_COMPLETED};
@@ -325,7 +326,7 @@ impl EventListener for NotificationEventListener {
     #[instrument(skip(self, event), fields(event_id = %event.id, session_id = %event.session_id))]
     async fn on_event(&self, event: &Event) {
         if let Err(e) = self.handle(event).await {
-            error!(error = %e, "Failed to create turn notification");
+            error!(error = %e.with_causes(), "Failed to create turn notification");
         }
     }
 

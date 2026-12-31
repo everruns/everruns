@@ -12,6 +12,7 @@
 // platform -> core.
 
 use chrono::{DateTime, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use uuid::Uuid;
@@ -528,7 +529,7 @@ pub trait AuditLogger: Send + Sync {
         let this = self.clone();
         tokio::spawn(async move {
             if let Err(e) = this.log_event(event).await {
-                tracing::warn!(error = %e, "Failed to write audit log");
+                tracing::warn!(error = %e.with_causes(), "Failed to write audit log");
             }
         });
     }

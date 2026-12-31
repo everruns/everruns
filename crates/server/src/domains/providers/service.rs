@@ -14,6 +14,7 @@ use crate::storage::{
     CreateProviderRow, EncryptionService, ProviderRow, StorageBackend, UpdateProvider,
 };
 use anyhow::{Result, anyhow};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::provider::{
     ProviderRequestHeader, ProviderRequestOptions, ProviderTraceConfig,
 };
@@ -208,7 +209,7 @@ impl ProviderService {
                 error!(
                     org_id = caller.org_id,
                     provider_id = %id,
-                    error = %err,
+                    error = %err.with_causes(),
                     "Failed to read llm provider"
                 );
             })?;
@@ -228,7 +229,7 @@ impl ProviderService {
             .inspect_err(|err| {
                 error!(
                     org_id = caller.org_id,
-                    error = %err,
+                    error = %err.with_causes(),
                     "Failed to list llm providers"
                 );
             })?;

@@ -21,6 +21,7 @@
 //! - Reactions are not recorded on a v2 session yet (11.6); a reaction is
 //!   logged and dropped rather than refused, so the channel keeps working.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::session_commands;
 use std::time::Duration;
 
@@ -220,7 +221,7 @@ impl DpSession {
                                         tracing::debug!(session = %me.session, "channel: data plane session gone, stopping stream");
                                         return None;
                                     }
-                                    tracing::debug!(session = %me.session, %error, "channel: data plane stream not reached, retrying");
+                                    tracing::debug!(session = %me.session, error = %error.with_causes(), "channel: data plane stream not reached, retrying");
                                     delay = delay.saturating_mul(2).min(MAX_RECONNECT_AFTER);
                                     continue;
                                 }

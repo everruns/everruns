@@ -12,6 +12,7 @@
 //! - **Best effort.** A call never fails because its record could not be
 //!   written, exactly like `tool.progress`.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::time::Duration;
 
 use everruns_contracts::runtime::events::{EventRequest, ToolNestedCallData};
@@ -55,7 +56,7 @@ pub(crate) async fn record(context: &ToolContext, call: Call<'_>) {
         ))
         .await
     {
-        tracing::debug!(%error, parent_tool_call_id = %parent, "failed to emit tool.nested_call");
+        tracing::debug!(error = %error.with_causes(), parent_tool_call_id = %parent, "failed to emit tool.nested_call");
     }
 }
 

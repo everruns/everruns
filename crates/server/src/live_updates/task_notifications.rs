@@ -8,6 +8,7 @@
 
 use crate::live_updates::nats_task_notifications::NatsTaskNotificationBroadcaster;
 use crate::live_updates::pg_listener_config::resolve_pg_listener_database_url;
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::{RwLock, broadcast, mpsc};
@@ -159,7 +160,7 @@ impl TaskNotificationBroadcaster {
             let mut listener = match sqlx::postgres::PgListener::connect(&database_url).await {
                 Ok(listener) => listener,
                 Err(e) => {
-                    everruns_core::report_repeated_failure!(error, error = %e, "Failed to create PostgreSQL listener");
+                    everruns_core::report_repeated_failure!(error, error = %e.with_causes(), "Failed to create PostgreSQL listener");
                     // Wait before retry
                     tokio::select! {
                         _ = tokio::time::sleep(std::time::Duration::from_secs(5)) => continue,
@@ -173,7 +174,7 @@ impl TaskNotificationBroadcaster {
 
             // Subscribe to the task_available channel
             if let Err(e) = listener.listen("task_available").await {
-                error!(error = %e, "Failed to LISTEN on task_available channel");
+                error!(error = %e.with_causes(), "Failed to LISTEN on task_available channel");
                 tokio::select! {
                     _ = tokio::time::sleep(std::time::Duration::from_secs(5)) => continue,
                     _ = shutdown_rx.recv() => {
@@ -204,7 +205,7 @@ impl TaskNotificationBroadcaster {
                                 let _ = sender.send(payload);
                             }
                             Err(e) => {
-                                warn!(error = %e, "Error receiving notification");
+                                warn!(error = %e.with_causes(), "Error receiving notification");
                                 // Connection might be broken, restart the loop
                                 break;
                             }
@@ -271,7 +272,7 @@ impl TaskBroadcaster {
                     Ok(listener_database_url) => Some(listener_database_url),
                     Err(error) => {
                         error!(
-                            error = %error,
+                            error = %error.with_causes(),
                             "Task notifications unavailable: listener database URL is not usable"
                         );
                         None

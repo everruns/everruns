@@ -25,6 +25,7 @@
 //! - Not replicated state: the parts are derived from immutable segments,
 //!   so adding them needed no new command or protocol version.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -203,7 +204,7 @@ async fn save(store: &Store, session: SessionId, key: &str, part: &Part) {
     };
     if let Err(error) = saved {
         part.stored.store(false, Ordering::Relaxed);
-        tracing::debug!(%session, %error, "spend part not stored");
+        tracing::debug!(%session, error = %error.with_causes(), "spend part not stored");
     }
 }
 

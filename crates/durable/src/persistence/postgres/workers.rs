@@ -49,7 +49,7 @@ impl WorkerRegistry for PostgresWorkflowEventStore {
         .execute(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to register worker");
+            error!(error = %e.with_causes(), "Failed to register worker");
             StoreError::Database(e.to_string())
         })?;
 
@@ -139,7 +139,7 @@ impl WorkerRegistry for PostgresWorkflowEventStore {
             .fetch_all(&self.pool)
             .await
             .map_err(|e| {
-                error!(error = %e, "Failed to list workers");
+                error!(error = %e.with_causes(), "Failed to list workers");
                 StoreError::Database(e.to_string())
             })?;
 
@@ -188,7 +188,7 @@ impl WorkerRegistry for PostgresWorkflowEventStore {
         .execute(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to reclaim worker tasks");
+            error!(error = %e.with_causes(), "Failed to reclaim worker tasks");
             StoreError::Database(e.to_string())
         })?
         .rows_affected() as usize;
@@ -205,7 +205,7 @@ impl WorkerRegistry for PostgresWorkflowEventStore {
         .execute(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to deregister worker");
+            error!(error = %e.with_causes(), "Failed to deregister worker");
             StoreError::Database(e.to_string())
         })?;
 
@@ -237,7 +237,7 @@ impl WorkerRegistry for PostgresWorkflowEventStore {
         .fetch_one(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to get capacity snapshot");
+            error!(error = %e.with_causes(), "Failed to get capacity snapshot");
             StoreError::Database(e.to_string())
         })?;
 
@@ -266,7 +266,7 @@ impl WorkerRegistry for PostgresWorkflowEventStore {
         .execute(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to drain worker");
+            error!(error = %e.with_causes(), "Failed to drain worker");
             StoreError::Database(e.to_string())
         })?;
 
@@ -290,7 +290,7 @@ impl WorkerRegistry for PostgresWorkflowEventStore {
         .execute(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to resume worker");
+            error!(error = %e.with_causes(), "Failed to resume worker");
             StoreError::Database(e.to_string())
         })?;
 
@@ -319,7 +319,7 @@ impl WorkerRegistry for PostgresWorkflowEventStore {
         .execute(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to record worker checks");
+            error!(error = %e.with_causes(), "Failed to record worker checks");
             StoreError::Database(e.to_string())
         })?;
         Ok(())

@@ -19,6 +19,7 @@
 // Access tokens are short-lived, and their refresh tokens were backfilled into
 // grants, so the next refresh yields a grant-bound token.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -115,7 +116,7 @@ impl McpGrantGuard {
             Some(verdict) => verdict,
             None => {
                 let row = self.db.get_oauth_grant(grant_id).await.map_err(|error| {
-                    tracing::error!(%grant_id, %error, "MCP grant lookup failed; rejecting");
+                    tracing::error!(%grant_id, error = %error.with_causes(), "MCP grant lookup failed; rejecting");
                     AuthError::internal("Could not verify MCP client authorization")
                 })?;
                 let verdict = match row {
@@ -176,7 +177,7 @@ impl McpGrantGuard {
             .mcp_client_org_refusals(user_id, client_id, client_source, org_ids)
             .await
             .map_err(|error| {
-                tracing::error!(%grant_id, %error, "MCP client org policy lookup failed; rejecting");
+                tracing::error!(%grant_id, error = %error.with_causes(), "MCP client org policy lookup failed; rejecting");
                 AuthError::internal("Could not verify MCP client authorization")
             })?;
         let refusals = Arc::new(
@@ -195,7 +196,7 @@ impl McpGrantGuard {
         }
         self.recently_touched.insert(grant_id, ()).await;
         if let Err(error) = self.db.touch_oauth_grant_last_used(grant_id).await {
-            tracing::warn!(%grant_id, %error, "failed to update MCP grant last_used_at");
+            tracing::warn!(%grant_id, error = %error.with_causes(), "failed to update MCP grant last_used_at");
         }
     }
 

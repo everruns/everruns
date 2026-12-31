@@ -4,6 +4,7 @@
 use super::*;
 use crate::domains::data_plane::session_plane::SessionPlane;
 use crate::kernel_imports::{LeasedResource, UpsertLeasedResource};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::EventId;
 use everruns_core::events::{
     EventContext, EventData, EventRequest, VoiceOutputInterruptedData, VoiceSessionEndedData,
@@ -60,7 +61,7 @@ pub(super) async fn upsert_lease(
         })
         .await
         .map_err(|error| {
-            tracing::error!(error = %error, "failed to upsert voice leased resource");
+            tracing::error!(error = %error.with_causes(), "failed to upsert voice leased resource");
             ErrorResponse::internal_error()
         })
 }
@@ -80,7 +81,7 @@ pub(super) async fn release_lease(
         )
         .await
         .map_err(|error| {
-            tracing::error!(error = %error, "failed to release voice leased resource");
+            tracing::error!(error = %error.with_causes(), "failed to release voice leased resource");
             ErrorResponse::internal_error()
         })
 }
@@ -96,7 +97,7 @@ pub(super) async fn plane(
         .await
         .map(|plane| plane.map(Arc::new))
         .map_err(|error| {
-            tracing::error!(error = %error, "failed to find the session's data plane");
+            tracing::error!(error = %error.with_causes(), "failed to find the session's data plane");
             ErrorResponse::internal_error()
         })
 }
@@ -127,7 +128,7 @@ pub(super) async fn emit(
             .map_err(|error| anyhow::anyhow!(error.to_string())),
     };
     if let Err(error) = result {
-        tracing::warn!(session_id = %session_id, error = %error, "failed to emit voice event");
+        tracing::warn!(session_id = %session_id, error = %error.with_causes(), "failed to emit voice event");
     }
 }
 

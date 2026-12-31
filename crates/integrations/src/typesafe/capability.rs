@@ -1,6 +1,7 @@
 //! The hosted `typesafe` capability and its tool.
 
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::capabilities::{
     Capability, CapabilityLocalization, CapabilityStatus,
 };
@@ -121,7 +122,7 @@ async fn get_api_key(context: &ToolContext) -> Result<String, ToolExecutionResul
         {
             Ok(Some(token)) if !token.is_empty() => return Ok(token),
             Ok(_) => {}
-            Err(e) => debug!("TypeSafe connection resolver failed: {e}"),
+            Err(e) => debug!(error = %e.with_causes(), "TypeSafe connection resolver failed"),
         }
     }
 
@@ -133,7 +134,7 @@ async fn get_api_key(context: &ToolContext) -> Result<String, ToolExecutionResul
             Ok(Some(key)) if !key.is_empty() => return Ok(key),
             Ok(_) => {}
             Err(e) => {
-                tracing::error!("Failed to read {TYPESAFE_API_KEY_SECRET} secret: {e}");
+                tracing::error!(error = %e.with_causes(), "Failed to read {TYPESAFE_API_KEY_SECRET} secret");
                 return Err(ToolExecutionResult::internal_error_msg(format!(
                     "Failed to read API key: {e}"
                 )));

@@ -9,6 +9,7 @@
 
 use crate::api::state::ApiState;
 pub use crate::domains::organizations::types::ResolveOrgResponse;
+use everruns_contracts::error_causes::WithCauses as _;
 
 use axum::{
     Json, Router,
@@ -60,7 +61,7 @@ pub async fn resolve_org(
     let resolved = org_resolver::resolve_owning_org_for_user(&state.db, auth.id, &query.id)
         .await
         .map_err(|e| {
-            tracing::error!("resolve-org lookup failed: {e}");
+            tracing::error!(error = %e.with_causes(), "resolve-org lookup failed");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
 

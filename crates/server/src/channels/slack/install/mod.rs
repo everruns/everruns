@@ -34,6 +34,7 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
     routing::{delete, get, post},
 };
+use everruns_contracts::error_causes::WithCauses as _;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -416,7 +417,7 @@ async fn resolve_install_channel(
     )
     .await
     .map_err(|error| {
-        tracing::error!(channel_id, %error, "Failed to lookup Slack install endpoint");
+        tracing::error!(channel_id, error = %error.with_causes(), "Failed to lookup Slack install endpoint");
         ErrorResponse::new("Internal server error").into_response(StatusCode::INTERNAL_SERVER_ERROR)
     })?
     .filter(|(context, endpoint)| {
@@ -488,7 +489,7 @@ async fn begin_install(
         .extend_slack_install_lock(&mut _install_lock, endpoint.internal_id)
         .await
         .map_err(|error| {
-            tracing::error!(%error, "Failed to lock Slack app installation");
+            tracing::error!(error = %error.with_causes(), "Failed to lock Slack app installation");
             ErrorResponse::new("Internal server error")
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
         })?;
@@ -530,7 +531,7 @@ async fn begin_install(
             .delete_app(org.org_id, stale.team_id.as_deref(), &stale.app_id)
             .await
         {
-            tracing::warn!(app_id = %stale.app_id, %error, "Could not reap Slack app created for another workspace");
+            tracing::warn!(app_id = %stale.app_id, error = %error.with_causes(), "Could not reap Slack app created for another workspace");
         }
     }
     let mut provisioned = match reusable {
@@ -896,7 +897,7 @@ async fn finish_install(
             .publish_draft_channel_by_id(endpoint.internal_id)
             .await
     {
-        tracing::warn!(%channel_id, %error, "Could not publish the installed Slack channel");
+        tracing::warn!(%channel_id, error = %error.with_causes(), "Could not publish the installed Slack channel");
     }
     drop(_install_lock);
     let outcome = match result {
@@ -909,7 +910,7 @@ async fn finish_install(
             .check(&channel_id)
             .await
             {
-                tracing::warn!(%error,"Could not verify refreshed Slack permissions");
+                tracing::warn!(error = %error.with_causes(),"Could not verify refreshed Slack permissions");
             }
             "ok"
         }
@@ -1122,7 +1123,7 @@ async fn persist(
     config: &SlackChannelConfig,
 ) -> Result<(), (StatusCode, Json<ErrorResponse>)> {
     let json = serde_json::to_value(config).map_err(|error| {
-        tracing::error!(%error, "Failed to serialise Slack channel config");
+        tracing::error!(error = %error.with_causes(), "Failed to serialise Slack channel config");
         ErrorResponse::new("Internal server error").into_response(StatusCode::INTERNAL_SERVER_ERROR)
     })?;
     crate::domains::agent_channels::queries::update_channel_config_unscoped(
@@ -1133,7 +1134,7 @@ async fn persist(
     )
     .await
     .map_err(|error| {
-        tracing::error!(%error, "Failed to store Slack channel config");
+        tracing::error!(error = %error.with_causes(), "Failed to store Slack channel config");
         ErrorResponse::new("Internal server error").into_response(StatusCode::INTERNAL_SERVER_ERROR)
     })
 }

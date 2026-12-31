@@ -16,6 +16,7 @@ use crate::engine::tool_types::{
 use crate::engine::{event_emitter::EventEmitter, tool_context::ToolContext};
 pub(crate) use crate::tool_hooks::{AfterToolHook, BeforeToolDecision, BeforeToolHook};
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use serde_json::json;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -679,7 +680,7 @@ pub(super) async fn emit_interactions<E: EventEmitter>(
                 );
                 if let Err(e) = event_emitter.emit(event).await {
                     tracing::warn!(
-                        error = %e,
+                        error = %e.with_causes(),
                         "ActAtom: failed to emit tool.call_requested event"
                     );
                 }
