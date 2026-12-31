@@ -1,8 +1,9 @@
 //! Org-wide Sandbox fleet reads: list, roll-ups, lifecycle history.
 //!
 //! Decision: the fleet is a hosted (PostgreSQL) surface. It reads the logical
-//! `sandboxes` rows, their physical `sandbox_instances`, and the trigger-written
-//! `sandbox_state_transitions` log (migration 175). The in-memory backend has no
+//! `sandboxes` rows, their physical `sandbox_instances`, and `sandbox_lifecycle`:
+//! the trigger-written `sandbox_state_transitions` log plus the leases a data
+//! plane mirrors for the boxes it runs. The in-memory backend has no
 //! durable Sandbox state to report, so it answers with an empty fleet.
 //!
 //! Decision: the user-facing state and the "needs attention" reasons are
@@ -351,7 +352,7 @@ impl StorageBackend {
             WITH t AS (
                 SELECT tr.sandbox_id, tr.generation, tr.state, tr.at,
                        lead(tr.at) OVER (PARTITION BY tr.sandbox_id ORDER BY tr.at, tr.id) AS next_at
-                FROM sandbox_state_transitions tr
+                FROM sandbox_lifecycle tr
                 WHERE tr.org_id = $1
                   AND ($2::uuid IS NULL OR tr.sandbox_id = $2)
                   AND tr.at < $4
@@ -436,7 +437,7 @@ impl StorageBackend {
                                                          ORDER BY tr.at, tr.id), now()) AS until, \
                               lag(tr.generation) OVER (PARTITION BY tr.sandbox_id \
                                                        ORDER BY tr.at, tr.id) AS prev_generation \
-                       FROM sandbox_state_transitions tr \
+                       FROM sandbox_lifecycle tr \
                        JOIN filtered f ON f.id = tr.sandbox_id \
                        WHERE tr.org_id = $1) \
                      SELECT \

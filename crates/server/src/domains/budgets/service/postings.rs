@@ -739,8 +739,8 @@ impl BudgetService {
                 .create_usage_journal_entry(CreateUsageJournalRow {
                     org_id: span.org_id,
                     kind: "sandbox_time".into(),
-                    source_type: Some("sandbox_span".into()),
-                    source_id: Some(span.transition_id.to_string()),
+                    source_type: Some(span.source_type.clone()),
+                    source_id: Some(span.source_id.clone()),
                     event_id: None,
                     session_id: scope.session_id,
                     turn_id: None,
