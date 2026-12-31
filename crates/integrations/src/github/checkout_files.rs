@@ -260,25 +260,44 @@ async fn write(
     written
 }
 
-pub(super) struct FileCheckout<'a> {
+/// One commit's files to copy.
+pub(super) struct Copy<'a> {
     pub repo: &'a str,
-    pub number: u64,
+    pub sha: &'a str,
     pub path: &'a str,
     pub paths: &'a [String],
     pub max_file_bytes: u64,
 }
 
-pub(super) async fn checkout_into_files(
+/// What a copy wrote and left out.
+pub(super) struct CopyReport {
+    pub files: usize,
+    pub bytes: u64,
+    pub truncated: bool,
+    snapshot: Snapshot,
+    written: Written,
+}
+
+impl CopyReport {
+    pub(super) fn skipped(&self) -> Value {
+        json!({
+            "too_large": self.snapshot.too_large_count,
+            "too_large_examples": self.snapshot.too_large,
+            "binary": self.snapshot.binary_count,
+            "outside_paths": self.snapshot.filtered_count,
+            "write_failed": self.written.failed_count,
+            "write_failed_examples": self.written.failed,
+        })
+    }
+}
+
+/// Copy the text files of one commit into the session's files.
+pub(super) async fn copy_commit(
     client: &GitHubClient,
     store: &Arc<dyn SessionFileSystem>,
     context: &ToolContext,
-    request: FileCheckout<'_>,
-) -> Result<Value, ToolExecutionResult> {
-    let pull = client
-        .pull_request(request.repo, request.number)
-        .await
-        .map_err(ToolExecutionResult::tool_error)?;
-
+    request: Copy<'_>,
+) -> Result<CopyReport, ToolExecutionResult> {
     let (chunk_tx, chunk_rx) = mpsc::channel(CHUNKS_IN_FLIGHT);
     let (batch_tx, batch_rx) = mpsc::channel(BATCHES_IN_FLIGHT);
     let paths = request.paths.to_vec();
@@ -299,7 +318,7 @@ pub(super) async fn checkout_into_files(
         })
     };
     let ((), written) = tokio::join!(
-        client.tarball_into(request.repo, &pull.head.sha, MAX_ARCHIVE_BYTES, chunk_tx),
+        client.tarball_into(request.repo, request.sha, MAX_ARCHIVE_BYTES, chunk_tx),
         write(store, context, request.path, request.paths, batch_rx),
     );
     let snapshot = unpack
@@ -327,21 +346,52 @@ pub(super) async fn checkout_into_files(
             )));
         }
     };
-    let Snapshot {
-        bytes,
-        too_large,
-        too_large_count,
-        binary_count,
-        filtered_count,
-        truncated,
-        ..
-    } = snapshot;
     if written.files == 0 && !written.failed.is_empty() {
         return Err(ToolExecutionResult::tool_error(format!(
             "Could not write the checkout into session files: {}",
             written.failed.join("; ")
         )));
     }
+    Ok(CopyReport {
+        files: written.files,
+        bytes: snapshot.bytes,
+        truncated: snapshot.truncated,
+        snapshot,
+        written,
+    })
+}
+
+pub(super) struct FileCheckout<'a> {
+    pub repo: &'a str,
+    pub number: u64,
+    pub path: &'a str,
+    pub paths: &'a [String],
+    pub max_file_bytes: u64,
+}
+
+pub(super) async fn checkout_into_files(
+    client: &GitHubClient,
+    store: &Arc<dyn SessionFileSystem>,
+    context: &ToolContext,
+    request: FileCheckout<'_>,
+) -> Result<Value, ToolExecutionResult> {
+    let pull = client
+        .pull_request(request.repo, request.number)
+        .await
+        .map_err(ToolExecutionResult::tool_error)?;
+    let report = copy_commit(
+        client,
+        store,
+        context,
+        Copy {
+            repo: request.repo,
+            sha: &pull.head.sha,
+            path: request.path,
+            paths: request.paths,
+            max_file_bytes: request.max_file_bytes,
+        },
+    )
+    .await?;
     let base_sha = &pull.base.sha;
     Ok(json!({
         "repo": request.repo,
@@ -352,17 +402,10 @@ pub(super) async fn checkout_into_files(
         "head_ref": pull.head.name,
         "base_ref": pull.base.name,
         "base_sha": base_sha,
-        "files_written": written.files,
-        "bytes_written": bytes,
-        "skipped": {
-            "too_large": too_large_count,
-            "too_large_examples": too_large,
-            "binary": binary_count,
-            "outside_paths": filtered_count,
-            "write_failed": written.failed_count,
-            "write_failed_examples": written.failed,
-        },
-        "truncated": truncated,
+        "files_written": report.files,
+        "bytes_written": report.bytes,
+        "skipped": report.skipped(),
+        "truncated": report.truncated,
         "hint": format!(
             "Copied the pull request head's text files into {}. This is a snapshot, not a git \
              repository: there is no history, so get the change itself with \

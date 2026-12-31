@@ -410,6 +410,16 @@ impl ManageTurnRecords {
             },
             None => None,
         };
+        // The servers of plugins this person added for themselves sign in, and
+        // clash, like the agent's own.
+        let personal = crate::domains::data_plane::personal::capabilities(
+            db,
+            org_id,
+            session.id,
+            session.agent_id,
+        )
+        .await?;
+        session.capabilities.extend(personal);
         let Some(harness) =
             crate::domains::harnesses::queries::resolve_effective(db, org_id, session.harness_id)
                 .await?

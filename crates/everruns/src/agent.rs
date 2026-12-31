@@ -891,6 +891,10 @@ impl Agent {
             ));
         }
 
+        backends
+            .file_mounts
+            .extend(crate::plugin::skill_mounts(&self.capabilities));
+
         let hook_capability = hook_state.and_then(|state| state.capability());
         let mut capabilities = self.capabilities.clone();
         if hook_capability.is_some() {

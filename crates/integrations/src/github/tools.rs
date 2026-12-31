@@ -38,6 +38,9 @@ pub(crate) async fn get_github_token(
                 return Ok(credential.token);
             }
             Ok(_) => {}
+            Err(everruns_contracts::error::AgentLoopError::Refused(reason)) => {
+                return Err(ToolExecutionResult::tool_error(reason));
+            }
             // The lookup failed, so whether GitHub is connected is unknown.
             // Saying "connect GitHub" here sent agents working around a
             // platform outage on 2026-12-22; report the outage instead.

@@ -61,6 +61,9 @@ pub(crate) const SLACK_PLATFORM: &str = "slack";
 const SLACK_EVENT: &str = "slack_event";
 /// Routing metadata naming the surface: `pane` or `channel`.
 const SLACK_SURFACE: &str = "slack_surface";
+/// Routing metadata: this channel message gets its thread's own session
+/// (`keeps_channels_apart`).
+const SLACK_APART: &str = "slack_apart";
 /// Delivery target extra naming the surface a turn answers in.
 pub(crate) const TARGET_SURFACE: &str = "slack_surface";
 
@@ -104,6 +107,30 @@ impl SlackHostDriver {
 
     fn surface(&self, channel_type: Option<&str>, channel: &str) -> SlackSurface {
         classify_surface(self.config.agent_surface_enabled, channel_type, channel)
+    }
+
+    /// Whether what a person writes in a channel stays out of their direct
+    /// messages' session.
+    ///
+    /// Decision (2026-12-30): a `per_user` session spanned both, so an agent
+    /// with things of the person's own answered a channel question in their
+    /// DM (seen live), and could repeat in a channel what it read for them in
+    /// private. For such agents the DM keeps the `slack:user:` session, with
+    /// its schedules, and each channel thread gets one of its own.
+    /// THREAT[TM-AUTHZ-031].
+    async fn keeps_channels_apart(&self) -> bool {
+        if self.config.session_strategy != SessionBinding::Requester {
+            return false;
+        }
+        crate::domains::data_plane::personal::person_bound(
+            &self.state.db,
+            self.context.agent_internal_id,
+        )
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "could not read whether the agent is personal; keeping the channel apart");
+            true
+        })
     }
 
     async fn evidence(&self, evidence: DeliveryEvidence) {
@@ -335,6 +362,10 @@ impl SlackHostDriver {
                 everruns_core::channel_runtime::CONVERSATION_PRIVATE.into(),
                 "true".into(),
             );
+        } else if surface == SlackSurface::Channel && self.keeps_channels_apart().await {
+            inbound
+                .routing_metadata
+                .insert(SLACK_APART.into(), "true".into());
         }
         let mut reply_to = DeliveryTarget::new(
             channel,
@@ -572,6 +603,9 @@ impl ChannelDriver for SlackHostDriver {
     }
 
     fn binding(&self, route: &InboundRoute, configured: SessionBinding) -> SessionBinding {
+        if route.routing_metadata.contains_key(SLACK_APART) {
+            return SessionBinding::Thread;
+        }
         match route
             .routing_metadata
             .get(SLACK_SURFACE)

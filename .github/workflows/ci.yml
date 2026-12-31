@@ -244,6 +244,7 @@ jobs:
               - 'examples/incident-commander-agent/**'
               - 'examples/coding-cli/**'
               - 'examples/bashkit-repo-agent/**'
+              - 'examples/personal-agent/**'
               - 'examples/code-mode-mcp-agent/**'
               - 'examples/foreman-agent/**'
               - 'examples/framework-cli-host/**'
@@ -1086,7 +1087,7 @@ jobs:
           cargo test -p everruns-support-agent -p everruns-coding-review-agent \
             -p everruns-research-agent -p everruns-incident-commander-agent \
             -p everruns-framework-support-agent -p everruns-bashkit-repo-agent \
-            -p everruns-code-mode-mcp-agent \
+            -p everruns-code-mode-mcp-agent -p everruns-personal-agent \
             -p everruns-foreman-agent -p everruns-example-demo \
             -p everruns-agentd -p everruns-agentd-testkit -p everruns-edge --message-format=json \
             -- --test-threads=1 \

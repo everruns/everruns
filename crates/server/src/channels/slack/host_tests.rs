@@ -682,6 +682,31 @@ async fn a_top_level_dm_is_answered_in_the_dm_and_a_thread_keeps_its_thread() {
     );
 }
 
+/// THREAT[TM-AUTHZ-031]: what an agent with things of the person's own reads
+/// for them in their DM stays out of the channels they also write in.
+#[tokio::test]
+async fn a_personal_agent_keeps_the_dm_apart_from_channels() {
+    let slack = Slack::new(slack_config(SessionBinding::Requester)).await;
+    let session = async |body: Value| session_of(&slack.send(body).await.unwrap());
+    // Any other `per_user` agent has one session per person, as before.
+    let everywhere = session(pane_message("1.0")).await;
+    assert_eq!(session(message("C1", "2.0", None)).await, everywhere);
+
+    slack
+        .db
+        .set_agent_capabilities(
+            slack.context.agent_internal_id,
+            vec![("self_setup".into(), 0, json!({}))],
+        )
+        .await
+        .unwrap();
+    assert_eq!(session(pane_message("3.0")).await, everywhere);
+    let asked = session(message("C1", "4.0", None)).await;
+    assert_ne!(asked, everywhere);
+    assert_eq!(session(message("C1", "5.0", Some("4.0"))).await, asked);
+    assert_eq!(slack.bound("slack:thread:4.0").await, Some(asked));
+}
+
 fn reaction(event_type: &str, user: &str, ts: &str, name: &str) -> Value {
     json!({
         "type": "event_callback",

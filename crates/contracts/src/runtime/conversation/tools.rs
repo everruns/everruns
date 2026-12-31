@@ -130,7 +130,7 @@ pub fn sent_message(
         return None;
     }
     let message_id = serde_json::from_value(result.get("message_id")?.clone()).ok()?;
-    let text = send_message_text(arguments)?.to_owned();
+    let text = without_citation_marks(send_message_text(arguments)?);
     // The result lists the paths the tool actually read, in send order.
     let files = result
         .get("files")
@@ -162,6 +162,28 @@ pub fn send_message_text(arguments: &Value) -> Option<&str> {
         .get("message")
         .or_else(|| arguments.get("text"))
         .and_then(Value::as_str)
+}
+
+/// `text` without the source markers OpenAI models write after something they
+/// read: `cite`, a separator and source ids between two private-use
+/// characters. The API turns them into annotations in an answer, but leaves
+/// them as they are in a tool's arguments, where the person would read them
+/// (Slack shows the characters as `:ship:` and `:walking:`).
+fn without_citation_marks(text: &str) -> String {
+    const OPEN: char = '\u{e200}';
+    const CLOSE: char = '\u{e201}';
+    let mut kept = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open) = rest.find(OPEN) {
+        let Some(length) = rest[open..].find(CLOSE) else {
+            break;
+        };
+        // The space before a marker goes with it.
+        kept.push_str(rest[..open].trim_end_matches(' '));
+        rest = &rest[open + length + CLOSE.len_utf8()..];
+    }
+    kept.push_str(rest);
+    kept
 }
 
 #[derive(Deserialize)]
@@ -267,7 +289,10 @@ impl Tool for SendMessageTool {
         context: &ToolContext,
     ) -> ToolExecutionResult {
         let args = match serde_json::from_value::<SendArguments>(arguments) {
-            Ok(args) => args,
+            Ok(args) => SendArguments {
+                text: without_citation_marks(&args.text),
+                ..args
+            },
             Err(error) => {
                 return ToolExecutionResult::tool_error(format!(
                     "Invalid send_message arguments: {error}"

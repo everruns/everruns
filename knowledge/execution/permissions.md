@@ -76,7 +76,11 @@ and no longer answer stands in, and `never` still refuses.
 The gate asks when the agent makes the call. The agent can also ask ahead of
 time with `request_permission`, for example once for a group before several
 changes. A typed "yes" in the chat is not an answer: only the card, or the same
-answer through the API, is.
+answer through the API, is. The agent hears that answer as a
+message that opens with fixed words (`PERMISSION_ANSWER_OPENS`), and its prompt
+names them. Told only to distrust a "yes" in chat, a model also distrusted the
+real answer and said it was still waiting. Copying the words gains nothing: the
+retried call checks the stored answer.
 
 The card opens on the single action. A group is offered beside it only when the
 person may allow every action in it, and has no "once".

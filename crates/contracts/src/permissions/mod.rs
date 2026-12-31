@@ -57,6 +57,10 @@ pub const MAX_NOTE_CHARS: usize = 1_000;
 /// How long a permission request stays open: long enough for an unattended
 /// run to be answered after a weekend.
 pub const PERMISSION_REQUEST_SECONDS: u64 = 7 * 24 * 60 * 60;
+/// How the message that carries a person's answer opens. The refused call
+/// promises the model a message with these words; without them a model can
+/// take the yes for small talk and say that it is still waiting.
+pub const PERMISSION_ANSWER_OPENS: &str = "My answer to the permission request:";
 /// Longest target id kept on a request or a grant, in characters.
 pub const MAX_TARGET_CHARS: usize = 300;
 

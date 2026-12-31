@@ -144,29 +144,39 @@ pub(crate) fn sign_in_card(
     let (text, label) = match subject {
         ConnectionPromptSubject::Agent => (
             format!(
-                "*{server}* needs to be signed in again before the agent can use it. Someone \
+                "{server} needs to be signed in again before the agent can use it. Someone \
                  who manages this agent can do it in Everruns."
             ),
             "Sign in again",
         ),
         ConnectionPromptSubject::User => (
             format!(
-                "*{server}* is not connected for you. Connect your own account in Everruns, \
+                "{server} is not connected for you. Connect your own account in Everruns, \
                  then ask again."
             ),
             "Connect account",
         ),
     };
+    // ChannelKit's buttons open https pages only. A local install's address
+    // goes in the text, so the person still gets one.
+    let (text, url) = match url.starts_with("https://") {
+        true => (text, Some(url)),
+        false => (format!("{text} {url}"), None),
+    };
     channelkit_slack::SlackCard {
         title: None,
         text: everruns_integrations::slack_channel::markdown::neutralize_broadcasts(&text)
             .into_owned(),
-        actions: vec![channelkit_slack::SlackButton {
-            action_id: "open_sign_in".into(),
-            label: label.into(),
-            value: None,
-            url: Some(url),
-        }],
+        // The section is plain text: no Markdown in it.
+        actions: url
+            .into_iter()
+            .map(|url| channelkit_slack::SlackButton {
+                action_id: "open_sign_in".into(),
+                label: label.into(),
+                value: None,
+                url: Some(url),
+            })
+            .collect(),
     }
 }
 
@@ -449,7 +459,7 @@ mod tests {
             ConnectionPromptSubject::Agent,
             "https://app.example/agents/agent_1?tab=mcp".into(),
         );
-        assert!(agent.text.contains("*Linear* needs to be signed in again"));
+        assert!(agent.text.starts_with("Linear needs to be signed in again"));
         assert!(agent.text.contains("Someone who manages this agent"));
         assert_eq!(agent.actions[0].label, "Sign in again");
         assert_eq!(
@@ -464,6 +474,20 @@ mod tests {
         assert!(person.text.contains("is not connected for you"));
         assert_eq!(person.actions[0].label, "Connect account");
         assert!(!person.text.contains("<!channel>"), "{}", person.text);
+        // A local install has no https address for a button.
+        let local = sign_in_card(
+            "Notes",
+            ConnectionPromptSubject::User,
+            "http://localhost:9300/settings/connections".into(),
+        );
+        assert!(local.actions.is_empty());
+        assert!(
+            local
+                .text
+                .ends_with("http://localhost:9300/settings/connections"),
+            "{}",
+            local.text
+        );
     }
 
     #[test]

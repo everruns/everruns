@@ -901,7 +901,17 @@ impl ConnectionRequired {
             (_, Some(url)) => format!(" at {url}"),
             (_, None) => String::new(),
         };
-        format!("This tool did not run: its {what} is not set up. {who}{at}, then try again.")
+        // Without this the model reports that signing in from the chat failed,
+        // right above the button.
+        let button = match self.subject {
+            Some(ConnectionRequiredSubject::User) if mcp => {
+                " Where the chat can show one, a Connect button for it appears next to your reply."
+            }
+            _ => "",
+        };
+        format!(
+            "This tool did not run: its {what} is not set up. {who}{at}, then try again.{button}"
+        )
     }
 }
 

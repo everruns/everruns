@@ -61,3 +61,4 @@ __pycache__/
 
 # Local shard fleets (scripts/agentd/fleet.py)
 /.shard/
+/people/

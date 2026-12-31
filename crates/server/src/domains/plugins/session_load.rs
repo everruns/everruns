@@ -69,25 +69,51 @@ impl Command for WorkerPluginsCall {
     async fn execute(self, ctx: &Ctx) -> Result<Value, CommandError> {
         let session_id =
             crate::domains::session_storage::queries::parse_owned_session_id(&self.session_id)?;
-        let session = crate::domains::sessions::SessionService::new(ctx.db.clone())
-            .get(&ctx.caller, session_id.uuid(), None)
-            .await
-            .map_err(CommandError::internal)?
-            .ok_or_else(|| CommandError::not_found("Session"))?;
-        let resolved = crate::worker_link::platform_command_surface::session_capabilities(
-            &ctx.db,
-            ctx.capability_service.registry(),
-            ctx.org_id(),
-            &session,
-        )
-        .await
-        .map_err(CommandError::internal)?;
-        let provided = PluginEnvironment::provided_by(resolved.iter().map(|c| c.capability_id()));
+        let provided = provided(ctx, session_id).await?;
         match self.call {
             PluginsCall::Search { query } => search(ctx, session_id, provided, &query).await,
             PluginsCall::Load { name } => load(ctx, session_id, provided, &name).await,
         }
     }
+}
+
+/// The environment the session's agent provides, resolved exactly as its
+/// runtime resolves its capabilities.
+async fn provided(ctx: &Ctx, session: SessionId) -> Result<PluginEnvironment, CommandError> {
+    let session = crate::domains::sessions::SessionService::new(ctx.db.clone())
+        .get(&ctx.caller, session.uuid(), None)
+        .await
+        .map_err(CommandError::internal)?
+        .ok_or_else(|| CommandError::not_found("Session"))?;
+    let resolved = crate::worker_link::platform_command_surface::session_capabilities(
+        &ctx.db,
+        ctx.capability_service.registry(),
+        ctx.org_id(),
+        &session,
+    )
+    .await
+    .map_err(CommandError::internal)?;
+    Ok(PluginEnvironment::provided_by(
+        resolved.iter().map(|c| c.capability_id()),
+    ))
+}
+
+/// The plugins a person may add to the agent `session` runs, for `self_setup`.
+pub(crate) async fn find(
+    ctx: &Ctx,
+    session: SessionId,
+    query: &str,
+) -> Result<Value, CommandError> {
+    search(ctx, session, provided(ctx, session).await?, query).await
+}
+
+/// The approved plugin `name`, ready to run on the agent `session` runs.
+pub(crate) async fn ready(
+    ctx: &Ctx,
+    session: SessionId,
+    name: &str,
+) -> Result<PluginInstallRow, CommandError> {
+    loadable(ctx, provided(ctx, session).await?, name).await
 }
 
 fn matches(query: &str, fields: &[Option<&str>]) -> bool {
@@ -225,12 +251,13 @@ async fn search(
     }))
 }
 
-async fn load(
+/// The approved plugin `name`, or why it cannot run on an agent that provides
+/// `provided`.
+async fn loadable(
     ctx: &Ctx,
-    session: SessionId,
     provided: PluginEnvironment,
     name: &str,
-) -> Result<Value, CommandError> {
+) -> Result<PluginInstallRow, CommandError> {
     let install = ctx
         .db
         .get_plugin_install_by_name(ctx.org_id(), name)
@@ -238,7 +265,7 @@ async fn load(
         .filter(|install| install.status == "active")
         .ok_or_else(|| {
             CommandError::bad_request(format!(
-                "'{name}' is not an approved plugin in this organization. Use search_plugins; a plugin that needs approval must be added by an organization admin in Settings > Plugins."
+                "'{name}' is not an approved plugin in this organization. Look it up again; a plugin that needs approval must be added by an organization admin in Settings > Plugins."
             ))
         })?;
     let requirement = q::install_requirement(&install);
@@ -260,6 +287,16 @@ async fn load(
             identity_required.join(", ")
         )));
     }
+    Ok(install)
+}
+
+async fn load(
+    ctx: &Ctx,
+    session: SessionId,
+    provided: PluginEnvironment,
+    name: &str,
+) -> Result<Value, CommandError> {
+    let install = loadable(ctx, provided, name).await?;
     let definition: everruns_core::DeclarativeCapabilityDefinition =
         serde_json::from_value(install.definition.clone())
             .map_err(|error| CommandError::internal(error.into()))?;

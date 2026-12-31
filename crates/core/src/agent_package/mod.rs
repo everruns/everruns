@@ -831,7 +831,7 @@ impl AgentPackage {
             }
             if capability.id().starts_with("skill:")
                 || capability.id().starts_with("mcp:")
-                || everruns_contracts::is_plugin_capability(capability.id())
+                || is_bare_plugin(capability)
             {
                 fail(
                     format!("capabilities[{i}]"),
@@ -1329,6 +1329,18 @@ pub fn contains_secret_or_id(value: &Value) -> bool {
     }
 }
 
+/// A plugin named by its install id alone. One that carries its definition
+/// runs from it, like a `declarative:` capability, wherever the package goes:
+/// that is how the platform's compiled agents bring their plugins to a data
+/// plane.
+fn is_bare_plugin(capability: &everruns_contracts::CapabilityRef) -> bool {
+    everruns_contracts::is_plugin_capability(capability.capability_id())
+        && serde_json::from_value::<crate::capabilities::DeclarativeCapabilityDefinition>(
+            capability.config_value().clone(),
+        )
+        .is_err()
+}
+
 /// Replace credential-bearing headers and environment values with explicit
 /// requirements. Literal credentials never leave a host through package export.
 pub fn redact_mcp(servers: &ScopedMcpServers) -> ScopedMcpServers {
@@ -1437,5 +1449,21 @@ mod tests {
         let value = serde_json::to_value(manifest).unwrap();
         assert_eq!(value["sandbox_policy"], json!({"mode": "fixed"}));
         assert!(value.get("environments").is_none());
+    }
+
+    #[test]
+    fn a_plugin_needs_its_definition_not_only_its_install_id() {
+        let package = |config: serde_json::Value| {
+            let manifest = json!({
+                "schema_version": 1,
+                "name": "worker",
+                "instructions": "Work carefully.",
+                "capabilities": [{ "ref": "plugin:plugin_a", "config": config }],
+            });
+            super::AgentPackage::parse(&manifest.to_string(), super::Format::Json)
+        };
+        let refused = package(json!({})).unwrap_err().to_string();
+        assert!(refused.contains("installed resource IDs"), "{refused}");
+        package(json!({ "name": "stend", "description": "Publish pages." })).unwrap();
     }
 }

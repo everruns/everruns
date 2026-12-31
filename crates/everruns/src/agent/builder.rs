@@ -499,7 +499,8 @@ impl AgentBuilder {
     ///
     /// Reading and compilation happen immediately so invalid or unsafe plugin
     /// input fails before the agent is built. Non-fatal warnings are available
-    /// from [`Session::inspect`](crate::Session::inspect). Plugins contribute
+    /// from [`Session::inspect`](crate::Session::inspect). The agent reads a
+    /// plugin's skills with the `skills` capability. Plugins contribute
     /// instructions and capabilities, so select the directory from trusted
     /// application configuration rather than model or request input.
     pub fn plugin(mut self, path: impl AsRef<Path>) -> Result<Self, crate::PluginError> {

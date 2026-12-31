@@ -1,0 +1,12 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "release-notes",
+  "version": "0.1.0",
+  "description": "Turn a list of changes into release notes people want to read.",
+  "license": "MIT",
+  "extensions": {
+    "com.everruns": {
+      "environment": "conversation"
+    }
+  }
+}
