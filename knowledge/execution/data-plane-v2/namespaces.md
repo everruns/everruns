@@ -141,5 +141,7 @@ controller can have.
 The namespace API shipped first, beside the private protocol. Then the control
 plane moved to it and the hosted nodes serve the install API; then the private
 `/dp/v1` org routes are deleted. The install keeps its internal link to its
-own nodes (feed intake, allowances), which never leaves the install. Moves,
+own nodes (feed intake, allowances), which never leaves the install: since
+2026-12-31 those routes are `/install/v1/...`, the server serves none of
+them, and a node takes `AGENTD_CONTROL_PLANE` only with `AGENTD_INSTALL`. Moves,
 reconcile and operator commands still use the old admin routes until then.

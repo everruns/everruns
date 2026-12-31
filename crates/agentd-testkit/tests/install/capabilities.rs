@@ -30,12 +30,12 @@ async fn standalone_discovery_keeps_link_auth_and_negotiates_implemented_protoco
             key,
             http: reqwest::Client::new(),
         };
-        for path in ["/dp/v1/capabilities", dp::FEED_MUTABLE_PATH] {
+        for path in [dp::CAPABILITIES_PATH, dp::FEED_MUTABLE_PATH] {
             assert_eq!(unauthorized.call(Method::GET, path, None).await.0, 401);
         }
         assert_eq!(
             unauthorized
-                .call(Method::POST, "/dp/v1/feed/health", Some(json!({})))
+                .call(Method::POST, dp::FEED_HEALTH_PATH, Some(json!({})))
                 .await
                 .0,
             401
@@ -44,12 +44,12 @@ async fn standalone_discovery_keeps_link_auth_and_negotiates_implemented_protoco
     // The public listener does not serve the link's routes at all.
     assert_eq!(
         public
-            .call(Method::GET, "/dp/v1/capabilities", None)
+            .call(Method::GET, dp::CAPABILITIES_PATH, None)
             .await
             .0,
         404
     );
-    let (status, value) = fleet.call(Method::GET, "/dp/v1/capabilities", None).await;
+    let (status, value) = fleet.call(Method::GET, dp::CAPABILITIES_PATH, None).await;
     assert_eq!(status, 200, "{value}");
     let discovery: dp::LinkCapabilities = serde_json::from_value(value).unwrap();
     for feature in [
@@ -69,7 +69,7 @@ async fn standalone_discovery_keeps_link_auth_and_negotiates_implemented_protoco
     assert!(mutable.supports(dp::FEED_MUTABLE));
     assert!(mutable.supports(dp::FEED_MUTABLE_RECOVERY));
     assert!(mutable.supports(dp::FEED_HEALTH_PARTS));
-    for path in ["/dp/v1/feed", dp::FEED_MUTABLE_PATH] {
+    for path in [dp::FEED_PATH, dp::FEED_MUTABLE_PATH] {
         let (status, ack) = fleet
             .call(
                 Method::POST,
@@ -171,7 +171,7 @@ async fn standalone_large_health_finalization_requires_its_durable_exact_archive
     // A syntactically valid finalize cannot discard the Raft source before its
     // population has reached the durable archive, even with the link token.
     let (status, response) = fleet
-        .call(Method::POST, "/dp/v1/feed/health", Some(send(&finalize)))
+        .call(Method::POST, dp::FEED_HEALTH_PATH, Some(send(&finalize)))
         .await;
     assert_eq!(status, 409, "{response}");
     let store = served.install.store.as_ref().unwrap();
@@ -193,11 +193,11 @@ async fn standalone_large_health_finalization_requires_its_durable_exact_archive
         let mut invalid = request.clone();
         invalid.part_sha256 = Some("0".repeat(64));
         let (status, value) = fleet
-            .call(Method::POST, "/dp/v1/feed/health", Some(send(&invalid)))
+            .call(Method::POST, dp::FEED_HEALTH_PATH, Some(send(&invalid)))
             .await;
         assert_eq!(status, 400, "{value}");
         let (status, value) = fleet
-            .call(Method::POST, "/dp/v1/feed/health", Some(send(&request)))
+            .call(Method::POST, dp::FEED_HEALTH_PATH, Some(send(&request)))
             .await;
         assert_eq!(status, 200, "{value}");
         let ack: dp::FeedHealthPartAck = serde_json::from_value(value).unwrap();
@@ -213,7 +213,7 @@ async fn standalone_large_health_finalization_requires_its_durable_exact_archive
     let (status, value) = fleet
         .call(
             Method::POST,
-            "/dp/v1/feed/health",
+            dp::FEED_HEALTH_PATH,
             Some(send(&wrong_header)),
         )
         .await;
@@ -221,12 +221,12 @@ async fn standalone_large_health_finalization_requires_its_durable_exact_archive
     let mut wrong = finalize.clone();
     wrong.population_sha256 = "0".repeat(64);
     let (status, value) = fleet
-        .call(Method::POST, "/dp/v1/feed/health", Some(send(&wrong)))
+        .call(Method::POST, dp::FEED_HEALTH_PATH, Some(send(&wrong)))
         .await;
     assert_eq!(status, 409, "{value}");
     for _ in 0..2 {
         let (status, value) = fleet
-            .call(Method::POST, "/dp/v1/feed/health", Some(send(&finalize)))
+            .call(Method::POST, dp::FEED_HEALTH_PATH, Some(send(&finalize)))
             .await;
         assert_eq!(status, 200, "{value}");
         let ack: dp::FeedHealthPartAck = serde_json::from_value(value).unwrap();
@@ -248,7 +248,7 @@ async fn standalone_health_intake_rejects_excess_bodies_and_recovers_after_disco
     .unwrap();
     let internal = std::fs::read_to_string(data.path().join("internal.addr")).unwrap();
     let token = std::fs::read_to_string(data.path().join("fleet.token")).unwrap();
-    let url = format!("http://{}/dp/v1/feed/health", internal.trim());
+    let url = format!("http://{}/install/v1/feed/health", internal.trim());
     let http = reqwest::Client::new();
     let malformed = http
         .post(&url)
@@ -274,7 +274,7 @@ async fn standalone_health_intake_rejects_excess_bodies_and_recovers_after_disco
             .await
             .unwrap();
         socket.write_all(format!(
-            "POST /dp/v1/feed/health HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: 1024\r\nExpect: 100-continue\r\n\r\n", internal.trim(), token.trim()
+            "POST /install/v1/feed/health HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: 1024\r\nExpect: 100-continue\r\n\r\n", internal.trim(), token.trim()
         ).as_bytes()).await.unwrap();
         // Hyper sends Continue only once the authenticated handler polls the
         // body. This observes actual admission without a test-only gate.

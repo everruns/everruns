@@ -92,7 +92,10 @@ pub struct RecordedCostSourceRow {
 /// A closed span of a sandbox running, not yet in the usage record.
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct SandboxSpanRow {
-    pub transition_id: i64,
+    /// What the usage record names it by: `sandbox_span` and its transition,
+    /// or `sandbox_lease` and the lease of a box a data plane ran.
+    pub source_type: String,
+    pub source_id: String,
     pub org_id: i64,
     pub sandbox_id: Uuid,
     pub session_id: Option<Uuid>,
@@ -609,8 +612,8 @@ impl StorageBackend {
         .await?)
     }
 
-    /// Closed spans of sandboxes running (`ready`) that the usage record
-    /// does not have yet, oldest first.
+    /// Closed spans of sandboxes running (`ready`), and released boxes of data
+    /// planes, that the usage record does not have yet, oldest first.
     pub async fn unmetered_sandbox_spans(&self, limit: i64) -> Result<Vec<SandboxSpanRow>> {
         Ok(sqlx::query_as(
             r#"
@@ -620,7 +623,7 @@ impl StorageBackend {
                 FROM sandbox_state_transitions tr
                 WHERE tr.at > now() - interval '35 days'
             )
-            SELECT t.id AS transition_id, t.org_id, t.sandbox_id, s.session_id, s.agent_id,
+            SELECT 'sandbox_span' AS source_type, t.id::text AS source_id, t.org_id, t.sandbox_id, s.session_id, s.agent_id,
                    s.provider, s.profile_name, s.profile_snapshot->'target'->'options' AS options,
                    t.at AS start_at, t.next_at AS end_at,
                    sandbox_runtime_unverified(t.org_id, t.sandbox_id, t.generation, t.next_at) AS runtime_unverified
@@ -631,7 +634,20 @@ impl StorageBackend {
                   SELECT 1 FROM usage_journal j
                   WHERE j.org_id = t.org_id AND j.source_type = 'sandbox_span' AND j.source_id = t.id::text
               )
-            ORDER BY t.at
+            UNION ALL
+            SELECT 'sandbox_lease', r.lease_id::text, r.org_id, r.sandbox_id, s.session_id, s.agent_id,
+                   s.provider, s.profile_name, s.profile_snapshot->'target'->'options',
+                   r.started_at, r.ended_at, false
+            FROM sandbox_lease_runs r
+            JOIN sandboxes s ON s.id = r.sandbox_id AND s.org_id = r.org_id
+            WHERE r.status = 'released' AND r.ended_at > r.started_at
+              AND r.started_at > now() - interval '35 days'
+              AND r.ended_at < now() - interval '5 minutes'
+              AND NOT EXISTS (
+                  SELECT 1 FROM usage_journal j
+                  WHERE j.org_id = r.org_id AND j.source_type = 'sandbox_lease' AND j.source_id = r.lease_id::text
+              )
+            ORDER BY start_at
             LIMIT $1
             "#,
         )

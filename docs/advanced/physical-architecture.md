@@ -98,7 +98,7 @@ One image, `ghcr.io/everruns/agentd`, runs the three data plane roles:
 
 Add shards for more sessions; nothing on a turn's path crosses shards. What agentd promises about committed writes, how much a failure can cost with one or three nodes per shard, and how to watch, check and restore it are on [Data plane (agentd)](/agentd/operations/).
 
-The API server and agentd share two values, `EVERRUNS_DP_TOKEN` and `EVERRUNS_DP_KEY`: the token authenticates the link (`/dp/v1`) and the key wraps the secrets the API server pushes. Without the token the API server refuses every data plane call. See [Environment Variables](/sre/environment-variables/#data-plane-v2).
+The API server and agentd share two values, `EVERRUNS_DP_TOKEN` and `EVERRUNS_DP_KEY`: the token authenticates the API server to agentd's namespace API and stream (`/v1/namespaces`, `/v1/stream`) and the key wraps the secrets the API server pushes. Without the token agentd refuses the API server's calls. See [Environment Variables](/sre/environment-variables/#data-plane-v2).
 
 ## Background jobs
 
@@ -117,7 +117,7 @@ A reverse proxy (or platform ingress that enforces the same routes) is mandatory
 | `/health` | API server | Health check target |
 | Everything else | UI | If UI is deployed; otherwise 404 |
 
-TLS terminates at the proxy. The shard and executor ports and the `/dp/v1` link stay on the private network: never expose them publicly. See [`local/Caddyfile`](https://github.com/everruns/everruns/blob/main/local/Caddyfile) and [`infra/docker-compose/docker-compose.yaml`](https://github.com/everruns/everruns/blob/main/infra/docker-compose/docker-compose.yaml) for working configurations.
+TLS terminates at the proxy. The shard and executor ports, and agentd's namespace API and stream, stay on the private network: never expose them publicly. See [`local/Caddyfile`](https://github.com/everruns/everruns/blob/main/local/Caddyfile) and [`infra/docker-compose/docker-compose.yaml`](https://github.com/everruns/everruns/blob/main/infra/docker-compose/docker-compose.yaml) for working configurations.
 
 ## Outbound traffic
 

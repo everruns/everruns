@@ -1,5 +1,5 @@
-//! The control plane's side of `/dp/v1` (data plane v2 step 7,
-//! knowledge/execution/data-plane-v2/cp-dp-protocol.md): this server is the
+//! The control plane's side of agentd (namespace API pushes, `/v1/stream`
+//! reads; knowledge/execution/data-plane-v2/cp-dp-protocol.md): this server is the
 //! control plane of the orgs it puts on a data plane.
 //!
 //! Decisions:
@@ -59,7 +59,6 @@ pub mod dreaming;
 pub mod event_tap;
 pub mod feed;
 pub(crate) mod feed_custody;
-pub mod feed_health;
 mod feed_page;
 pub mod feed_worker;
 pub mod follow;

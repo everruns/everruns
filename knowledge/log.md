@@ -6,6 +6,10 @@
   get an MCP tool's structured result. Bound credentials are redacted there too, TM-TOOL-029.
 - [File system tools](execution/capabilities.md#filesystem): `write_file` replaces a file with content
   only when given its current hash.
+- [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md#endpoints): the server serves no
+  `/dp/v1` routes. Nodes deliver feed, Health and spend questions to their own install on
+  cluster-internal `/install/v1` routes, and a node takes `AGENTD_CONTROL_PLANE` only with
+  `AGENTD_INSTALL`. TM-API-034 retired; TM-DOS-062 and TM-AUTH-042 updated.
 
 ## 2026-12-30
 

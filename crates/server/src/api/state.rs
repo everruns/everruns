@@ -32,7 +32,7 @@ pub struct ApiState {
     pub auth: AuthState,
     template: Arc<Ctx>,
     /// Built once with the link settings and a pooled HTTP client; every
-    /// `/dp/v1` request and injected call shares this context.
+    /// agentd request and injected call shares this context.
     data_plane: Result<Arc<ControlPlane>, String>,
     /// The platform's outbound egress, for deliveries the control plane
     /// makes itself (a v2 task's webhooks); none in a basic state.

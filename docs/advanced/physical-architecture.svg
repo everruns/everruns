@@ -112,7 +112,7 @@
   <line x1="528" y1="320" x2="572" y2="320" stroke="#0A1636" stroke-width="1.5"/>
   <polygon points="580,320 572,316 572,324" fill="#0A1636"/>
   <polygon points="520,320 528,316 528,324" fill="#0A1636"/>
-  <text x="550" y="311" text-anchor="middle" class="arrow-label">/dp/v1</text>
+  <text x="550" y="311" text-anchor="middle" class="arrow-label">/v1</text>
 
   <!-- Worker <-> CP -->
   <line x1="228" y1="300" x2="272" y2="300" stroke="#0A1636" stroke-width="1.5"/>

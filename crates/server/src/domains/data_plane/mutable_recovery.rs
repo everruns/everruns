@@ -7,16 +7,6 @@ use serde_json::json;
 pub(super) async fn boot(cp: &ControlPlane) -> anyhow::Result<String> {
     cp.db.dp_mutable_proof_boot().await
 }
-pub async fn reconcile(
-    cp: &ControlPlane,
-    org: i64,
-    expected: Option<&MutableAuthority>,
-) -> anyhow::Result<MutableAuthority> {
-    let session = expected
-        .ok_or_else(|| anyhow::anyhow!("mutable recovery needs a session"))?
-        .session;
-    reconcile_session(cp, org, session, expected).await
-}
 async fn reconcile_session(
     cp: &ControlPlane,
     org: i64,

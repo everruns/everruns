@@ -11,7 +11,7 @@
 //! - Delivered feed records are archived in the object store before the
 //!   acknowledgement leaves state (`feed/<source>/<incarnation>/...`), so a
 //!   restored control plane can ask for them again (`POST
-//!   /dp/v1/feed/replay`). An archive that fails keeps the records in
+//!   /install/v1/feed/replay`). An archive that fails keeps the records in
 //!   state; they are sent again and the control plane deduplicates them.
 //!   Batches are archived together, about one object a minute
 //!   (`feed_hold.rs`).
@@ -44,7 +44,7 @@ use crate::state::{Command, SessionState, ShardState};
 /// Where a shard's control plane is, and what to ask it for.
 #[derive(Debug, Clone)]
 pub struct ControlPlane {
-    /// Base URL serving `/dp/v1`.
+    /// Base URL serving `/install/v1`: the node's own install.
     pub url: String,
     /// This data plane's id in the control plane.
     pub data_plane: String,
@@ -53,7 +53,7 @@ pub struct ControlPlane {
     /// The most one provider call may cost, when a grant does not say.
     pub per_call_micros: i64,
     /// The link's shared secret (`AGENTD_DP_TOKEN`), sent as a bearer token
-    /// and required on the data plane's `/dp/v1`.
+    /// and required on `/install/v1`.
     pub token: Option<String>,
     /// Where the control plane's org token keys are (`AGENTD_JWKS_URL`);
     /// set, the gateway requires org tokens (`org_token`).
@@ -110,7 +110,7 @@ impl ControlPlane {
         content_length: u64,
         body: reqwest::Body,
     ) -> reqwest::RequestBuilder {
-        self.post(http, "/dp/v1/feed")
+        self.post(http, crate::dp::FEED_PATH)
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .header(reqwest::header::CONTENT_LENGTH, content_length)
             .body(body)
@@ -146,7 +146,7 @@ pub fn shard_link_token(cp: Option<&ControlPlane>) -> LinkToken {
         .map(Arc::from)
 }
 
-/// Refuse a `/dp/v1` call that lacks the link's token, when one is set.
+/// Refuse an `/install/v1` call that lacks the link's token, when one is set.
 pub async fn require_link_token(
     axum::extract::State(token): axum::extract::State<LinkToken>,
     request: axum::extract::Request,
@@ -282,7 +282,7 @@ mod tests {
     #[tokio::test]
     async fn link_token_only_accepts_authorization_bearer() {
         let app = Router::new()
-            .route("/dp/v1/test", get(|| async { StatusCode::OK }))
+            .route("/install/v1/test", get(|| async { StatusCode::OK }))
             .layer(axum::middleware::from_fn_with_state(
                 Some(Arc::<str>::from("link-secret")),
                 require_link_token,
@@ -304,7 +304,7 @@ mod tests {
                 StatusCode::UNAUTHORIZED,
             ),
         ] {
-            let mut request = axum::http::Request::builder().uri("/dp/v1/test");
+            let mut request = axum::http::Request::builder().uri("/install/v1/test");
             if let Some(value) = authorization {
                 request = request.header(axum::http::header::AUTHORIZATION, value);
             }
@@ -622,7 +622,7 @@ impl Node {
                 {
                     crate::dp::FEED_MUTABLE_PATH
                 } else {
-                    "/dp/v1/feed"
+                    crate::dp::FEED_PATH
                 },
             )
             .json(&batch)
@@ -735,7 +735,9 @@ impl Node {
                         "legacy event pointers have no immutable replay authority"
                     );
                     if !event_replay_verified {
-                        let request = self.http.get(format!("{}/dp/v1/capabilities", cp.url));
+                        let request =
+                            self.http
+                                .get(format!("{}{}", cp.url, crate::dp::CAPABILITIES_PATH));
                         let request = match &cp.token {
                             Some(token) => request.bearer_auth(token),
                             None => request,
@@ -772,7 +774,7 @@ impl Node {
                         {
                             crate::dp::FEED_MUTABLE_PATH
                         } else {
-                            "/dp/v1/feed"
+                            crate::dp::FEED_PATH
                         },
                     )
                     .json(&batch)
@@ -882,7 +884,7 @@ impl Node {
             settlements: settlements.clone(),
         };
         let grant: AllowanceGrant = cp
-            .post(&self.http, &format!("/dp/v1/tenants/{tenant}/allowances"))
+            .post(&self.http, &crate::dp::allowances_path(tenant))
             .json(&body)
             .timeout(Duration::from_secs(5))
             .send()

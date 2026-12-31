@@ -287,7 +287,7 @@ impl Node {
     ) -> anyhow::Result<()> {
         let mut discovery = self
             .http
-            .get(format!("{}/dp/v1/capabilities", cp.url))
+            .get(format!("{}{}", cp.url, crate::dp::CAPABILITIES_PATH))
             .timeout(Duration::from_secs(5));
         if let Some(token) = &cp.token {
             discovery = discovery.bearer_auth(token);
@@ -360,7 +360,7 @@ impl Node {
                 *orgs = population.orgs;
             }
             let response = cp
-                .post(&self.http, "/dp/v1/feed/health")
+                .post(&self.http, crate::dp::FEED_HEALTH_PATH)
                 .json(&part)
                 .timeout(Duration::from_secs(10))
                 .send()
@@ -382,7 +382,7 @@ impl Node {
             orgs.clear();
         }
         let response = cp
-            .post(&self.http, "/dp/v1/feed/health")
+            .post(&self.http, crate::dp::FEED_HEALTH_PATH)
             .json(&part)
             .timeout(Duration::from_secs(10))
             .send()

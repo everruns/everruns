@@ -1,14 +1,18 @@
-//! The control plane ↔ data plane protocol, `/dp/v1`.
+//! The types a cluster's nodes and its install exchange, and the records a
+//! controller reads from the install's `/v1/stream`.
 //!
-//! Both planes speak these types: the server as the control plane, and the
-//! shards of a v2 data plane. They live here, in a crate both already depend
-//! on, so the control plane never pulls in a data plane's storage.
+//! A node delivers its feed, Health and spend questions to the install it
+//! runs under (`node --install`), on the cluster-internal routes below. No
+//! controller serves or calls these routes: a controller such as the
+//! Everruns server reads the public `/v1/stream` and drives the public
+//! namespace API. The types live here, in a crate both sides already depend
+//! on, so a controller never pulls in agentd's storage.
 //!
 //! Decisions:
 //! - Readers ignore what they don't know: serde's default for fields, a
 //!   config change of an unknown kind is skipped rather than refused, and a
-//!   feed record of an unknown type reads as [`Record::Unknown`]. `/dp/v1`
-//!   evolves additively; a breaking change is `/dp/v2`.
+//!   feed record of an unknown type reads as [`Record::Unknown`]. The
+//!   routes evolve additively; a breaking change is a new prefix.
 //! - Byte fields (sealed secrets, wrapped keys) are base64 strings, so the
 //!   JSON stays readable and the types need no extra serde helpers.
 //! - Policy fields the data plane only passes on (limits, egress) stay JSON
@@ -23,8 +27,28 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// The path prefix both planes serve. The edge router never exposes it.
-pub const PREFIX: &str = "/dp/v1";
+/// The prefix of the routes a node calls on its install. Cluster-internal:
+/// behind the fleet token, never exposed by the edge router.
+///
+/// Decision: named for who serves it. These were the `/dp/v1` routes a
+/// control plane once served; since controllers read `/v1/stream` only the
+/// install answers them, and every node delivers to its own install.
+pub const PREFIX: &str = "/install/v1";
+/// Feature discovery: which of the features below the install speaks.
+pub const CAPABILITIES_PATH: &str = "/install/v1/capabilities";
+/// `POST`: a [`FeedBatch`], answered with a [`FeedAck`].
+pub const FEED_PATH: &str = "/install/v1/feed";
+/// `POST`: one [`FeedHealthPart`].
+pub const FEED_HEALTH_PATH: &str = "/install/v1/feed/health";
+/// `POST` on a node: a [`FeedReplay`] (resend archived feed).
+pub const FEED_REPLAY_PATH: &str = "/install/v1/feed/replay";
+/// `POST`: an [`AllowanceRequest`] for one tenant (route pattern).
+pub const ALLOWANCES_ROUTE: &str = "/install/v1/tenants/{tenant}/allowances";
+
+/// [`ALLOWANCES_ROUTE`] for `tenant`.
+pub fn allowances_path(tenant: &str) -> String {
+    format!("/install/v1/tenants/{tenant}/allowances")
+}
 
 /// Content-addressed immutable history manifest; authority also includes the
 /// original source, incarnation, feed index/ordinal, org, session and branch.
@@ -64,10 +88,10 @@ pub struct MutableRecoveryCall {
     pub expires_unix_ms: i64,
     pub step: Option<MutableRecoveryStep>,
 }
-pub const MUTABLE_RECONCILE_PATH: &str = "/dp/v1/feed/mutable/reconcile";
+pub const MUTABLE_RECONCILE_PATH: &str = "/install/v1/feed/mutable/reconcile";
 
-/// Optional features discovered over the authenticated `/dp/v1/capabilities`
-/// endpoint. A peer without the endpoint has the baseline `/dp/v1` contract.
+/// Optional features discovered over the authenticated [`CAPABILITIES_PATH`].
+/// A peer without the endpoint has the baseline contract.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct LinkCapabilities {
     #[serde(default)]
@@ -83,7 +107,7 @@ pub const FEED_EVENTS: &str = "feed.events";
 pub const FEED_EVENT_ESCROW: &str = "feed.event_escrow";
 pub const FEED_MUTABLE: &str = "feed.mutable_stamps";
 pub const FEED_MUTABLE_RECOVERY: &str = "feed.mutable_recovery";
-pub const FEED_MUTABLE_PATH: &str = "/dp/v1/feed/mutable";
+pub const FEED_MUTABLE_PATH: &str = "/install/v1/feed/mutable";
 pub const FEED_INGEST: &str = "feed.ingest";
 /// Bounded multipart custody of one unchanged Health primary record.
 pub const FEED_HEALTH_PARTS: &str = "feed.health_parts";
@@ -576,7 +600,7 @@ pub struct CommandStatus {
 
 // ------------------------------------------------------------ allowances
 
-/// `POST /dp/v1/tenants/{org}/allowances`. Idempotent by `request_id`.
+/// `POST` [`ALLOWANCES_ROUTE`]. Idempotent by `request_id`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AllowanceRequest {
     pub request_id: String,
@@ -620,7 +644,7 @@ pub struct AllowanceGrant {
 
 // ------------------------------------------------------------------ feed
 
-/// `POST /dp/v1/feed`. At least once.
+/// `POST` [`FEED_PATH`]. At least once.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct FeedBatch {
     pub data_plane: String,
@@ -1000,7 +1024,7 @@ pub struct FeedAck {
     pub stored_through: (u64, u32),
 }
 
-/// `POST /dp/v1/feed/health`: one bounded population part, or explicit finalize.
+/// `POST` [`FEED_HEALTH_PATH`]: one bounded population part, or explicit finalize.
 /// The header and primary position remain those of the original Raft record.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct FeedHealthPart {
@@ -1024,7 +1048,7 @@ pub struct FeedHealthPartAck {
     pub complete: bool,
 }
 
-/// `POST /dp/v1/feed/replay`: resend from the shipped log.
+/// `POST` [`FEED_REPLAY_PATH`]: resend from the shipped log.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FeedReplay {
     pub command_id: String,

@@ -39,7 +39,7 @@ Production deployment consists of these roles:
 - Optional NATS
 - Optional UI
 
-The server is the only public backend HTTP surface besides the agentd edge's session routes. agentd talks to the control plane only over the private `/dp/v1` link.
+The server is the only public backend HTTP surface besides the agentd edge's session routes. The control plane talks to agentd over its namespace API and `/v1/stream` on the private network; agentd calls the control plane only for injected capabilities.
 
 See:
 - [`knowledge/foundations/architecture.md`](../foundations/architecture.md)
@@ -145,7 +145,7 @@ Do not rewrite `/mcp` under `/api`. Do not rewrite `/.well-known/*` under `/api`
 - Exclude `text/event-stream` from response compression so events remain
   observable before stream completion
 - Preserve Host and standard forwarding headers, including `X-Request-ID` (pass through unchanged)
-- Keep the `/dp/v1` link and any custom worker gRPC listener off the public ingress path
+- Keep agentd's namespace API and stream, and any custom worker gRPC listener, off the public ingress path
 
 See [`knowledge/operations/correlation-ids.md`](correlation-ids.md) for the `X-Request-ID` contract: the server generates a UUID if the header is absent and always echoes it in the response. Stripping or rewriting it breaks client-injected request correlation.
 

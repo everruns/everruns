@@ -286,8 +286,8 @@ pub struct HistoryFloor {
     /// Load only messages after this canonical sequence.
     pub after_sequence: i64,
     /// The turn's input message. If it is not after the floor (a checkpoint
-    /// taken mid-turn covers it), assembly loads the whole history, since
-    /// the input's controls and hints are read from it.
+    /// taken mid-turn covers it), assembly loads that one message as well,
+    /// since the input's controls and hints are read from it.
     pub input_message_id: Option<MessageId>,
 }
 

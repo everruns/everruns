@@ -216,7 +216,11 @@ async fn lease_in_transaction(
             connection_id: lease.connection_id,
             lease_duration_seconds: lease.lease_duration_seconds as i32,
             lease_expires_at: lease.lease_expires_at,
-            metadata: swept_by_data_plane(lease.metadata),
+            metadata: with_shard_times(
+                swept_by_data_plane(lease.metadata),
+                lease.created_at,
+                lease.last_touched_at,
+            ),
         })
         .await?;
     Ok(())
@@ -254,6 +258,22 @@ fn swept_by_data_plane(metadata: serde_json::Value) -> serde_json::Value {
     };
     metadata.insert(SWEPT_BY.into(), serde_json::Value::from(DATA_PLANE));
     serde_json::Value::Object(metadata)
+}
+
+/// The shard's own clock for a lease: when it started and was last used. The
+/// mirrored row's columns move with every mirrored change (a cleanup claim,
+/// a late feed), so what a sandbox's running time costs is read from these
+/// (`sandbox_lease_runs`).
+fn with_shard_times(
+    mut metadata: serde_json::Value,
+    started_at: chrono::DateTime<chrono::Utc>,
+    last_used_at: chrono::DateTime<chrono::Utc>,
+) -> serde_json::Value {
+    metadata["shard"] = serde_json::json!({
+        "started_at": started_at,
+        "last_used_at": last_used_at,
+    });
+    metadata
 }
 
 #[cfg(test)]

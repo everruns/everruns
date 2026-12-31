@@ -30,7 +30,7 @@ graph TB
     Proxy -->|Sessions| Edge
 
     Worker <-->|gRPC| Server
-    Server <-->|/dp/v1| Shards
+    Server <-->|/v1 namespaces, stream| Shards
     Edge --> Shards
     Executors <--> Shards
     Shards --> Store

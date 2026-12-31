@@ -409,7 +409,7 @@ rechecks those bindings before restoring server-authored provenance. Forged JSON
 copied envelopes with another message/session/content/target and missing keys
 fail closed. Existing KEKs must remain readable for retained inputs. Ordinary
 CP clients cannot supply the reserved envelope; the public generic gateway does
-not forward caller metadata. Private `/dp/v1` and shard admissions remain link-
+not forward caller metadata. agentd's `/install/v1` and shard admissions remain link-
 authenticated operator surfaces. The opaque proof is verified even on those paths.
 
 Messages and channel-host admissions use the same placement-gated sealer, including

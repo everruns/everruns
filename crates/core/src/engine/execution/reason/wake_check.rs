@@ -8,9 +8,13 @@
 //!   gate, events and transcript are the ones a model-made call gets.
 //! - Everything is read from the history, so a turn resumed on another worker
 //!   goes on where it stopped: no call yet, call finished, or already woken.
-//! - A check counts only while its message is the turn's own input and the
-//!   newest user message. A message that joined a running turn, or that a
-//!   person answered meanwhile, reaches the model unchecked.
+//! - A check counts only for the turn's own input and the messages that
+//!   arrived with it, before the model answered. A message that joined a
+//!   running turn reaches the model unchecked, and so does the whole group
+//!   when a message without a check, such as a person's, is in it.
+//! - Schedules on the same minute fire together and share one turn, so each
+//!   message's own check runs, and the turn ends quietly only when all of them
+//!   skip. When one wakes the agent, the model is told which others did not.
 //! - A skip leaves one working note in the history. Without it, the next
 //!   wake-up of the same session would find an unanswered message and act on
 //!   it.
@@ -27,7 +31,9 @@ use everruns_contracts::runtime::events::{
     OutputMessageCompletedData, WakeCheckedData, WakeOutcome,
 };
 use everruns_contracts::runtime::saved_scripts::is_valid_script_name;
-use everruns_contracts::runtime::wake_check::{WakeCheck, WakeIf, WakeWhen};
+use everruns_contracts::runtime::wake_check::{
+    WAKE_CHECK_CALL_PREFIX, WakeCheck, WakeIf, WakeWhen, is_check_call,
+};
 use everruns_contracts::runtime_provider::ProviderEndpoint;
 use serde_json::{Value, json};
 
@@ -52,78 +58,98 @@ pub(super) async fn before_model(
     context: &ExecutionContext,
     assembled: &mut AssembledTurnContext,
 ) -> Result<Option<ReasonResult>> {
-    let Some((check, message, after)) = requested(&assembled.messages, context.input_message_id)
-    else {
+    let Some((asked, after)) = requested(&assembled.messages, context.input_message_id) else {
         return Ok(None);
     };
     let tools = assembled.turn_agent.execution_tools();
     let names: Vec<&str> = tools.iter().map(|tool| tool.name()).collect();
-    let found = match step(&check, message, after, &names, Utc::now()) {
-        Step::Woken => return Ok(None),
-        Step::Call(call) => {
-            assembled.model.provider_managed_reduction_option = None;
-            assembled.model.driver = Arc::new(OneCall {
-                call,
-                model: Arc::clone(&assembled.model.driver),
-            });
-            return Ok(None);
+    let now = Utc::now();
+    let mut found = Vec::with_capacity(asked.len());
+    for (check, message) in &asked {
+        match step(check, message, after, &names, now) {
+            Step::Woken => return Ok(None),
+            Step::Call(call) => {
+                assembled.model.provider_managed_reduction_option = None;
+                assembled.model.driver = Arc::new(OneCall {
+                    call,
+                    model: Arc::clone(&assembled.model.driver),
+                });
+                return Ok(None);
+            }
+            Step::Found(one) => found.push(one),
         }
-        Step::Found(found) => found,
-    };
-    let data = match found {
-        Found::Quiet(ref reason) => outcome(WakeOutcome::Skipped, reason.clone()),
-        Found::Broken(ref reason, _) => outcome(WakeOutcome::Failed, reason.clone()),
-        Found::Passed(ref reason, ref output) => match &check.wake_if {
-            Some(wake_if) => ask(atom, wake_if, message, output.as_deref()).await,
-            None => outcome(WakeOutcome::Woke, reason.clone()),
-        },
-    };
-    finish(atom, context, assembled, &check, data, found.output()).await
+    }
+    let mut decided = Vec::with_capacity(asked.len());
+    for ((check, message), found) in asked.iter().zip(found) {
+        let mut data = match found {
+            Found::Quiet(ref reason) => outcome(WakeOutcome::Skipped, reason.clone()),
+            Found::Broken(ref reason, _) => outcome(WakeOutcome::Failed, reason.clone()),
+            Found::Passed(ref reason, ref output) => match &check.wake_if {
+                Some(wake_if) => ask(atom, wake_if, message, output.as_deref()).await,
+                None => outcome(WakeOutcome::Woke, reason.clone()),
+            },
+        };
+        if check.hand_off && data.outcome != WakeOutcome::Skipped {
+            data.output = found
+                .output()
+                .map(|text| shortened(&text, MAX_OUTPUT_BYTES));
+        }
+        decided.push((message.id, check.hand_off, data));
+    }
+    finish(atom, context, assembled, decided).await
 }
 
-/// Record what the check decided. A skip, and a message that goes to another
-/// conversation, end the turn here.
+/// Record what each check decided. The turn ends here when every message
+/// skipped or goes to another conversation.
 async fn finish(
     atom: &ReasonAtom,
     context: &ExecutionContext,
-    assembled: &AssembledTurnContext,
-    check: &WakeCheck,
-    mut data: WakeCheckedData,
-    output: Option<String>,
+    assembled: &mut AssembledTurnContext,
+    decided: Vec<(MessageId, bool, WakeCheckedData)>,
 ) -> Result<Option<ReasonResult>> {
-    tracing::info!(
-        session_id = %context.session_id,
-        turn_id = %context.turn_id,
-        outcome = ?data.outcome,
-        score = data.score,
-        "wake check decided"
-    );
-    let ends = data.outcome == WakeOutcome::Skipped || check.hand_off;
-    let note = ends.then(|| {
-        if data.outcome == WakeOutcome::Skipped {
-            format!("Not woken: {}. Nothing to do.", data.reason)
-        } else {
-            format!("Passed on: {}.", data.reason)
-        }
-    });
-    if check.hand_off && data.outcome != WakeOutcome::Skipped {
-        data.output = output.map(|text| shortened(&text, MAX_OUTPUT_BYTES));
-    }
+    let ends = decided
+        .iter()
+        .all(|(_, hand_off, data)| *hand_off || data.outcome == WakeOutcome::Skipped);
     let events = EventContext::from_execution_context(context);
-    // The control plane acts on this event, so a turn that ends here must not
-    // end without it.
-    let recorded = atom
-        .event_emitter
-        .emit(EventRequest::new(context.session_id, events.clone(), data))
-        .await;
-    let Some(note) = note else {
+    let mut notes = Vec::with_capacity(decided.len());
+    for (id, _, data) in decided {
+        tracing::info!(
+            session_id = %context.session_id,
+            turn_id = %context.turn_id,
+            outcome = ?data.outcome,
+            score = data.score,
+            "wake check decided"
+        );
+        if data.outcome != WakeOutcome::Skipped {
+            notes.push(format!("Passed on: {}.", data.reason));
+        } else {
+            let note = format!("Not woken: {}. Nothing to do.", data.reason);
+            if !ends && let Some(message) = assembled.messages.iter_mut().find(|m| m.id == id) {
+                // Only this request's copy: the model answers another message
+                // of the group and must not act on this one.
+                message.content.push(ContentPart::Text(
+                    crate::engine::message::TextContentPart::new(format!("[{note}]")),
+                ));
+            }
+            notes.push(note);
+        }
+        // The control plane acts on this event, so a turn that ends here must
+        // not end without it.
+        let recorded = atom
+            .event_emitter
+            .emit(EventRequest::new(context.session_id, events.clone(), data))
+            .await;
         if let Err(error) = recorded {
+            if ends {
+                return Err(error);
+            }
             tracing::warn!(session_id = %context.session_id, %error, "wake check not recorded");
         }
+    }
+    if !ends {
         return Ok(None);
-    };
-    recorded?;
-    let mut message = RuntimeMessage::assistant(note);
+    }
+    let mut message = RuntimeMessage::assistant(notes.join("\n"));
     message.phase = Some(ExecutionPhase::Commentary);
     message.phase_source = Some(PhaseSource::Communication);
     atom.event_emitter
@@ -230,20 +256,25 @@ fn outcome(outcome: WakeOutcome, reason: impl Into<String>) -> WakeCheckedData {
     }
 }
 
-/// The check of the turn's own message, with that message and what followed.
-fn requested(
-    messages: &[RuntimeMessage],
-    input: MessageId,
-) -> Option<(WakeCheck, &RuntimeMessage, &[RuntimeMessage])> {
+/// The checked messages a turn answers, with what followed the first of them.
+type Requested<'a> = (Vec<(WakeCheck, &'a RuntimeMessage)>, &'a [RuntimeMessage]);
+
+/// The checks of the turn's own message and of those that arrived after it;
+/// `None` when one of them carries none.
+fn requested(messages: &[RuntimeMessage], input: MessageId) -> Option<Requested<'_>> {
     let position = messages
         .iter()
-        .rposition(|message| message.role == RuntimeMessageRole::User)?;
-    let message = &messages[position];
-    if message.id != input {
-        return None;
-    }
-    let check = WakeCheck::from_metadata(message.metadata.as_ref())?;
-    (!check.is_empty()).then_some((check, message, &messages[position + 1..]))
+        .rposition(|message| message.role == RuntimeMessageRole::User && message.id == input)?;
+    let asked = messages[position..]
+        .iter()
+        .filter(|message| message.role == RuntimeMessageRole::User)
+        .map(|message| {
+            WakeCheck::from_metadata(message.metadata.as_ref())
+                .filter(|check| !check.is_empty())
+                .map(|check| (check, message))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some((asked, &messages[position + 1..]))
 }
 
 #[derive(Debug, PartialEq)]
@@ -283,25 +314,24 @@ fn step(
     tools: &[&str],
     now: DateTime<Utc>,
 ) -> Step {
-    let id = format!("wake_check_{}", message.id.uuid().simple());
-    let made = after
+    let id = format!("{WAKE_CHECK_CALL_PREFIX}{}", message.id.uuid().simple());
+    if after
         .iter()
-        .position(|message| message.tool_calls().iter().any(|call| call.id == id));
-    let rest = made.map_or(after, |made| &after[made + 1..]);
-    if rest
-        .iter()
-        .any(|message| message.role == RuntimeMessageRole::Agent)
+        .any(|message| message.role == RuntimeMessageRole::Agent && !is_check_call(message))
     {
         return Step::Woken;
     }
-    if made.is_none() {
+    let made = after
+        .iter()
+        .any(|message| message.tool_calls().iter().any(|call| call.id == id));
+    if !made {
         return match call(check, id, tools) {
             Ok(Some(call)) => Step::Call(call),
             Ok(None) => Step::Found(Found::Passed("nothing to check first".into(), None)),
             Err(reason) => Step::Found(Found::Broken(reason, None)),
         };
     }
-    let result = rest
+    let result = after
         .iter()
         .filter_map(RuntimeMessage::tool_result_content)
         .find(|result| result.tool_call_id == id)

@@ -93,6 +93,13 @@ recorded bounds are evidence, not an invoice. Ordinary recorded pauses still
 receive resource-based estimates. Lifecycle causes may arrive shortly after the
 state transition, so the meter defers fresh closures and reconciles late evidence.
 
+A data plane runs its sandboxes itself, so their rows here never change state.
+Their time comes from the leases the shard mirrors, one per provider box: from
+the lease's start to its release, but never past one lease length after the last
+use. That bound is what makes a release that arrives late (a move, a failed
+cleanup) priceable: the shard deletes a box when its lease runs out. Boxes that
+overlap are each priced, as the provider bills them, and shown as one span.
+
 Reconciliation appends an estimate withdrawal and a matching policy-debit reversal.
 It preserves the original ledger and any host-reported charge. Only debits from a
 policy's current window restore its current balance; paused or disabled policies
