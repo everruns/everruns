@@ -1,24 +1,24 @@
 ---
 type: Test Case
-title: "TC001: Edit Agent and Harness Tags"
-description: "Verifies that agent and harness tags are edited as individual chips instead of a raw comma-separated field."
+title: "TC001: Edit Agent Tags"
+description: "Verifies that agent tags are edited as individual chips instead of a raw comma-separated field."
 tags:
   - everruns
   - test-case
   - ui
   - tag-editor
 ---
-# TC001: Edit Agent and Harness Tags
+# TC001: Edit Agent Tags
 
 ## Description
 
-Verifies that agent and harness tags are edited as individual chips instead of a raw
-comma-separated field.
+Verifies that agent tags are edited as individual chips instead of a raw comma-separated
+field. Harnesses are read-only presets without an edit page, so they are out of scope.
 
 ## Preconditions
 
 - Development stack is running.
-- At least one editable agent and one editable harness exist.
+- At least one editable agent exists.
 
 ## Test Data
 
@@ -35,8 +35,7 @@ comma-separated field.
 4. Paste the comma-separated tags and confirm each value appears as its own chip.
 5. Remove one chip and confirm the remaining chips are unchanged.
 6. Save, reopen the agent editor, and confirm the remaining tags persist as chips.
-7. Repeat steps 2–6 for an editable harness.
-8. Open an archived agent or harness and confirm its tags cannot be changed.
+7. Open an archived agent and confirm its tags cannot be changed.
 
 ## Expected Result
 
@@ -44,5 +43,5 @@ comma-separated field.
 - Enter and comma commit a typed tag; comma-separated paste creates multiple tags.
 - Duplicate and empty tags are not added.
 - Backspace from an empty input removes the final chip.
-- Saved agent and harness tags persist and render as chips when reopened.
-- Archived entities keep the tag editor read-only.
+- Saved agent tags persist and render as chips when reopened.
+- An archived agent shows its tags as plain badges without the tag editor.
