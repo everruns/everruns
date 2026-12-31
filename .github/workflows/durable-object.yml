@@ -174,4 +174,5 @@ jobs:
           path: |
             /tmp/everruns-cloudflare-qualification.*/proof.jsonl
             /tmp/everruns-cloudflare-qualification.*/cleanup.log
+            /tmp/everruns-cloudflare-qualification.*/worker.log
           if-no-files-found: ignore

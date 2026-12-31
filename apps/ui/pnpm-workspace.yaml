@@ -8,17 +8,16 @@ overrides:
   # deps, jest tooling).
   hono: 4.13.26
   '@hono/node-server': 2.1.8
-  # glob 14.0.6 is the first release outside GHSA-c6wh-w8c3-cv3g and
-  # GHSA-qxr8-q827-836c (glob <= 14.0.5), both covering the ignore-pattern
+  # glob 15.0.5 is the first release outside GHSA-ph72-6qx5-m2gq
+  # (10.4.0..15.0.4), GHSA-c2rc-mfgr-7g6v (14.0.0..14.0.8) and
+  # GHSA-hp5p-9wvv-f553 (14.0.6..14.0.7), all covering the ignore-pattern
   # handling; transitive via jest tooling and test-exclude.
-  'glob@>=9.0.0 <=14.0.5': 14.0.6
-  # minimatch 11.0.10 is the first release outside GHSA-c859-jr93-m5j4
-  # (escape() matches more or less than its literal, 7.4.0..11.0.7),
-  # GHSA-cf2h-pxjq-68xw (quadratic mergeRows compile time, 11.0.0..11.0.6) and
-  # GHSA-hqmv-qgp3-jx75 (pattern-cache memory exhaustion, 11.0.3..11.0.7);
-  # 11.0.8 is inside GHSA-3924-r96c-gp9w (proto-key cache bypass, 11.0.6..11.0.9).
-  # Transitive via glob, test-exclude and the MCP SDK.
-  'minimatch@>=7.0.0 <11.0.10': 11.0.10
+  'glob@>=9.0.0 <15.0.5': 15.0.5
+  # minimatch 11.0.25 is the first release outside GHSA-p9q2-3w37-w9wr
+  # (superlinear mergeRows compile time, 11.0.0..11.0.24); it also covers the
+  # cache-key fixes from 11.0.11 and 11.0.12 (GHSA-2mvf-44v5-7m6v,
+  # GHSA-49wm-jrhm-7jr8). Transitive via glob, test-exclude and the MCP SDK.
+  'minimatch@>=7.0.0 <11.0.25': 11.0.25
   zod: 4.6.7
   source-map-js: 1.2.2
   # parse5 8.1.1 is the first release outside GHSA-wp8c-jm64-5g84
@@ -55,13 +54,15 @@ overrides:
   # CopilotKit uses the stable Map/Marker/Popup API; force the sanitizer fix
   # across its optional map peer as well as the shared renderer dependency.
   maplibre-gl: 6.4.1
-  js-yaml: 4.3.2
+  js-yaml: 4.3.3
   nanoid: 3.3.18
   postcss: 8.5.23
   prismjs: 1.30.0
   sharp: 0.35.5
   uuid: 11.1.1
-  ws: ^8.21.0
+  # ws 8.23.2 is the first release outside GHSA-rx28-c24h-x234 and
+  # GHSA-w7p6-25gg-jppr; 8.23.0 already covered GHSA-37g9-w4hg-h9qr.
+  ws: ^8.23.2
 onlyBuiltDependencies:
   - '@tailwindcss/oxide'
   - esbuild
@@ -78,12 +79,10 @@ minimumReleaseAgeExclude:
   - "maplibre-gl@6.4.1"
   - "body-parser@2.4.0"
   - "fast-uri@3.1.9"
-  # minimatch 11.0.10 is the first release outside GHSA-c859-jr93-m5j4
-  # (escape() matches more or less than its literal, 7.4.0..11.0.7),
-  # GHSA-cf2h-pxjq-68xw (quadratic mergeRows compile time, 11.0.0..11.0.6) and
-  # GHSA-hqmv-qgp3-jx75 (pattern-cache memory exhaustion, 11.0.3..11.0.7);
-  # 11.0.8 is inside GHSA-3924-r96c-gp9w (proto-key cache bypass, 11.0.6..11.0.9).
-  - "minimatch@11.0.10"
+  # Security fix published inside the age window (see the override above), and
+  # the exact release of its own matcher package that it requires.
+  - "minimatch@11.0.25"
+  - "@isaacs/nonrecursive-glob-match@1.1.13"
   # A2UI 1.0 standard catalog selected for shared chat rendering.
   - "@copilotkit/a2ui-renderer@1.83.0"
   - "@copilotkit/core@1.83.0"
@@ -106,7 +105,8 @@ minimumReleaseAgeExclude:
 # the overrides above: postcss 8.5.23 (GHSA-r28c-9q8g-f849), sharp 0.35.5
 # (GHSA-wq5f-xc86-pv6w, superseding the 0.35.4 pin for GHSA-rgj7-g3m4-5g8c — libheif GHSA-g89c-p67h-r497 and GHSA-2jg2-4ch7-h545,
 # reached through next's optional image pipeline; supersedes the earlier 0.35.3
-# pin, which the advisory covers), js-yaml 4.3.2 (GHSA-2883-xcg3-v3hh —
+# pin, which the advisory covers), js-yaml 4.3.3 (GHSA-2xrw-5p2q-h55j,
+# uncontrolled resource consumption in every 4.x before it; 4.3.2 covered GHSA-2883-xcg3-v3hh —
 # maxTotalMergeKeys does not bound CPU for empty merge sources, so 4.3.1, pinned
 # here for CVE-2026-59870, is still inside the advisory; transitive dev-dep via
 # jest).

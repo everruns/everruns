@@ -4,6 +4,8 @@ description: Headless browser automation through Browserless for screenshots, DO
 appliesTo: [framework, platform]
 ---
 
+> **Status:** Experimental. No feature flag: adding the capability and a Browserless connection is the opt-in. It may change in future releases.
+
 ## Framework
 
 Enable the `browserless` Cargo feature and bind application-owned services with `.browserless(credentials)`. See [Framework services](/framework/native-services/) for credentials, persistence and a complete real-model example. The remaining setup sections describe the hosted Platform.
@@ -25,7 +27,7 @@ Cloud browser automation powered by [Browserless](https://www.browserless.io/). 
 1. In the [Browserless Dashboard](https://www.browserless.io/account/home), open **API Keys** in your account settings and copy your API token.
 2. In Everruns, open **Settings** > **Connections**, find **Browserless**, select **Connect**, and paste the token.
 
-Once connected, agents with the Browserless capability can use the tools below.
+Once connected, agents with the **[Experimental] Browserless** capability can use the tools below.
 
 ## Two operating modes
 
