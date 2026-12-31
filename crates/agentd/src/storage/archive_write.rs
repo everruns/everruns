@@ -62,6 +62,15 @@ pub enum ArchiveEncoding {
     Zstd,
 }
 
+impl From<everruns_cli_contract::archive::ArchiveCodec> for ArchiveEncoding {
+    fn from(codec: everruns_cli_contract::archive::ArchiveCodec) -> Self {
+        match codec {
+            everruns_cli_contract::archive::ArchiveCodec::Plain => Self::Plain,
+            everruns_cli_contract::archive::ArchiveCodec::Zstd => Self::Zstd,
+        }
+    }
+}
+
 struct Cancelled<R> {
     input: R,
     token: CancellationToken,

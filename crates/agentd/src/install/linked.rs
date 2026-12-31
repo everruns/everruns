@@ -194,6 +194,15 @@ mod archive_tests {
     use crate::store::{ArchiveEncoding, Store};
     #[test]
     fn codec_choice_is_explicit_and_rejects_unsupported_stores_before_runtime_start() {
+        use everruns_cli_contract::archive::ArchiveCodec;
+        assert_eq!(
+            ArchiveEncoding::from(ArchiveCodec::Plain),
+            ArchiveEncoding::Plain
+        );
+        assert_eq!(
+            ArchiveEncoding::from(ArchiveCodec::Zstd),
+            ArchiveEncoding::Zstd
+        );
         let root = tempfile::tempdir().unwrap();
         let uri = url::Url::from_directory_path(root.path()).unwrap();
         assert_eq!(
