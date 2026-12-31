@@ -8,7 +8,37 @@ The Daytona capability integrates [Daytona](https://www.daytona.io/) cloud-based
 
 ## Architecture
 
-### Two-Tier API
+### Daytona v2 migration
+
+New provisioning uses the v2 platform API at `https://api.daytona.com`. Existing
+legacy IDs still route to the v0 management and toolbox endpoints below; no
+legacy sandbox is created by default. The v2 transport uses the authenticated
+sandbox record's HTTPS proxy URL, verifies the Daytona hostname and path, and
+follows no redirects. It polls v2 processes and log cursors, and treats image
+capture/listing as the v2 equivalent of the legacy snapshot API.
+
+The committed recovery binding is authoritative. On eligible legacy resume,
+lookup imported buckets by exact `imported_from` ID under the pinned credential,
+mount the old session prefix read-only and a separately created v2 bucket
+read-write, verify and copy complete revisions, and restore the committed
+revision. The host persists the new physical ID and binding together. Replaying
+a failed create uses the same idempotency key; legacy compute retirement is
+separate from the explicit logical deletion path, which purges recovery files.
+Never write to or delete the imported legacy bucket during migration. The
+archived-container import path verifies ownership and provenance and requires a
+warning-free provider receipt; no force import or empty replacement when a
+legacy backup is unavailable.
+
+See the [v2 management OpenAPI](https://api.daytona.com/openapi.json) and
+[toolbox OpenAPI](https://www.daytona.com/docs/toolbox-openapi.json). A compact
+wire-contract manifest is checked against these public specs without
+provisioning compute. Existing generated v0 clients remain for legacy resources.
+Run the read-only `scripts/daytona-v2-inventory.py` with each authorized
+default-project credential to inventory dormant imports and imported bucket
+metadata before the provider cutoff. It does not read workspace contents or
+launch compute; lazy migration remains the normal path on sandbox access.
+
+### Legacy two-tier API (v0)
 
 Daytona exposes two API layers:
 
@@ -48,7 +78,7 @@ If not configured, a `ToolError` guides the user to set up in Settings.
 
 Daytona registers as a `ConnectionProviderPlugin` (API-key type). Users configure their key in **Settings > Connections**:
 
-1. User enters API key (from [Daytona Dashboard](https://app.daytona.io) > API Keys)
+1. User enters API key (from [Daytona Dashboard](https://app.daytona.com) > API Keys)
 2. Key validated via `GET /sandbox` endpoint
 3. Key encrypted and stored in `user_connections` table
 
@@ -73,7 +103,7 @@ This avoids entering the key in chat (see TM-AGENT-016).
 
 ## API Integration
 
-The client is generated at build time from Daytona's own OpenAPI specs,
+The legacy v0 client is generated at build time from Daytona's own OpenAPI specs,
 vendored in [`openapi/daytona/`](../../openapi/daytona/): `api.json`
 (Management API, served at `app.daytona.io/api-json`) and `toolbox.json`
 (Toolbox API, served by the daemon in every sandbox at `/swagger/doc.json`,
@@ -93,10 +123,7 @@ fail a call. Error responses are left out of the generated types; a non-2xx
 reaches the tools as `"Daytona API error ({status}): {body}"` or
 `"Sandbox API error ({status}): {body}"`.
 
-Keeping current: `test_live_openapi_matches_vendored` (live suite, also in the
-weekly sweep) compares every listed operation with the specs Daytona serves
-now. When it fails, run `doppler run -- scripts/update-daytona-openapi.sh` and
-review the diff.
+Keeping current: the v2 contract check compares the used paths and wire fields against the public management and toolbox specifications. The vendored v0 copies remain for legacy compatibility and are exercised offline.
 
 Paginated listings (`GET /sandbox`, `GET /snapshots`) are followed to the last
 page.
@@ -109,7 +136,7 @@ Creates a new sandbox. Optionally uploads files from session storage.
 
 - **Parameters**:
   - `title`: string (optional), sandbox name
-  - `size`: string (optional), sandbox size tier: `small` (1 vCPU, 1 GiB RAM, 3 GiB disk), `medium` (2 vCPU, 4 GiB RAM, 8 GiB disk), `large` (4 vCPU, 8 GiB RAM, 10 GiB disk). Default: `small`.
+  - `size`: string (optional), sandbox size tier: `small` (1 vCPU, 1 GiB RAM, 10 GiB disk), `medium` (2 vCPU, 4 GiB RAM, 10 GiB disk), `large` (4 vCPU, 8 GiB RAM, 10 GiB disk). Default: `small`.
   - `snapshot`: string (optional), explicit Daytona snapshot name (advanced, overrides `size`)
   - `upload_files`: array (optional), `[{session_path, sandbox_path}]`
 - **Naming**: Everruns appends a 6-character lowercase alphanumeric suffix before sending the sandbox name to Daytona, and retries once with a fresh suffix if Daytona reports a name conflict. This preserves the readable prefix while making concurrent creates statistically unique.

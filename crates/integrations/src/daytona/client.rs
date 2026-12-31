@@ -23,10 +23,14 @@ use serde_json::{Value, json};
 use std::time::Duration;
 use tracing::debug;
 
+#[path = "client_http.rs"]
+mod http;
+
 use crate::daytona::api::{management, toolbox};
 use crate::daytona::state::{
     ExecOutputChunk, ExecResult, ExecStream, SandboxInfo, SnapshotInfo, VolumeInfo,
 };
+use crate::daytona::v2;
 use crate::daytona::{EXEC_POLL_INTERVAL, SANDBOX_READY_MAX_WAIT, SANDBOX_READY_POLL_INTERVAL};
 
 /// Fixed session ID used for all command execution in a sandbox.
@@ -121,16 +125,23 @@ pub struct DaytonaClient {
     api_base: String,
     toolbox_base: String,
     management: management::Client,
+    prefer_v2: bool,
+    v2_client: std::sync::OnceLock<Result<v2::Client, String>>,
+    #[cfg(test)]
+    v2_test_api: Option<String>,
+    v2_toolbox_urls: tokio::sync::Mutex<std::collections::HashMap<String, String>>,
     download_limit: Option<usize>,
 }
 
 impl DaytonaClient {
     pub fn new(api_key: String) -> Self {
-        Self::with_base_urls(
+        let mut client = Self::with_base_urls(
             api_key,
             crate::daytona::DAYTONA_API_BASE.to_string(),
             crate::daytona::DAYTONA_TOOLBOX_BASE.to_string(),
-        )
+        );
+        client.prefer_v2 = true;
+        client
     }
 
     pub fn with_base_urls(api_key: String, api_base: String, toolbox_base: String) -> Self {
@@ -152,6 +163,7 @@ impl DaytonaClient {
         let client = || {
             reqwest::Client::builder()
                 .default_headers(headers.clone())
+                .redirect(reqwest::redirect::Policy::none())
                 .connect_timeout(CONNECT_TIMEOUT)
         };
         // Every management call (create, start, stop, delete, status) is
@@ -175,6 +187,11 @@ impl DaytonaClient {
             api_base,
             toolbox_base,
             management,
+            prefer_v2: false,
+            v2_client: std::sync::OnceLock::new(),
+            #[cfg(test)]
+            v2_test_api: None,
+            v2_toolbox_urls: tokio::sync::Mutex::new(std::collections::HashMap::new()),
             download_limit: None,
         }
     }
@@ -192,178 +209,6 @@ impl DaytonaClient {
             &format!("{}/{sandbox_id}", self.toolbox_base),
             self.toolbox_http.clone(),
         )
-    }
-
-    // --- Generic request helpers ---
-
-    async fn management_request(
-        &self,
-        method: reqwest::Method,
-        path: &str,
-        body: Option<Value>,
-    ) -> Result<Value, String> {
-        let url = format!("{}{}", self.api_base, path);
-        let mut req = self
-            .toolbox_http
-            .request(method, &url)
-            .timeout(MANAGEMENT_TIMEOUT)
-            .bearer_auth(&self.api_key)
-            .header("Content-Type", "application/json");
-
-        if let Some(b) = body {
-            req = req.json(&b);
-        }
-
-        let resp = req
-            .send()
-            .await
-            .map_err(|e| no_answer("Daytona", "Failed to connect to Daytona API", &e))?;
-
-        let status = resp.status();
-        let body_text = resp
-            .text()
-            .await
-            .map_err(|e| format!("Failed to read response: {e}"))?;
-
-        if !status.is_success() {
-            return Err(format!("Daytona API error ({status}): {body_text}"));
-        }
-
-        if body_text.is_empty() {
-            return Ok(json!({}));
-        }
-
-        serde_json::from_str(&body_text).map_err(|e| format!("Invalid JSON from Daytona: {e}"))
-    }
-
-    /// Make a request to the Toolbox API (in-sandbox HTTP REST API).
-    async fn toolbox_request(
-        &self,
-        method: reqwest::Method,
-        sandbox_id: &str,
-        path: &str,
-        body: Option<Value>,
-    ) -> Result<Value, String> {
-        let url = format!("{}/{sandbox_id}{path}", self.toolbox_base);
-        let mut req = self
-            .toolbox_http
-            .request(method, &url)
-            .timeout(MANAGEMENT_TIMEOUT)
-            .bearer_auth(&self.api_key)
-            .header("Content-Type", "application/json");
-
-        if let Some(b) = body {
-            req = req.json(&b);
-        }
-
-        let resp = req
-            .send()
-            .await
-            .map_err(|e| no_answer("The sandbox", "Failed to connect to sandbox", &e))?;
-
-        let status = resp.status();
-        let body_text = resp
-            .text()
-            .await
-            .map_err(|e| no_answer("The sandbox", "Failed to read sandbox response", &e))?;
-
-        if !status.is_success() {
-            return Err(format!("Sandbox API error ({status}): {body_text}"));
-        }
-
-        if body_text.is_empty() {
-            return Ok(json!({}));
-        }
-
-        serde_json::from_str(&body_text).map_err(|e| format!("Invalid JSON from sandbox: {e}"))
-    }
-
-    /// Raw toolbox GET that returns bytes (file download, command logs).
-    async fn toolbox_download(&self, sandbox_id: &str, path: &str) -> Result<Vec<u8>, String> {
-        let url = format!("{}/{sandbox_id}{path}", self.toolbox_base);
-        let mut resp = self
-            .http
-            .get(&url)
-            .bearer_auth(&self.api_key)
-            .send()
-            .await
-            .map_err(|e| no_answer("The sandbox", "Failed to connect to sandbox", &e))?;
-
-        let status = resp.status();
-        if let Some(limit) = self.download_limit {
-            let mut body = Vec::new();
-            while let Some(chunk) = resp
-                .chunk()
-                .await
-                .map_err(|e| no_answer("The sandbox", "Failed to read sandbox output", &e))?
-            {
-                if chunk.len() > limit.saturating_sub(body.len()) {
-                    return Err("Sandbox output exceeds the configured byte limit".into());
-                }
-                body.extend_from_slice(&chunk);
-            }
-            if !status.is_success() {
-                return Err(format!("Sandbox API error ({status})"));
-            }
-            return Ok(body);
-        }
-        if !status.is_success() {
-            let body_text = resp
-                .text()
-                .await
-                .map_err(|e| format!("Failed to read response: {e}"))?;
-            return Err(format!("Sandbox API error ({status}): {body_text}"));
-        }
-
-        resp.bytes()
-            .await
-            .map(|b| b.to_vec())
-            .map_err(|e| no_answer("The sandbox", "Failed to read file bytes", &e))
-    }
-
-    /// Multipart file upload to the toolbox API (`UploadFile`, which creates
-    /// missing parent directories). Hand-written: the generator has no
-    /// multipart support.
-    async fn toolbox_upload(
-        &self,
-        sandbox_id: &str,
-        remote_path: &str,
-        content: &[u8],
-        filename: &str,
-    ) -> Result<(), String> {
-        let url = format!(
-            "{}/{sandbox_id}/files/upload-v2?path={}",
-            self.toolbox_base,
-            urlencoding::encode(remote_path)
-        );
-
-        let part = reqwest::multipart::Part::bytes(content.to_vec())
-            .file_name(filename.to_string())
-            .mime_str("application/octet-stream")
-            .map_err(|e| format!("Failed to create multipart part: {e}"))?;
-
-        let form = reqwest::multipart::Form::new().part("file", part);
-
-        let resp = self
-            .toolbox_http
-            .post(&url)
-            .timeout(self.limits.upload(content.len()))
-            .bearer_auth(&self.api_key)
-            .multipart(form)
-            .send()
-            .await
-            .map_err(|e| no_answer("The sandbox", "Failed to upload file", &e))?;
-
-        let status = resp.status();
-        if !status.is_success() {
-            let body_text = resp
-                .text()
-                .await
-                .map_err(|e| format!("Failed to read response: {e}"))?;
-            return Err(format!("File upload error ({status}): {body_text}"));
-        }
-
-        Ok(())
     }
 
     // --- Generic API call (for daytona_api_call tool) ---
@@ -391,6 +236,13 @@ impl DaytonaClient {
             }
             self.toolbox_request(method, sandbox_id, &toolbox_path, body)
                 .await
+        } else if self.prefer_v2
+            && (path == "/sandboxes"
+                || path.starts_with("/sandboxes/")
+                || path == "/images"
+                || path.starts_with("/images/"))
+        {
+            self.v2()?.raw(method, path, body).await
         } else {
             self.management_request(method, path, body).await
         }
@@ -402,6 +254,11 @@ impl DaytonaClient {
         &self,
         body: management::types::CreateSandbox,
     ) -> Result<SandboxInfo, String> {
+        if self.prefer_v2 {
+            return self
+                .create_v2_sandbox(&v2::CreateSandbox::from_legacy_request(body)?)
+                .await;
+        }
         let sandbox = self
             .management
             .create_sandbox()
@@ -419,6 +276,15 @@ impl DaytonaClient {
         sandbox_id: &str,
         body: management::types::UpdateSandboxNetworkSettings,
     ) -> Result<(), String> {
+        if self.prefer_v2 && v2::is_sandbox_id(sandbox_id) {
+            let policy = v2::network_policy(
+                body.network_block_all,
+                body.domain_allow_list.as_deref(),
+                body.network_allow_list.as_deref(),
+            )
+            .ok_or("Daytona v2 restricted network policy is empty")?;
+            return self.v2()?.apply_network_policy(sandbox_id, &policy).await;
+        }
         self.management
             .update_network_settings()
             .sandbox_id_or_name(sandbox_id)
@@ -431,6 +297,15 @@ impl DaytonaClient {
     }
 
     pub async fn get_sandbox(&self, sandbox_id: &str) -> Result<SandboxInfo, String> {
+        if self.prefer_v2
+            && (sandbox_id.starts_with("everruns-builder-")
+                || sandbox_id.starts_with("everruns-verify-"))
+        {
+            return Ok(self.v2()?.build_sandbox_by_name(sandbox_id).await?.info());
+        }
+        if self.prefer_v2 && v2::is_sandbox_id(sandbox_id) {
+            return Ok(self.v2()?.sandbox(sandbox_id).await?.info());
+        }
         let sandbox = self
             .management
             .get_sandbox()
@@ -460,6 +335,9 @@ impl DaytonaClient {
     /// Copy a sandbox (`POST /sandbox/{id}/fork`). Daytona forks VM sandboxes
     /// only; a container sandbox answers 422.
     pub async fn fork_sandbox(&self, sandbox_id: &str, name: &str) -> Result<SandboxInfo, String> {
+        if self.prefer_v2 && v2::is_sandbox_id(sandbox_id) {
+            return Ok(self.v2()?.fork(sandbox_id, name).await?.info());
+        }
         let sandbox = self
             .management
             .fork_sandbox()
@@ -480,6 +358,9 @@ impl DaytonaClient {
         sandbox_id: &str,
         labels: std::collections::HashMap<String, String>,
     ) -> Result<(), String> {
+        if self.prefer_v2 && v2::is_sandbox_id(sandbox_id) {
+            return self.v2()?.replace_labels(sandbox_id, labels).await;
+        }
         self.management
             .replace_labels()
             .sandbox_id_or_name(sandbox_id)
@@ -499,6 +380,9 @@ impl DaytonaClient {
         sandbox_id: &str,
         name: &str,
     ) -> Result<(), String> {
+        if self.prefer_v2 && v2::is_sandbox_id(sandbox_id) {
+            return self.v2()?.capture_image(sandbox_id, name).await;
+        }
         self.management
             .create_sandbox_snapshot()
             .sandbox_id_or_name(sandbox_id)
@@ -514,6 +398,11 @@ impl DaytonaClient {
     }
 
     pub async fn get_snapshot(&self, id: &str) -> Result<SnapshotInfo, String> {
+        if self.prefer_v2
+            && !(id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'))
+        {
+            return self.v2()?.image(id).await;
+        }
         let snapshot = self
             .management
             .get_snapshot()
@@ -526,6 +415,9 @@ impl DaytonaClient {
     }
 
     pub async fn delete_snapshot(&self, id: &str) -> Result<(), String> {
+        if self.prefer_v2 && id.starts_with("img_") {
+            return self.v2()?.delete_image(id).await;
+        }
         self.management
             .remove_snapshot()
             .id(id)
@@ -560,6 +452,9 @@ impl DaytonaClient {
     }
 
     pub async fn create_volume(&self, name: &str) -> Result<VolumeInfo, String> {
+        if self.prefer_v2 {
+            return Ok(self.v2()?.create_bucket(name).await?.info());
+        }
         let volume = self
             .management
             .create_volume()
@@ -574,6 +469,9 @@ impl DaytonaClient {
     }
 
     pub async fn get_volume_by_name(&self, name: &str) -> Result<VolumeInfo, String> {
+        if self.prefer_v2 {
+            return Ok(self.v2()?.volume_by_name(name).await?.info());
+        }
         let volume = self
             .management
             .get_volume_by_name()
@@ -586,6 +484,9 @@ impl DaytonaClient {
     }
 
     pub async fn get_volume(&self, volume_id: &str) -> Result<VolumeInfo, String> {
+        if self.prefer_v2 && v2::is_volume_id(volume_id) {
+            return Ok(self.v2()?.volume(volume_id).await?.info());
+        }
         let volume = self
             .management
             .get_volume()
@@ -598,6 +499,13 @@ impl DaytonaClient {
     }
 
     pub async fn start_sandbox(&self, sandbox_id: &str) -> Result<(), String> {
+        if self.prefer_v2 && v2::is_sandbox_id(sandbox_id) {
+            self.v2_toolbox_urls.lock().await.remove(sandbox_id);
+            return self
+                .v2()?
+                .action(sandbox_id, v2::SandboxAction::Start)
+                .await;
+        }
         self.management
             .start_sandbox()
             .sandbox_id_or_name(sandbox_id)
@@ -609,6 +517,10 @@ impl DaytonaClient {
     }
 
     pub async fn stop_sandbox(&self, sandbox_id: &str) -> Result<(), String> {
+        if self.prefer_v2 && v2::is_sandbox_id(sandbox_id) {
+            self.v2_toolbox_urls.lock().await.remove(sandbox_id);
+            return self.v2()?.action(sandbox_id, v2::SandboxAction::Stop).await;
+        }
         self.management
             .stop_sandbox()
             .sandbox_id_or_name(sandbox_id)
@@ -620,6 +532,20 @@ impl DaytonaClient {
     }
 
     pub async fn delete_sandbox(&self, sandbox_id: &str) -> Result<(), String> {
+        if self.prefer_v2
+            && (sandbox_id.starts_with("everruns-builder-")
+                || sandbox_id.starts_with("everruns-verify-"))
+        {
+            let item = self.v2()?.build_sandbox_by_name(sandbox_id).await?;
+            return self.v2()?.action(&item.id, v2::SandboxAction::Delete).await;
+        }
+        if self.prefer_v2 && v2::is_sandbox_id(sandbox_id) {
+            self.v2_toolbox_urls.lock().await.remove(sandbox_id);
+            return self
+                .v2()?
+                .action(sandbox_id, v2::SandboxAction::Delete)
+                .await;
+        }
         self.management
             .delete_sandbox()
             .sandbox_id_or_name(sandbox_id)
@@ -635,6 +561,9 @@ impl DaytonaClient {
         sandbox_id: &str,
         interval_minutes: u64,
     ) -> Result<(), String> {
+        if self.prefer_v2 && v2::is_sandbox_id(sandbox_id) {
+            return self.v2()?.set_autostop(sandbox_id, interval_minutes).await;
+        }
         let interval = f64::from(u32::try_from(interval_minutes).unwrap_or(u32::MAX));
         self.management
             .set_autostop_interval()
@@ -651,6 +580,9 @@ impl DaytonaClient {
 
     /// Every snapshot visible to the account, across all pages.
     pub async fn list_snapshots(&self) -> Result<Vec<SnapshotInfo>, String> {
+        if self.prefer_v2 {
+            return self.v2()?.list_images().await;
+        }
         let mut snapshots = Vec::new();
         let mut page = 1;
         loop {
@@ -827,6 +759,11 @@ impl DaytonaClient {
     where
         F: FnMut(ExecOutputChunk),
     {
+        if self.prefer_v2 && v2::is_sandbox_id(sandbox_id) {
+            return self
+                .exec_v2(sandbox_id, command, cwd, timeout_ms, on_output)
+                .await;
+        }
         self.ensure_session(sandbox_id).await?;
 
         let cmd = format_exec_command(command, cwd);
@@ -1006,8 +943,8 @@ impl DaytonaClient {
         use futures::StreamExt;
         let encoded = urlencoding::encode(path);
         let url = format!(
-            "{}/{sandbox_id}/files/download?path={encoded}",
-            self.toolbox_base
+            "{}/files/download?path={encoded}",
+            self.toolbox_url(sandbox_id).await?
         );
         let resp = self
             .http
@@ -1043,6 +980,18 @@ impl DaytonaClient {
     }
 
     pub async fn file_list(&self, sandbox_id: &str, path: &str) -> Result<Vec<Value>, String> {
+        if self.prefer_v2 && v2::is_sandbox_id(sandbox_id) {
+            return serde_json::from_value(
+                self.toolbox_request(
+                    reqwest::Method::GET,
+                    sandbox_id,
+                    &format!("/files?path={}", urlencoding::encode(path)),
+                    None,
+                )
+                .await?,
+            )
+            .map_err(|_| "Invalid Daytona v2 file listing".to_string());
+        }
         let files = self
             .toolbox(sandbox_id)
             .list_files()
@@ -1058,6 +1007,16 @@ impl DaytonaClient {
     }
 
     pub async fn file_delete(&self, sandbox_id: &str, path: &str) -> Result<(), String> {
+        if self.prefer_v2 && v2::is_sandbox_id(sandbox_id) {
+            self.toolbox_request(
+                reqwest::Method::DELETE,
+                sandbox_id,
+                &format!("/files?path={}", urlencoding::encode(path)),
+                None,
+            )
+            .await?;
+            return Ok(());
+        }
         self.toolbox(sandbox_id)
             .delete_file()
             .path(path)
@@ -1074,6 +1033,20 @@ impl DaytonaClient {
         path: &str,
         mode: &str,
     ) -> Result<(), String> {
+        if self.prefer_v2 && v2::is_sandbox_id(sandbox_id) {
+            self.toolbox_request(
+                reqwest::Method::POST,
+                sandbox_id,
+                &format!(
+                    "/files/folder?path={}&mode={}",
+                    urlencoding::encode(path),
+                    urlencoding::encode(mode)
+                ),
+                None,
+            )
+            .await?;
+            return Ok(());
+        }
         self.toolbox(sandbox_id)
             .create_folder()
             .path(path)

@@ -467,6 +467,17 @@ impl DaytonaDesktopSession {
         sandbox_id: String,
         display: DisplaySize,
     ) -> Result<Self, String> {
+        let display = if client.prefers_v2()
+            && super::v2::is_sandbox_id(&sandbox_id)
+            && (display.width, display.height) == (1280, 800)
+        {
+            DisplaySize {
+                width: 1280,
+                height: 720,
+            }
+        } else {
+            display
+        };
         let reported = start_desktop(&client, &sandbox_id).await?;
         if reported != display {
             return Err(format!(

@@ -448,6 +448,28 @@ fn test_daytona_api_call_filters_sandbox_list() {
 }
 
 #[test]
+fn test_v2_api_call_scope_filters_new_collection_shape() {
+    for path in ["/sandboxes", "/sandboxes/search"] {
+        assert_eq!(
+            DaytonaApiCallTool::scoped_sandbox_path(path),
+            Some(ScopedSandboxPath::SandboxCollection)
+        );
+    }
+    assert_eq!(
+        DaytonaApiCallTool::scoped_sandbox_path("/sandboxes/sbx_owned/network-policy"),
+        Some(ScopedSandboxPath::Sandbox("sbx_owned"))
+    );
+    let filtered = DaytonaApiCallTool::filter_owned_sandboxes(
+        json!({"sandboxes":[{"id":"sbx_owned"},{"id":"sbx_other"}],"total":2,"total_relation":"eq","next_cursor":null}),
+        &HashSet::from(["sbx_owned".to_string()]),
+    );
+    assert_eq!(
+        filtered,
+        json!({"sandboxes":[{"id":"sbx_owned"}],"next_cursor":null})
+    );
+}
+
+#[test]
 fn test_extract_owner_repo_bare_word() {
     assert_eq!(extract_owner_repo("something"), None);
 }

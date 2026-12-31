@@ -31,7 +31,7 @@ impl Tool for DaytonaCreateSandboxTool {
 
     fn description(&self) -> &str {
         "Create a new Daytona cloud sandbox. Optionally upload files from session storage. \
-         Default size: small (1 vCPU, 1 GiB RAM, 3 GiB disk). \
+         Default size: small (1 vCPU, 1 GiB RAM, 10 GiB disk). \
          Auto-stops after 5 minutes of inactivity."
     }
 
@@ -45,7 +45,7 @@ impl Tool for DaytonaCreateSandboxTool {
                 },
                 "size": {
                     "type": "string",
-                    "description": "Sandbox size: small (1 vCPU, 1 GiB RAM, 3 GiB disk), medium (2 vCPU, 4 GiB RAM, 8 GiB disk), or large (4 vCPU, 8 GiB RAM, 10 GiB disk). Default: small.",
+                    "description": "Sandbox size: small (1 vCPU, 1 GiB RAM, 10 GiB disk), medium (2 vCPU, 4 GiB RAM, 10 GiB disk), or large (4 vCPU, 8 GiB RAM, 10 GiB disk). Default: small.",
                     "enum": ["small", "medium", "large"],
                     "default": "small"
                 },
@@ -180,10 +180,26 @@ impl Tool for DaytonaCreateSandboxTool {
         // Wait for sandbox to reach "started" state
         debug!("Waiting for sandbox to start: {sandbox_id}");
         if let Err(e) = client.wait_for_ready(&sandbox_id).await {
+            if client.prefers_v2() {
+                let _ = client.delete_sandbox(&sandbox_id).await;
+                return ToolExecutionResult::tool_error(e);
+            }
             warn!(error = %e.with_causes(), "Sandbox readiness check failed");
             // Continue anyway — the sandbox was created, agent can retry later
         }
 
+        if client.prefers_v2() {
+            let rules = match super::super::network::tool_egress_rules(context) {
+                Ok(rules) => rules,
+                Err(error) => return error,
+            };
+            if let Err(error) =
+                super::super::network::apply_to_running(&client, &sandbox_id, &rules).await
+            {
+                let _ = client.delete_sandbox(&sandbox_id).await;
+                return error;
+            }
+        }
         let workspace_path = super::super::DAYTONA_WORKSPACE_PATH.to_string();
 
         // Ensure workspace directory exists
@@ -197,6 +213,10 @@ impl Tool for DaytonaCreateSandboxTool {
             )
             .await
         {
+            if client.prefers_v2() {
+                let _ = client.delete_sandbox(&sandbox_id).await;
+                return ToolExecutionResult::tool_error(e);
+            }
             warn!(error = %e.with_causes(), "Failed to create workspace directory");
         }
 
@@ -562,14 +582,15 @@ impl Tool for DaytonaManageSandboxTool {
 
         let result = match action {
             "delete" => {
-                let r = client.delete_sandbox(sandbox_id).await;
+                let r = client.delete_sandbox(&state.sandbox_id).await;
                 if r.is_ok() {
                     let _ = delete_sandbox_state(context, sandbox_id).await;
-                    let _ = release_sandbox_lease(context, sandbox_id).await;
+                    let _ = delete_sandbox_state(context, &state.sandbox_id).await;
+                    let _ = release_sandbox_lease(context, &state.sandbox_id).await;
                 }
                 r
             }
-            "stop" => client.stop_sandbox(sandbox_id).await,
+            "stop" => client.stop_sandbox(&state.sandbox_id).await,
             _ => {
                 return ToolExecutionResult::tool_error(format!(
                     "Invalid action: '{action}'. Must be one of: stop, delete"

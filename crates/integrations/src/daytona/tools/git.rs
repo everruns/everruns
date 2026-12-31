@@ -111,10 +111,15 @@ impl Tool for DaytonaGitCloneTool {
             Ok(k) => k,
             Err(e) => return e,
         };
-        let state = match get_sandbox_state(context, sandbox_id).await {
+        let client =
+            super::super::client_test_override::daytona_client_from_context(api_key, context);
+        let state = match super::super::state::resolve_sandbox_for_use(context, &client, sandbox_id)
+            .await
+        {
             Ok(s) => s,
             Err(e) => return e,
         };
+        let sandbox_id = state.sandbox_id.as_str();
 
         // Normalize repo URL: "user/repo" → "https://github.com/user/repo.git"
         let repo_url = normalize_repo_url(repo_url_raw);
@@ -135,8 +140,6 @@ impl Tool for DaytonaGitCloneTool {
         // Resolve GitHub token for authenticated cloning
         let github_token =
             get_github_token(context, extract_owner_repo(repo_url_raw).as_deref()).await;
-
-        let client = DaytonaClient::new(api_key);
 
         // Build the clone URL — embed token only for HTTPS clones whose host
         // is on the operator-configured trusted-host allowlist (defaults to
@@ -302,10 +305,15 @@ impl Tool for DaytonaGitCredentialsTool {
             Ok(k) => k,
             Err(e) => return e,
         };
-        let state = match get_sandbox_state(context, sandbox_id).await {
+        let client =
+            super::super::client_test_override::daytona_client_from_context(api_key, context);
+        let state = match super::super::state::resolve_sandbox_for_use(context, &client, sandbox_id)
+            .await
+        {
             Ok(s) => s,
             Err(e) => return e,
         };
+        let sandbox_id = state.sandbox_id.as_str();
 
         // Resolve GitHub token (same chain as daytona_git_clone)
         let github_token = match get_github_token(context, None).await {
@@ -317,8 +325,6 @@ impl Tool for DaytonaGitCredentialsTool {
                 );
             }
         };
-
-        let client = DaytonaClient::new(api_key);
 
         // THREAT[TM-DAYTONA-001]: Git token persisted on sandbox disk
         // Mitigation: Written to /tmp (cleared on stop), short-lived (~1h), same trust boundary as exec
