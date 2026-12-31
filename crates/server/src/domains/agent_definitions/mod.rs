@@ -134,12 +134,19 @@ pub fn compile(layers: &PlatformLayers) -> anyhow::Result<RuntimeAgent> {
         manifest.insert("tools".into(), serde_json::to_value(&merged.tools)?);
     }
     if !merged.mcp_servers.is_empty() {
-        manifest.insert(
-            "mcp_servers".into(),
-            serde_json::to_value(everruns_core::agent_package::redact_mcp(
-                &merged.mcp_servers,
-            ))?,
-        );
+        let mut servers = everruns_core::agent_package::redact_mcp(&merged.mcp_servers);
+        // A package names no sign-in by its id. A plugin's server carries the
+        // one its install made; `data_plane::mcp` puts it back from the layers.
+        for server in servers.values_mut() {
+            if server
+                .oauth_provider_id
+                .as_deref()
+                .is_some_and(|id| id.starts_with("mcp_"))
+            {
+                server.oauth_provider_id = None;
+            }
+        }
+        manifest.insert("mcp_servers".into(), serde_json::to_value(servers)?);
     }
     if let Some(network_access) = &merged.network_access {
         manifest.insert(

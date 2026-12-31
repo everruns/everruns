@@ -317,8 +317,13 @@ fn a_plugin_compiles_with_its_definition() {
     assert!(config["mcp_servers"].is_null(), "{config}");
     let servers: Vec<_> = manifest.mcp_servers.keys().collect();
     assert_eq!(servers, ["pages"]);
-    let server = &manifest.mcp_servers["pages"];
-    assert_eq!(server.oauth_provider_id.as_deref(), Some("mcp_oauth_pages"));
+    // Its sign-in stays with the layers, where the data plane's copy finds it.
+    assert_eq!(manifest.mcp_servers["pages"].oauth_provider_id, None);
+    let written = mcp_servers(&layers);
+    assert_eq!(
+        written["pages"].oauth_provider_id.as_deref(),
+        Some("mcp_oauth_pages")
+    );
     let text = serde_json::to_string(&declaration).unwrap();
     assert!(!text.contains("pages-key"), "{text}");
 }

@@ -769,7 +769,7 @@ impl<'a> Setup<'a> {
             "skills": skills,
             "mcp_servers": servers,
             "applies_from": "your next turn",
-            "note": "If a server's only tool is sign_in_required, the person signs in first: in Everruns (Settings, Connections), or with the Connect button under your reply.",
+            "note": "If a server's only tool is sign_in_required, the person signs in first. Call that tool: it puts a Connect button under your reply, or they do it in Everruns (Settings, Connections). Do not add the server to their MCP servers as well.",
         }))
     }
 }

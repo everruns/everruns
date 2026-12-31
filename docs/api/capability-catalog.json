@@ -1372,6 +1372,7 @@
       "tier": "agent",
       "tools": [
         "sandbox_checkpoint",
+        "sandbox_copy_in",
         "sandbox_create",
         "sandbox_exec",
         "sandbox_inspect",
@@ -1413,10 +1414,19 @@
       "tier": "agent",
       "tools": [
         "delete_my_schedule",
+        "delete_my_script",
+        "delete_my_skill",
         "edit_my_instructions",
+        "find_my_plugins",
         "get_my_setup",
+        "read_my_script",
+        "read_my_skill",
         "save_my_schedule",
-        "set_my_capability"
+        "save_my_script",
+        "save_my_skill",
+        "set_my_capability",
+        "set_my_plugin",
+        "set_my_repository"
       ]
     },
     {

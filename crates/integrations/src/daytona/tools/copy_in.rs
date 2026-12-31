@@ -91,8 +91,9 @@ async fn copy_in(arguments: &Value, context: &ToolContext) -> Result<Value, Tool
         .file_upload(sandbox_id, &archive, &packed)
         .await
         .map_err(error)?;
+    // Not `status`: the sandbox's shell may be zsh, where that is read-only.
     let command = format!(
-        "mkdir -p -- {to} && tar -xzf {archive} -C {to}; status=$?; rm -f -- {archive}; (exit $status)",
+        "mkdir -p -- {to} && tar -xzf {archive} -C {to}; unpacked=$?; rm -f -- {archive}; (exit $unpacked)",
         to = shell_escape(&to),
     );
     let done = client

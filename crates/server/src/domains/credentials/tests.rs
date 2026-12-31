@@ -74,7 +74,7 @@ async fn slack_channel(db: &StorageBackend) -> Uuid {
     )
     .await
     .unwrap()
-    .id
+    .channel_id
 }
 async fn new_session(db: &StorageBackend) -> SessionId {
     db.create_session(CreateSessionRow {

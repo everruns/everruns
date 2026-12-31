@@ -108,10 +108,20 @@ async fn join(cp: &ControlPlane, session: SessionId, person: ActorId) {
 
 /// A message `person` sent in `session`.
 async fn says(cp: &ControlPlane, session: SessionId, person: ActorId) -> Uuid {
+    says_to(cp, session, person, None).await
+}
+
+/// [`says`], with the agent that answers the turn on record.
+async fn says_to(
+    cp: &ControlPlane,
+    session: SessionId,
+    person: ActorId,
+    agent: Option<Uuid>,
+) -> Uuid {
     join(cp, session, person).await;
     let message = Uuid::now_v7();
     cp.db
-        .record_runtime_invocation(ORG, session, message, Some(person), None, None)
+        .record_runtime_invocation(ORG, session, message, Some(person), None, agent)
         .await
         .unwrap();
     message
@@ -549,12 +559,13 @@ async fn approve(cp: &ControlPlane, name: &str, extra: Value) -> crate::storage:
             "instructions": "Group by feature.",
             "files": [{ "path": "template.md", "content": "# Changes" }],
         }],
-        // As the plugin compiler writes one.
+        // As an install keeps one: with the sign-in it was registered under.
         "mcp_servers": { "tracker": {
             "type": "http",
             "url": "https://tracker.example.com/mcp",
             "auth_mode": "oauth",
             "actsAs": "user",
+            "oauth_provider_id": "mcp_oauth_01933b5a-0000-7000-8000-000000000042",
         } },
     });
     for (key, value) in extra.as_object().unwrap() {
@@ -632,6 +643,10 @@ async fn a_person_adds_only_approved_plugins_and_only_for_themselves() {
     let hers = definition(&seen, anns);
     assert!(hers.contains("tracker.example.com"), "{hers}");
     assert!(
+        hers.contains("mcp_oauth_01933b5a-0000-7000-8000-000000000042"),
+        "the data plane needs the sign-in: {hers}"
+    );
+    assert!(
         hers.contains("shipping/release-notes: Write release notes"),
         "{hers}"
     );
@@ -671,6 +686,62 @@ async fn a_person_adds_only_approved_plugins_and_only_for_themselves() {
     call(&cp, anns, from_ann, "set_my_plugin", set("shipping", false))
         .await
         .unwrap();
+}
+
+/// The Connect card for a plugin someone added is theirs, by the sign-in the
+/// install registered; nobody else can be asked for it.
+#[tokio::test]
+async fn a_person_signs_in_to_the_servers_of_their_own_plugins() {
+    let (cp, _, _) = control_plane().await;
+    let agent = assistant(&cp).await;
+    cp.db
+        .set_agent_capabilities(
+            agent.id.uuid(),
+            vec![
+                ("self_setup".into(), 0, json!({ "plugins": true })),
+                ("session_file_system".into(), 1, json!({})),
+                ("user_mcp".into(), 2, json!({})),
+            ],
+        )
+        .await
+        .unwrap();
+    approve(&cp, "shipping", json!({})).await;
+    let (ann, bob) = (
+        slack_member(&cp, "Ann").await,
+        slack_member(&cp, "Bob").await,
+    );
+    let (anns, bobs) = (
+        conversation(&cp, &agent).await,
+        conversation(&cp, &agent).await,
+    );
+    let from_ann = says_to(&cp, anns, ann, Some(agent.id.uuid())).await;
+    let from_bob = says_to(&cp, bobs, bob, Some(agent.id.uuid())).await;
+    let add = json!({ "plugin": "shipping", "enabled": true });
+    call(&cp, anns, from_ann, "set_my_plugin", add)
+        .await
+        .unwrap();
+
+    let sign_in = async |session: SessionId, message: Uuid| {
+        let ctx = internal_ctx(&cp, ORG);
+        let params = json!({
+            "session_id": session.to_string(),
+            "input_message_id": message.to_string(),
+            "call": everruns_core::mcp::UserMcpStoreCall::StartLogin { name: "tracker".into() },
+        });
+        crate::domains::data_plane::user_mcp::store(&ctx, &params)
+            .await
+            .to_string()
+    };
+    let hers = sign_in(anns, from_ann).await;
+    assert!(
+        hers.contains("mcp_oauth_01933b5a-0000-7000-8000-000000000042"),
+        "{hers}"
+    );
+    let his = sign_in(bobs, from_bob).await;
+    assert!(
+        his.contains("error") && !his.contains("mcp_oauth_"),
+        "{his}"
+    );
 }
 
 #[tokio::test]
