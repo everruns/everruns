@@ -1,4 +1,4 @@
-//! Feed replay on a node: `POST /dp/v1/feed/replay`, and the request to a
+//! Feed replay on a node: `POST /install/v1/feed/replay`, and the request to a
 //! shard's leader behind it.
 
 use std::sync::Arc;
@@ -60,7 +60,7 @@ pub(crate) async fn shard_feed_archive(
     Ok(Json(()))
 }
 
-/// `POST /dp/v1/feed/replay`: resend archived feed records.
+/// `POST /install/v1/feed/replay`: resend archived feed records.
 pub(crate) async fn replay(
     State(node): State<Arc<Node>>,
     Json(replay): Json<crate::dp::FeedReplay>,

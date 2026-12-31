@@ -98,52 +98,6 @@ async fn a_delayed_feed_debit_cannot_leave_an_earlier_cap_read_for_the_next_gran
 }
 
 #[tokio::test]
-async fn authenticated_ownership_is_decided_from_the_locked_placement() {
-    let (cp, _, _) = control_plane().await;
-    cp.db
-        .dp_upsert_data_plane("dp-2", "http://127.0.0.1:1", "http://127.0.0.1:1")
-        .await
-        .unwrap();
-    let mut changing = everruns_durable::begin_transaction(cp.db.pool())
-        .await
-        .unwrap();
-    sqlx::query("SELECT org_id FROM dp_orgs WHERE org_id = $1 FOR UPDATE")
-        .bind(ORG)
-        .execute(&mut *changing)
-        .await
-        .unwrap();
-    let request_cp = cp.clone();
-    let request = tokio::spawn(async move {
-        allowances::answer_authenticated(
-            &request_cp,
-            ORG,
-            &ask("placement-moved-before-cap", 1000, vec![]),
-            "dp-1",
-        )
-        .await
-    });
-    wait_for_lock(&cp, "returned_at IS NULL FOR UPDATE").await;
-    sqlx::query("UPDATE dp_orgs SET data_plane_id = 'dp-2' WHERE org_id = $1")
-        .bind(ORG)
-        .execute(&mut *changing)
-        .await
-        .unwrap();
-    everruns_durable::commit_transaction(changing)
-        .await
-        .unwrap();
-    assert!(request.await.unwrap().unwrap().is_none());
-    let grants: i64 = sqlx::query_scalar("SELECT count(*) FROM dp_grants WHERE org_id = $1")
-        .bind(ORG)
-        .fetch_one(cp.db.pool())
-        .await
-        .unwrap();
-    assert_eq!(
-        grants, 0,
-        "the formerly owning plane receives no grant after locked placement moved"
-    );
-}
-
-#[tokio::test]
 async fn an_exhausted_org_policy_remains_a_zero_cap_after_feed_posting() {
     let (cp, _, _) = control_plane().await;
     org_policy(&cp, 1.0).await;

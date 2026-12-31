@@ -226,10 +226,10 @@ async fn real_cp_history_custody_survives_lifecycle() {
     cp.dp_key = Some(DpKey(key));
     cp.jwks_url = None;
     // The control plane drives agentd only through the public namespace
-    // API (`PUT /v1/namespaces/{org}`, `POST .../sessions`), which a node
-    // serves only when it runs an install, as production does
-    // (`AGENTD_INSTALL`, `node --install`).
-    let mut fleet = Fleet::start_with_install(Some(cp)).await;
+    // API (`PUT /v1/namespaces/{org}`, `POST .../sessions`) and reads its
+    // feed from `/v1/stream`; each node delivers to its own install, as
+    // production does (`AGENTD_INSTALL`, `node --install`).
+    let mut fleet = Fleet::start_as_install(cp).await;
     // This executor runs the CP-created provider connection, whose empty
     // LlmSim key is still sealed with this fixture's plane key.
     fleet.executor(1).set_dp_key(key);
@@ -765,91 +765,14 @@ async fn real_cp_history_custody_survives_lifecycle() {
         sql(job_query.clone()).await == json!(0)
     })
     .await;
-    let replay = json!({"data_plane":"custody-e2e","source":row["shard"],"incarnation":row["incarnation"],"records":[row["body"].clone()]});
-    let (status, _) = request(
-        &fleet.http,
-        Method::POST,
-        format!("{base}/api/dp/v1/feed"),
-        Some(replay),
-    )
-    .await;
-    assert_eq!(status, 200);
     assert_eq!(
         sql(score_query).await,
         json!(1),
-        "source retry duplicated completed listener matching"
+        "the stream read ran the listener more than once"
     );
     checkpoint(
         &evidence,
         "released-real-effect-lock-original-listener-and-receipt-completed",
-    );
-    // A genuinely legacy pointer is admitted durably but cannot release its
-    // source prefix before the real effect lane completes its paged reads.
-    let second = cp_post(
-        &http,
-        &base,
-        "/sessions",
-        json!({"agent_id":agent["id"],"title":"Legacy custody"}),
-    )
-    .await;
-    let second = second["id"].as_str().unwrap().to_owned();
-    say(&http, &base, &second, "legacy-live-history").await;
-    fleet.turns(&second, 1).await;
-    until("new session warm effects complete", async || {
-        sql(format!(
-            "SELECT to_json(count(*)) FROM dp_feed_inbox WHERE org_id={owner}"
-        ))
-        .await
-            == json!(0)
-    })
-    .await;
-    let event = fleet
-        .events(&second)
-        .await
-        .into_iter()
-        .find(|event| event["type"] == "turn.completed")
-        .unwrap();
-    let legacy = json!({"data_plane":"custody-e2e","source":"legacy-custody-source","incarnation":1,"records":[{
-        "index":1,"ordinal":0,"org_id":org,"at_unix_ms":chrono::Utc::now().timestamp_millis(),
-        "type":"Events","session_id":second,"from":event["sequence"],"to":event["sequence"],"types":["turn.completed"]
-    }]});
-    let legacy_gate = lock_effect_lane(owner).await;
-    let (status, ack) = request(
-        &fleet.http,
-        Method::POST,
-        format!("{base}/api/dp/v1/feed"),
-        Some(legacy.clone()),
-    )
-    .await;
-    assert_eq!(status, 200, "{ack}");
-    assert_eq!(
-        ack["stored_through"],
-        json!([0, 0]),
-        "legacy mutable history was acknowledged before its effects"
-    );
-    let legacy_query = format!(
-        "SELECT COALESCE(json_agg(r),'[]') FROM(SELECT ack_blocking,completed FROM dp_feed_inbox WHERE org_id={owner} AND shard='legacy-custody-source')r"
-    );
-    assert_eq!(sql(legacy_query.clone()).await[0]["ack_blocking"], true);
-    drop(legacy_gate);
-    until(
-        "legacy paged effects retained as completed receipt",
-        async || sql(legacy_query.clone()).await[0]["completed"] == true,
-    )
-    .await;
-    let (status, ack) = request(
-        &fleet.http,
-        Method::POST,
-        format!("{base}/api/dp/v1/feed"),
-        Some(legacy),
-    )
-    .await;
-    assert_eq!(status, 200, "{ack}");
-    assert_eq!(ack["stored_through"], json!([1, 0]));
-    assert_eq!(sql(legacy_query).await, json!([]));
-    checkpoint(
-        &evidence,
-        "legacy-source-prefix-held-until-real-effects-complete",
     );
 
     // A real node replaying immutable archives refuses an old CP capability
@@ -857,8 +780,8 @@ async fn real_cp_history_custody_survives_lifecycle() {
     // negative compatibility endpoint; all positive work used the real CP.
     let event_posts = Arc::new(AtomicUsize::new(0));
     let observed = event_posts.clone();
-    let old=axum::Router::new().route("/dp/v1/capabilities",axum::routing::get(||async{axum::Json(json!({"features":[]}))}))
-        .route("/dp/v1/feed",axum::routing::post(move|axum::Json(batch):axum::Json<Value>|{let observed=observed.clone();async move{
+    let old=axum::Router::new().route(everruns_agentd::dp::CAPABILITIES_PATH,axum::routing::get(||async{axum::Json(json!({"features":[]}))}))
+        .route(everruns_agentd::dp::FEED_PATH,axum::routing::post(move|axum::Json(batch):axum::Json<Value>|{let observed=observed.clone();async move{
             if batch["records"].as_array().unwrap().iter().any(|record|record["type"]=="Events"){observed.fetch_add(1,Ordering::SeqCst);}
             axum::Json(json!({"source":batch["source"],"incarnation":batch["incarnation"],"stored_through":[0,0]}))
         }}));
@@ -884,7 +807,7 @@ async fn real_cp_history_custody_survives_lifecycle() {
             .is_ok_and(|r| r.status().is_success())
     })
     .await;
-    let(status,refused)=request(&fleet.http,Method::POST,format!("{follower_url}/dp/v1/feed/replay"),Some(json!({"command_id":"custody-negative-replay","source":row["shard"],"incarnation":row["incarnation"],"from_index":row["record_index"]}))).await;
+    let(status,refused)=request(&fleet.http,Method::POST,format!("{follower_url}{}",everruns_agentd::dp::FEED_REPLAY_PATH),Some(json!({"command_id":"custody-negative-replay","source":row["shard"],"incarnation":row["incarnation"],"from_index":row["record_index"]}))).await;
     assert_eq!(status, 502, "{refused}");
     assert!(
         refused.to_string().contains("feed.event_escrow"),
@@ -901,7 +824,7 @@ async fn real_cp_history_custody_survives_lifecycle() {
         "old-peer-replay-upgrade-boundary-refused-before-event-send",
     );
 
-    std::fs::write(evidence.join("report.json"),serde_json::to_vec_pretty(&json!({"ok":true,"executed_cases":1,"fast_ack_ms":ack_ms,"session":session,"original_event_id":event_id,"original_turn_id":turn_id,"reused_sequence":sequence,"original_source":row["shard"],"incarnation":row["incarnation"],"index":row["record_index"],"ordinal":row["record_ordinal"],"gc_deleted":swept.deleted,"deferred_listener_rows":1,"legacy_prefix_guard":true,"old_peer_event_posts":0})).unwrap()).unwrap();
+    std::fs::write(evidence.join("report.json"),serde_json::to_vec_pretty(&json!({"ok":true,"executed_cases":1,"fast_ack_ms":ack_ms,"session":session,"original_event_id":event_id,"original_turn_id":turn_id,"reused_sequence":sequence,"original_source":row["shard"],"incarnation":row["incarnation"],"index":row["record_index"],"ordinal":row["record_ordinal"],"gc_deleted":swept.deleted,"deferred_listener_rows":1,"old_peer_event_posts":0})).unwrap()).unwrap();
 }
 
 #[path = "runtime_capabilities.rs"]

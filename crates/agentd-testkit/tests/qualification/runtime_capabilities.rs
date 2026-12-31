@@ -42,9 +42,9 @@ async fn real_cp_runtime5_injection_and_external_maintenance() {
     cp.dp_key = Some(DpKey(key));
     cp.jwks_url = None;
     // The control plane drives agentd only through the public namespace
-    // API, which a node serves only when it runs an install
-    // (`AGENTD_INSTALL`, `node --install`).
-    let mut fleet = Fleet::start_with_install(Some(cp)).await;
+    // API and reads its feed from `/v1/stream`; each node delivers to its
+    // own install (`AGENTD_INSTALL`, `node --install`).
+    let mut fleet = Fleet::start_as_install(cp).await;
     // The CP seals even the empty LlmSim provider key with this plane key.
     fleet.executor(1).set_dp_key(key);
     for shard in [0, 1] {

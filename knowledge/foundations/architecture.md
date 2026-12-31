@@ -40,7 +40,7 @@ graph TB
     REST --> Services
     Services --> Storage
     Jobs --> Storage
-    Services -->|/dp/v1 config push| Edge
+    Services -->|namespace API push, /v1/stream read| Edge
     Edge --> Shard
     Exec --> Shard
     Exec --> LLM
@@ -48,7 +48,7 @@ graph TB
 
 **Key Design Decision**: agent turns run on the data plane ([agentd](../execution/data-plane-v2/design.md)),
 never in the control plane. The control plane owns configuration, identity and the PostgreSQL
-records, pushes each organization's configuration over `/dp/v1`, and runs its own background jobs
+records, pushes each organization's configuration over agentd's namespace API, reads its feed from `/v1/stream`, and runs its own background jobs
 (agent triggers, scheduled channels, leased-resource cleanup) on every replica's cluster job pool.
 The separate worker process and its gRPC link (data plane v1) are retired
 ([Retiring data plane v1](../execution/data-plane-v2/v1-retirement.md)).

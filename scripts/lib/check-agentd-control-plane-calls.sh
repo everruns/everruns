@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Shard control plane calls guard: a shard reaches its control plane only
-# through the link module.
+# Shard control plane calls guard: a shard reaches its install only through
+# the link module.
 #
 # Why: a data plane should run with no control plane at all. Its traffic with
 # one is pushed desired state and reports on the feed; at call time a
@@ -9,11 +9,11 @@
 # new feature that builds its own request to the control plane adds a
 # dependency nobody declared, which then fails on a standalone shard.
 #
-# What it checks: in `crates/agentd/src`, outside tests, the control plane's
-# outbound paths (`/dp/v1/tenants/...` and `/dp/v1/feed`) appear only in the
-# allowlisted files. Routes served (`.route(...)` lines: the control plane a
-# standalone install runs for its own shards, `install/stream.rs`) are not
-# calls and are not checked.
+# What it checks: in `crates/agentd/src`, outside tests, the node-report
+# paths a node calls on its install (`dp::FEED_PATH`, `dp::allowances_path`,
+# or their `/install/v1/...` literals) appear only in the allowlisted files.
+# Routes served (`.route(...)` lines: the install's intake for its own
+# shards, `install/stream.rs`) are not calls and are not checked.
 #
 # Fix a violation by serving the call from an injected server or by pushing
 # the value as desired state, not by adding to the allowlist.
@@ -46,7 +46,7 @@ ALLOWED=(
   "cluster/node_control.rs"   # the link: feed, allowances
 )
 
-PATTERN='/dp/v1/(tenants/|feed")'
+PATTERN='/install/v1/(tenants/|feed")|dp::(FEED_PATH|allowances_path)'
 
 FAILED=0
 checked=0

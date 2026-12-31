@@ -1,5 +1,6 @@
-//! `POST /dp/v1/tenants/{org}/allowances`: the grant ledger
-//! (cp-dp-protocol.md, "Allowances").
+//! The grant ledger (cp-dp-protocol.md, "Allowances"). No data plane
+//! asks it over HTTP any more (nodes ask their own install); the spend
+//! gate still reads its cap (`cap_micros`).
 //!
 //! Decisions:
 //! - What may be granted is what the org's usage policies still allow
@@ -82,41 +83,24 @@ pub async fn answer(
     org_id: i64,
     request: &AllowanceRequest,
 ) -> anyhow::Result<AllowanceGrant> {
-    answer_for(cp, org_id, request, None)
+    answer_for(cp, org_id, request)
         .await?
         .ok_or_else(|| anyhow::anyhow!("org {org_id} is not on a data plane"))
-}
-
-/// The authenticated plane is rechecked against the locked placement at the
-/// financial decision point; an earlier HTTP routing read is not authority.
-pub async fn answer_authenticated(
-    cp: &ControlPlane,
-    org_id: i64,
-    request: &AllowanceRequest,
-    plane: &str,
-) -> anyhow::Result<Option<AllowanceGrant>> {
-    answer_for(cp, org_id, request, Some(plane)).await
 }
 
 async fn answer_for(
     cp: &ControlPlane,
     org_id: i64,
     request: &AllowanceRequest,
-    expected_plane: Option<&str>,
 ) -> anyhow::Result<Option<AllowanceGrant>> {
     let result = crate::storage::transaction::scope(
         &cp.db,
         async {
             // Lock before reading policies: a committed feed debit must not
             // make the later exposure calculation use an older, larger cap.
-            let Some((placement, state)) = cp.db.dp_lock_allowance_org(org_id).await? else {
+            let Some((_placement, state)) = cp.db.dp_lock_allowance_org(org_id).await? else {
                 return Ok(None);
             };
-            if let Some(expected) = expected_plane
-                && !super::credentials::same_plane(cp, expected, &placement).await?
-            {
-                return Ok(None);
-            }
             let cap = cap_micros(cp, org_id).await?;
             let answer = cp
                 .db

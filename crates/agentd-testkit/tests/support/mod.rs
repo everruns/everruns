@@ -195,6 +195,16 @@ impl Fleet {
         Self::start_opts(control_plane, 0, key).await
     }
 
+    /// [`start_with_install`](Self::start_with_install), each node also
+    /// delivering its feed, Health and spend questions to its own install,
+    /// as `node --install` does: `controller` is only the controller whose
+    /// injected capabilities and Memory turns call, and which reads the
+    /// install's `/v1/stream` like the Everruns server does.
+    pub async fn start_as_install(controller: everruns_agentd::node_control::ControlPlane) -> Self {
+        let key = controller.dp_key.as_ref().map(|key| key.0);
+        Self::start_full(Some(controller), 0, key, true).await
+    }
+
     /// [`start`](Self::start), every node serving Raft on its own listener
     /// (its port plus one) and threads.
     pub async fn start_isolated() -> Self {
@@ -212,6 +222,15 @@ impl Fleet {
         control_plane: Option<everruns_agentd::node_control::ControlPlane>,
         raft_port_offset: u16,
         install_key: Option<everruns_contracts::dataplane_seal::Key>,
+    ) -> Self {
+        Self::start_full(control_plane, raft_port_offset, install_key, false).await
+    }
+
+    async fn start_full(
+        control_plane: Option<everruns_agentd::node_control::ControlPlane>,
+        raft_port_offset: u16,
+        install_key: Option<everruns_contracts::dataplane_seal::Key>,
+        own_install: bool,
     ) -> Self {
         let mut headers = reqwest::header::HeaderMap::new();
         if let Some(token) = control_plane.as_ref().and_then(|cp| cp.token.as_deref()) {
@@ -276,7 +295,13 @@ impl Fleet {
                     snapshot_every: 100_000,
                     keep_log: 256,
                     executors: ExecutorMode::Pull { max_running: 64 },
-                    control_plane: control_plane.clone(),
+                    control_plane: control_plane.clone().map(|mut cp| {
+                        if own_install {
+                            cp.controller =
+                                Some(std::mem::replace(&mut cp.url, format!("http://{addr}")));
+                        }
+                        cp
+                    }),
                     services: Default::default(),
                 };
                 fleet.configs.insert((*shard, *node), cfg);
@@ -491,10 +516,11 @@ impl Fleet {
             mirror_sessions: 64,
             pull_wait: Duration::from_secs(2),
             memory_limit: limit,
-            control_plane: self
-                .configs
-                .values()
-                .find_map(|cfg| cfg.control_plane.as_ref().map(|cp| cp.url.clone())),
+            control_plane: self.configs.values().find_map(|cfg| {
+                cfg.control_plane
+                    .as_ref()
+                    .map(|cp| cp.controller.clone().unwrap_or_else(|| cp.url.clone()))
+            }),
             services: Default::default(),
             turn_mcp: None,
             credential_mcp: None,

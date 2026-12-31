@@ -21,7 +21,7 @@ Status: approved 2026-11-09; implemented in plan step 7 (2026-11-11). Part of [d
 | **Feed** | data → control | Usage, session summaries, refreshed tokens, org events, health | Batched, at least once, deduplicated by cursor |
 | **Keys** | data ← control | Public keys that verify org tokens | The data plane pulls JWKS and caches it |
 
-**Transport:** HTTPS with JSON bodies, mTLS between the planes (until step 10, a bearer token per registered plane: encrypted operator-configured credentials on the control plane, `AGENTD_DP_TOKEN` on the data plane, checked on both sides; a control plane with no token configured refuses every `/dp/v1` call). The link token is accepted only in `Authorization: Bearer`; org-token headers and cookies cannot authenticate the link. This is the same stack as the public `/v1` API (axum, serde types, OpenAPI). Traffic is low volume (config on edits, feed batches about once a second), so nothing here needs streaming. Both sides serve an internal `/dp/v1` prefix that the edge router never exposes publicly.
+**Transport:** HTTPS with JSON bodies, mTLS between the planes (until step 10, a bearer token per registered plane: encrypted operator-configured credentials on the control plane, `AGENTD_DP_TOKEN` on the data plane, checked on both sides). The link token is accepted only in `Authorization: Bearer`; org-token headers and cookies cannot authenticate the link. This is the same stack as the public `/v1` API (axum, serde types, OpenAPI). Traffic is low volume (config on edits, feed batches about once a second), so nothing here needs streaming. Both sides serve an internal `/dp/v1` prefix that the edge router never exposes publicly.
 
 A node started with `AGENTD_CONTROL_PLANE` refuses to start without
 `AGENTD_DP_TOKEN`, `AGENTD_JWKS_URL`, and at least one nonempty
@@ -32,14 +32,14 @@ Standalone `serve` supplies its own internal token. Node-only `/shard/*`,
 `/raft/*`, and `/metrics` routes require that token in `Authorization: Bearer`; the shard
 nodes, gateways, executors, and inspector send it on fleet requests. An
 install mounted on a node requires the fleet token on both its namespace API
-and its control-plane routes; the temporary peer-token compatibility mode
+and its node-report routes (`/install/v1`); the temporary peer-token compatibility mode
 never applies to those routes. `/health` remains open. Hosted nodes still
 require a private network because the shard routes share the gateway listener; moving them to a separate internal listener
 is a further isolation step.
 
 The control plane builds its link context once in API state, including the
-parsed link settings and pooled HTTP client. Its `/dp/v1` requests and injected
-calls share that context; an invalid link configuration remains unavailable
+parsed link settings and pooled HTTP client. Its namespace API and stream
+requests and injected calls share that context; an invalid link configuration remains unavailable
 until the server restarts with corrected settings.
 
 Each registered plane has its own wrapping key and link token. Operators set them
@@ -103,13 +103,14 @@ Served by the data plane, called by the control plane:
 
 | Method and path | Body → reply | Notes |
 | --- | --- | --- |
-| `GET /dp/v1/capabilities` | → `LinkCapabilities` | Authenticated feature discovery. An older data plane answers 404; the control plane treats that as the baseline feature set. New secret source kinds are sent only after the data plane advertises them. |
+| `GET /v1/capabilities` | → the install's features | Authenticated feature discovery. New secret source kinds are sent only after the data plane advertises them. |
+| `GET /v1/stream?shard=N` | → feed records | The feed, read by the control plane (`stream_pull.rs`), at least once, deduplicated by `(source, incarnation, index, ordinal)` |
 | `PUT /v1/namespaces/{org}` | `{ key, stream_events, open, max_running_turns }` → the namespace | Enable the org (its data key), its taps, suspension (`open: false`); a property left out keeps its value |
 | `PUT`/`DELETE /v1/namespaces/{org}/agents/{id}`, `.../secrets/{name}`, `.../settings/{key}` | the item → its revision | The org's config, one item per call, from the control plane's outbox (`namespace_sync.rs`); agentd numbers each push itself |
 | `POST /v1/namespaces/{org}/sessions[?dry_run=true]` | `{ id, agent_id \| agent, servers, shard, ... }` → the session | The control plane's `POST /v1/platform/sessions` for an org on agentd; idempotent by `id`. `dry_run` runs every check a create does without placing it. `shard` pins placement (operators, tests) |
 | `POST`/`GET /v1/namespaces/{org}/sessions/{id}/commands/{name}`, `.../reads/{name}`, `.../history`, `.../sse` | per command | The declared session commands and reads (`contracts/src/session_commands.rs`) |
 | `POST /v1/namespaces/{org}/config/unknown` | `ConfigKnown` → `ConfigDiff` | After a control plane restore: the control plane sends the revisions it knows, and the data plane answers with the agent revisions, secrets and connections it holds beyond them. A POST because the known set can be larger than a query string. On the namespace API since 2026-12-25 |
-| `POST /dp/v1/feed/replay` | `FeedReplay` → `{ command_id, resent }` | Ask a shard to resend feed records from the shipped log (30 days) |
+| `POST /install/v1/feed/replay` | `FeedReplay` → `{ command_id, resent }` | Ask a shard to resend feed records from the shipped log (30 days) to its install; fleet token only |
 
 The private `/dp/v1/orgs/...` routes (per-version config push, org enable,
 state, export, delete and command status, and the org session routes) were
@@ -134,12 +135,18 @@ Served by the control plane, called by the data plane:
 
 | Method and path | Body → reply | Notes |
 | --- | --- | --- |
-| `GET /dp/v1/capabilities` | → `LinkCapabilities` | Authenticated feature discovery for future data-plane callers. An older control plane's 404 means baseline `/dp/v1`. |
-| `POST /dp/v1/feed` | `FeedBatch` → `FeedAck` | At least once; deduplicated by `(source, incarnation, index, ordinal)` |
-| `POST /dp/v1/tenants/{org}/allowances` | `AllowanceRequest` → `AllowanceGrant` | A shard asks for spend allowance when low and settles earlier grants; idempotent by `request_id` |
 | `POST /v1/injected/{name}/mcp` (well-known, under the data plane's `AGENTD_CONTROL_PLANE`) | MCP JSON-RPC with a session token → MCP reply | What a session's tools ask the control plane at call time: its injected servers (`injected::CONTROLLER_SERVERS`: credentials, platform commands, the person's MCP servers, Memory files). The executor signs the token; it names the session's org and, from the session's own record, the person who sent the turn the call acts for. The control plane runs the v1 worker command behind each call (`domains/data_plane/calls.rs`). Org settings never cross this way: they come with the org's pushed config |
-| `POST /dp/v1/connections/{id}/refresh-lease` | `{ holder, token_revision }` → `{ granted, expires_unix_ms }` | One refresher per connection token at a time (served by the data plane registry when `refresh_owner` is `DataPlane`; listed here for completeness) |
 | `GET /.well-known/jwks.json` | → JWKS | Cached by verifiers with a bounded lifetime; refreshed on unknown `kid` |
+
+The control plane serves no node-report routes. Since 2026-12-31 a node
+delivers its feed, Health and spend questions only to the install it runs
+under (`node --install`), on cluster-internal `/install/v1/...` routes
+behind the fleet token (`contracts/src/dataplane.rs`, `install/stream.rs`);
+the former `/dp/v1/feed`, `/dp/v1/feed/health`,
+`/dp/v1/tenants/{org}/allowances` and `/dp/v1/capabilities` routes on the
+server are gone, and a node refuses `AGENTD_CONTROL_PLANE` without
+`AGENTD_INSTALL`. The `everruns/dp/v1/...` labels inside sealed secrets and
+session-token keys are cryptographic domain labels, not routes, and stay.
 
 ## Event-pointer custody and rolling compatibility
 
@@ -545,7 +552,7 @@ The browser and CLI need no token code: the edge exchanges the caller's own cred
 - **Freshness.** Suspension and policy changes are pushed at once. Every executor, stream node and egress proxy must have heard from the change stream within 30 s, or it stops starting new work; that bounds suspension through a partition.
 - **Bounded reads.** No single read may hold a long session's history in memory, on either plane (2026-12-04: one events read of a 400 MB session ran a server pod out of memory). The `events` and `log` session reads stop at 1000 rows and about 4 MiB (one larger row comes back alone) and, asked with `paged=1`, answer `{events, more}` (`SessionEventPage` in [dataplane.rs](../../../crates/contracts/src/dataplane.rs)); readers continue after the last sequence while `more`. Reads that fold the whole log (`trace`, `cost`, `spend`) walk the shard a byte-bounded page at a time and keep only their narrow rows. On the control plane every events list is a byte-bounded page that says when it stopped (`has_more`, `X-Has-More`), forks read only messages and turn ends, and an export refuses a history over 64 MiB (`session_too_large_to_export`) rather than loading it.
   The data plane's subagent platform store walks those same shard pages. It retains at most 100 recent messages (ten by default) and folds turn outcome across pages; an idle wait resumes from its last read sequence instead of loading the full history on every poll.
-- **Evolution.** Additive changes only within `/dp/v1`: new fields, new tagged variants, new values, and readers ignore what they don't know. A breaking change means `/dp/v2`, with both served during the switch. These are the same rules as the session protocol.
+- **Evolution.** Additive changes only within a route prefix (`/v1`, `/install/v1`): new fields, new tagged variants, new values, and readers ignore what they don't know. A breaking change means a new prefix, with both served during the switch. These are the same rules as the session protocol.
   `LinkCapabilities.features` names optional behavior. A missing discovery route
   means baseline support, so old peers continue serving existing config and
   feed traffic. Before pushing an `env` or `resolve` secret source, the control

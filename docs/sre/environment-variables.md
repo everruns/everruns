@@ -665,8 +665,9 @@ set these; the Compose guide's `.env` needs the first two.
 | `AGENTD_FSD_SANDBOX_URL` | On executors: the public origin sandboxes reach the file service at (`/v1/fsd/`), such as `https://everruns.example.com`. With a shared nonempty fleet link token on the file service and executors (`AGENTD_DP_TOKEN` in split deployments), new Daytona sandboxes mount the session's files at `/workspace` ([Session files in sandboxes](/explanation/architecture/#session-files-in-sandboxes)). Compose sets it from `PUBLIC_APP_URL`, the Helm chart from `publicUrl`. Unset: sandboxes get one-way copies. |
 
 When running the roles separately, a shard node with `AGENTD_CONTROL_PLANE`
-also needs nonempty `AGENTD_DP_TOKEN`, `AGENTD_JWKS_URL` and
-`AGENTD_DATA_PLANE`; the platform edge (`everruns-server agentd edge`) also needs
+also needs `AGENTD_INSTALL=true` (the node delivers its feed to its own
+install, and the API server reads it from `/v1/stream`) and nonempty
+`AGENTD_DP_TOKEN`, `AGENTD_JWKS_URL` and `AGENTD_DATA_PLANE`; the platform edge (`everruns-server agentd edge`) also needs
 `AGENTD_DATA_PLANE` and `AGENTD_EDGE_AGENTD`, the agentd address it sends session
 calls to (a node, or a Service over the ready nodes, such as `http://shard:7000`),
 and retains the existing `AGENTD_EDGE_*` settings. A node with `AGENTD_JWKS_URL`

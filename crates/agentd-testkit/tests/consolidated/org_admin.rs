@@ -84,7 +84,7 @@ async fn the_link_and_the_gateway_take_only_tokens_they_trust() {
         &fleet,
         Some("wrong"),
         Method::POST,
-        "/dp/v1/feed/replay",
+        everruns_agentd::dp::FEED_REPLAY_PATH,
         json!({ "command_id": "r", "source": "shard-0", "incarnation": 1, "from_index": 0 }),
     )
     .await;
@@ -263,7 +263,7 @@ async fn a_replay_is_stored_once() {
             .call(
                 &base,
                 Method::POST,
-                "/dp/v1/feed/replay",
+                everruns_agentd::dp::FEED_REPLAY_PATH,
                 &json!({ "command_id": format!("r-{source}"), "source": source, "incarnation": 1, "from_index": 0 }),
             )
             .await

@@ -70,7 +70,7 @@ permissions; every route retains its existing authorization and PAT scopes.
 Agent Execution API, AG-UI and A2A channel URLs remain under
 `/api/v1/channels/` (and their existing aliases). Runtime self-service, public
 assets/shares, inbound webhooks, and registered OAuth callbacks keep their
-existing URLs. Internal `/dp/v1` and injected MCP endpoints are separate
+existing URLs. agentd's cluster-internal `/install/v1` routes and injected MCP endpoints are separate
 protocols, not Platform REST APIs.
 
 The edge continues routing Platform session operations to the owning data

@@ -92,12 +92,12 @@ pub fn control_plane(gateway: Arc<Gateway>) -> Router {
         // What this controller consumes, read by its nodes before they
         // send (`node_control.rs`, `node_health_transport.rs`).
         .route(
-            "/dp/v1/capabilities",
+            crate::dp::CAPABILITIES_PATH,
             axum::routing::get(crate::gateway_dp::capabilities),
         )
-        .route("/dp/v1/feed", post(feed))
+        .route(crate::dp::FEED_PATH, post(feed))
         .route(
-            "/dp/v1/feed/health",
+            crate::dp::FEED_HEALTH_PATH,
             post(health_custody::accept).layer(axum::Extension(health_custody::Intake::new())),
         )
         .route(
@@ -109,7 +109,7 @@ pub fn control_plane(gateway: Arc<Gateway>) -> Router {
             crate::dp::FEED_MUTABLE_PATH,
             post(feed).get(consumer_capabilities),
         )
-        .route("/dp/v1/tenants/{tenant}/allowances", post(allowance))
+        .route(crate::dp::ALLOWANCES_ROUTE, post(allowance))
         .with_state(gateway)
 }
 

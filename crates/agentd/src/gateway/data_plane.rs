@@ -59,7 +59,7 @@ pub(crate) async fn capabilities(
 
 mod runtime_ready;
 
-/// The directory shard's reads, and `/dp/v1` org admin, on a node.
+/// The directory shard's reads, and feed replay, on a node.
 pub fn shard_router(node: Arc<Node>) -> Router {
     Router::new()
         .route("/shard/orgs/{org}/config", get(shard_position))
@@ -130,7 +130,7 @@ async fn shard_orgs(State(node): State<Arc<Node>>) -> Result<Json<Vec<String>>, 
 fn admin_router(node: Arc<Node>) -> Router {
     Router::new()
         .route(
-            "/dp/v1/feed/replay",
+            crate::dp::FEED_REPLAY_PATH,
             post(crate::stream::feed_replay_api::replay),
         )
         .layer(axum::middleware::from_fn_with_state(

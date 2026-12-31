@@ -309,7 +309,7 @@ async fn delivered_records_wait_for_their_archive_and_none_is_lost() {
         .call(
             &fleet.base(),
             reqwest::Method::POST,
-            "/dp/v1/feed/replay",
+            everruns_agentd::dp::FEED_REPLAY_PATH,
             &json!({ "command_id": "r", "source": "shard-0", "incarnation": 1, "from_index": 0 }),
         )
         .await
@@ -909,7 +909,11 @@ async fn a_fleet_started_with_an_install_serves_the_namespace_api() {
     for base in fleet.bases() {
         // The install and its node-side control plane are both fleet-only,
         // including discovery. A caller must be authenticated before dispatch.
-        for path in ["/v1/capabilities", "/v1/namespaces", "/dp/v1/capabilities"] {
+        for path in [
+            "/v1/capabilities",
+            "/v1/namespaces",
+            everruns_agentd::dp::CAPABILITIES_PATH,
+        ] {
             let url = format!("{base}{path}");
             for credential in [None, Some("wrong-fleet-token")] {
                 let mut request = unsigned.get(&url);

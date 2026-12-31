@@ -170,7 +170,7 @@ impl Gateway {
         gateway
     }
 
-    /// Require `token` on `/dp/v1` and send it to internal shard routes.
+    /// Require `token` on `/install/v1` and send it to internal shard routes.
     /// Operator composition also applies when restoring historical images.
     pub fn set_capability_catalog(
         &self,

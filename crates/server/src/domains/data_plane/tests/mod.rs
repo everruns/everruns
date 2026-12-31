@@ -1344,7 +1344,6 @@ mod feed_async;
 mod feed_core;
 mod feed_deletion;
 mod feed_finance;
-mod feed_health;
 mod feed_mutable;
 mod feed_support;
 mod feed_wake;
