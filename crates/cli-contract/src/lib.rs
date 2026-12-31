@@ -380,6 +380,7 @@ fn list_help(existing: Option<String>, note: &str) -> String {
     }
 }
 
+pub mod archive;
 pub mod declare;
 pub mod mapper;
 pub mod render;

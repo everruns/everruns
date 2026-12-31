@@ -86,6 +86,8 @@ pub struct AllInOneArgs {
     /// data directory.
     #[arg(long, env = "AGENTD_STORE")]
     pub store: Option<String>,
+    #[command(flatten)]
+    pub archives: everruns_cli_contract::archive::ArchiveOptions,
     /// Turns run at once.
     #[arg(long, env = "EVERRUNS_TURN_SLOTS", default_value = "32")]
     pub slots: usize,
@@ -357,6 +359,7 @@ where
             control_plane: cp.clone(),
             api_prefix: API_PREFIX.to_owned(),
             store: args.store.clone(),
+            archive_encoding: args.archives.archive_encoding.map(Into::into),
             slots: args.slots,
             memory_budget_mb: args.memory_budget_mb,
         },

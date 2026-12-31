@@ -139,6 +139,24 @@ What `agentd` does **not** promise:
   stay until you run it with `--delete-originals`, which deletes each one only
   after its bytes were read back from the object that replaces it.
 
+## Compress archives without changing a legacy store
+
+`everruns-server all-in-one --archive-encoding zstd` (or
+`AGENTD_ARCHIVE_ENCODING=zstd`) opts a supported local `file://` store into
+compressed full archived snapshots. Omitting the option preserves the selected
+store profile's default. Local Raft checkpoints, archived-snapshot cadence,
+restore window, WAL, object keys and backup paths retain their existing rules.
+This option does not migrate the store into the native custody profile.
+
+Before activation, preserve a recovery image containing the compressed-archive
+reader and qualify an isolated restore of its archives and referenced packs.
+An older image that predates that reader cannot be used for rollback. Selecting
+`plain` on a legacy store changes future writes only: already compressed archives
+still need that reader. A native profile requires zstd and refuses explicit
+`plain`. Remote stores and network filesystems are not qualified for this writer.
+Compression reduces new archive bytes; it does not remove frozen migration copies
+or immediately reclaim existing archives.
+
 ## Native local archive profile
 
 For a **new native local primary namespace**, `agentd` can keep frequent local

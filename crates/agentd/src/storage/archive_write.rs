@@ -62,6 +62,15 @@ pub enum ArchiveEncoding {
     Zstd,
 }
 
+impl From<everruns_cli_contract::archive::ArchiveCodec> for ArchiveEncoding {
+    fn from(codec: everruns_cli_contract::archive::ArchiveCodec) -> Self {
+        match codec {
+            everruns_cli_contract::archive::ArchiveCodec::Plain => Self::Plain,
+            everruns_cli_contract::archive::ArchiveCodec::Zstd => Self::Zstd,
+        }
+    }
+}
+
 struct Cancelled<R> {
     input: R,
     token: CancellationToken,
@@ -89,6 +98,10 @@ impl Store {
             encoding == ArchiveEncoding::Plain || (cfg!(unix) && self.local_archives.is_some()),
             "compressed archive writer currently supports local Unix file stores only"
         );
+        #[cfg(unix)]
+        if encoding == ArchiveEncoding::Zstd {
+            super::custody::require_archive_filesystem(&File::open(self.local_root()?)?)?;
+        }
         self.archive_encoding = encoding;
         Ok(self)
     }
