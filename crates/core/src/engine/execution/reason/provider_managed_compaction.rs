@@ -1,3 +1,4 @@
+use everruns_contracts::error_causes::WithCauses as _;
 use web_time::Instant;
 
 use crate::engine::error::Result;
@@ -523,7 +524,7 @@ pub(super) async fn execute_with_fallback(call: Call<'_>) -> CallOutcome {
                     .await;
             }
             Err(error) => {
-                tracing::warn!(%session_id, error = %error, "ReasonAtom: could not reassemble the turn for a smaller retry");
+                tracing::warn!(%session_id, error = %error.with_causes(), "ReasonAtom: could not reassemble the turn for a smaller retry");
             }
         }
     }

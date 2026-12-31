@@ -20,6 +20,7 @@
 // as instructions; the reply is parsed as strict JSON, bounded, and filtered
 // as above before it reaches the browser.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -219,7 +220,7 @@ impl Command for DraftAgent {
                     .with_code("agent_draft_failed")
             })?
             .map_err(|e| {
-                tracing::warn!(error = %e, "agent builder call failed");
+                tracing::warn!(error = %e.with_causes(), "agent builder call failed");
                 CommandError::unprocessable("The agent builder could not answer")
                     .with_code("agent_draft_failed")
             })?;
@@ -227,7 +228,7 @@ impl Command for DraftAgent {
         let allowed: Vec<&str> = catalog.iter().map(|c| c.id.as_str()).collect();
         let mut result = parse_builder_output(&response.text, &current, &allowed, &presets)
             .map_err(|e| {
-                tracing::warn!(error = %e, "agent builder returned an unusable answer");
+                tracing::warn!(error = %e.with_causes(), "agent builder returned an unusable answer");
                 CommandError::unprocessable("The agent builder returned an unusable answer")
                     .with_code("agent_draft_failed")
             })?;

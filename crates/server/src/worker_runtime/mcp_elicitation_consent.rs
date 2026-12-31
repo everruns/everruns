@@ -14,6 +14,7 @@
 // same way: the server's question-answer API parks them here, and the retried
 // tool call takes them, once, to answer the server.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use crate::worker_runtime::core::session_services::SessionStorageStore;
@@ -58,7 +59,7 @@ impl ElicitationConsentStore for SessionElicitationConsents {
             Err(error) => {
                 tracing::warn!(
                     session_id = %self.session_id,
-                    %error,
+                    error = %error.with_causes(),
                     "Discarding an unreadable elicitation consent record"
                 );
                 return Ok(None);
@@ -86,7 +87,7 @@ impl FormAnswerStore for SessionElicitationConsents {
             Err(error) => {
                 tracing::warn!(
                     session_id = %self.session_id,
-                    %error,
+                    error = %error.with_causes(),
                     "Discarding an unreadable form elicitation answer"
                 );
                 Ok(None)

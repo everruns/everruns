@@ -19,6 +19,7 @@
 // the only way in. Both paths write the same record through
 // [`reveal_deferred_mcp_server`], so there is one reveal mechanism.
 
+use crate::error_causes::WithCauses as _;
 use crate::runtime::error::Result;
 use crate::runtime::mcp_server::{ScopedMcpServers, sanitize_mcp_server_name};
 use crate::runtime::session_services::SessionStorageStore;
@@ -135,7 +136,7 @@ pub async fn revealed_mcp_servers(
             })
             .collect(),
         Err(error) => {
-            tracing::warn!(%error, "Failed to read revealed MCP servers; keeping them deferred");
+            tracing::warn!(error = %error.with_causes(), "Failed to read revealed MCP servers; keeping them deferred");
             HashSet::new()
         }
     }
@@ -299,6 +300,7 @@ pub fn mcp_sign_in_required_tool(
              Everruns console. Calling this tool returns that sign-in step."
         )),
         input_schema: json!({"type": "object", "properties": {}, "additionalProperties": false}),
+        output_schema: None,
         annotations: Some(crate::runtime::mcp_server::McpToolAnnotations {
             read_only_hint: Some(true),
             idempotent_hint: Some(true),

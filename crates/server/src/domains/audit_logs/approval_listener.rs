@@ -20,6 +20,7 @@
 // row still records that an approval was claimed, and the absent human actor is
 // itself the audit signal.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use crate::domains::audit_logs::record::{AgentAction, AuditEvent};
@@ -61,7 +62,7 @@ impl ApprovalAuditListener {
             Err(error) => {
                 // A row with no actor still beats no row: the approval happened
                 // whether or not this lookup did.
-                tracing::warn!(%session_id, %error, "could not resolve approval actor");
+                tracing::warn!(%session_id, error = %error.with_causes(), "could not resolve approval actor");
                 return (None, None);
             }
         };
@@ -282,7 +283,7 @@ impl ApprovalAuditListener {
             )
             .await
         {
-            tracing::warn!(%error, "Failed to write approval audit row");
+            tracing::warn!(error = %error.with_causes(), "Failed to write approval audit row");
         }
     }
 }

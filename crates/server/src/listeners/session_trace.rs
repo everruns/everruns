@@ -10,6 +10,7 @@
 // index up before every read, so a turn not yet projected here is shown
 // whole.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -99,7 +100,7 @@ impl EventListener for SessionTraceListener {
             .project_session_trace_events(event.session_id.uuid(), events)
             .await
         {
-            tracing::debug!(session_id = %event.session_id, %error, "session trace projection deferred");
+            tracing::debug!(session_id = %event.session_id, error = %error.with_causes(), "session trace projection deferred");
         }
     }
 

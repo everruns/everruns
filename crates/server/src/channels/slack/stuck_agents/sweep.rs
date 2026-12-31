@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::Utc;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::channel::PermissionPrompt;
 use everruns_contracts::runtime::events::{
     CONVERSATION_MESSAGE, TOOL_CALL_REQUESTED, TOOL_COMPLETED, TOOL_STARTED,
@@ -43,11 +44,11 @@ pub(crate) fn job(state: Arc<SlackState>) -> ClusterJob {
                 if let Err(error) =
                     crate::domains::data_plane::event_tap::resync_outdated(&state.db).await
                 {
-                    tracing::warn!(%error, "could not refresh data plane event policies");
+                    tracing::warn!(error = %error.with_causes(), "could not refresh data plane event policies");
                 }
                 let base = everruns_integrations::slack_channel::web_api::SLACK_API_BASE;
                 if let Err(error) = sweep(&state, base).await {
-                    tracing::warn!(%error, "Looking for stuck agents failed");
+                    tracing::warn!(error = %error.with_causes(), "Looking for stuck agents failed");
                 }
             })
         },
@@ -59,12 +60,12 @@ pub(crate) fn job(state: Arc<SlackState>) -> ClusterJob {
 pub(super) async fn sweep(state: &SlackState, api_base: &str) -> anyhow::Result<()> {
     for watch in state.db.take_due_turn_watches(BATCH).await? {
         if let Err(error) = look(state, api_base, &watch).await {
-            tracing::warn!(session_id = %watch.session_id, %error, "could not look at a run");
+            tracing::warn!(session_id = %watch.session_id, error = %error.with_causes(), "could not look at a run");
         }
     }
     for notice in state.db.take_open_stuck_notices(BATCH).await? {
         if let Err(error) = close_if_over(state, api_base, &notice).await {
-            tracing::warn!(session_id = %notice.session_id, %error, "could not check a notice");
+            tracing::warn!(session_id = %notice.session_id, error = %error.with_causes(), "could not check a notice");
         }
     }
     Ok(())
@@ -410,7 +411,7 @@ async fn post(
             // Anything but a clear "later" may have posted it, or never will.
             let later = matches!(error, SlackApiError::RateLimited { .. })
                 || error.code() == Some("service_unavailable");
-            tracing::warn!(session_id = %session.id, kind = problem.kind, %error, later, "could not post a stuck agent notice");
+            tracing::warn!(session_id = %session.id, kind = problem.kind, error = %error.with_causes(), later, "could not post a stuck agent notice");
             (None, later)
         }
     };
@@ -554,7 +555,9 @@ async fn close_if_over(
         Ok(()) => {}
         // An edit can be repeated, so the next look tries again.
         Err(error) if !error.is_permanent() => state.db.reopen_stuck_notice(notice.id).await?,
-        Err(error) => tracing::warn!(%error, "could not close a stuck agent notice"),
+        Err(error) => {
+            tracing::warn!(error = %error.with_causes(), "could not close a stuck agent notice")
+        }
     }
     Ok(())
 }

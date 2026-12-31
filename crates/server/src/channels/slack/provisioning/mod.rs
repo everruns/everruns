@@ -6,6 +6,7 @@ pub(crate) use manager_app::MANAGER_CONNECT_STATE_TTL;
 pub use manager_app::SlackManagerApp;
 pub use manifest_health::{SlackManifestHealth, SlackManifestOutcome, last_manifest_health};
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -71,7 +72,7 @@ pub fn configure(
         tokio::spawn(async move {
             loop {
                 if let Err(error) = rotation_manager.rotate_due_connections().await {
-                    tracing::warn!(%error, "Slack token rotation sweep failed");
+                    tracing::warn!(error = %error.with_causes(), "Slack token rotation sweep failed");
                 }
                 tokio::time::sleep(ROTATION_SWEEP).await;
             }
@@ -220,7 +221,7 @@ impl SlackApiProvisioner {
         for row in due {
             let (org_id, connection_id) = (row.org_id, row.id);
             if let Err(error) = self.rotate_row(row).await {
-                tracing::warn!(org_id, %connection_id, %error, "Slack connection rotation failed");
+                tracing::warn!(org_id, %connection_id, error = %error.with_causes(), "Slack connection rotation failed");
             }
         }
         Ok(())
@@ -239,7 +240,7 @@ impl SlackApiProvisioner {
                 .filter(|name| !name.is_empty())
                 .map(str::to_string),
             Err(error) => {
-                tracing::debug!(%error, "Slack workspace name unavailable");
+                tracing::debug!(error = %error.with_causes(), "Slack workspace name unavailable");
                 None
             }
         }
@@ -857,7 +858,7 @@ fn missing_credentials() -> SlackProvisioningError {
 }
 
 fn storage_error(error: anyhow::Error) -> SlackProvisioningError {
-    tracing::error!(%error, "Slack connection storage failed");
+    tracing::error!(error = %error.with_causes(), "Slack connection storage failed");
     SlackProvisioningError::Unreachable("Slack connection storage failed".to_string())
 }
 

@@ -170,8 +170,14 @@ workspace and their path printed; binary data never goes to stdout.
 
 `tools --help` lists sources, one line each. `tools <source> --help` lists its
 tools. `tools <source> <tool> --help` prints a compact signature
-(`get-pull({ number: integer, repo?: string })`), the description and the full
-input schema. `tools search <words>` uses the same server-aware index as bounded
+(`get-pull({ number: integer, repo?: string })`), the description, the full
+input schema and, when the tool declares one, its output schema, so a script can
+pick fields without a trial call. A script that calls an MCP tool with an output
+schema gets `structuredContent` as its JSON, because the text blocks may be
+prose; the model's own call keeps the text. Output schemas never join the native
+tool list, where they would cost tokens on every request, and a tool with an MCP
+Apps view carries none, since there the structured data is for the view.
+`tools search <words>` uses the same server-aware index as bounded
 native [`tool_search`](tool-search.md). Operation matches print runnable
 commands; server-description-only matches are labeled as server refinements,
 not operation matches, and point to `tools <server> --help`. Legacy native

@@ -386,10 +386,10 @@ else
   fail "source file size guard failed"
 fi
 
-# 27. Log error-field ratchet
-echo "27/33 Log error-field ratchet"
+# 27. Log error field
+echo "27/33 Log error field"
 if LOG_ERROR_FIELD_OUTPUT="$(
-  bash "$PROJECT_ROOT/scripts/lib/check-log-error-field.sh" 2>&1
+  python3 "$PROJECT_ROOT/scripts/lib/check-log-error-field.py" 2>&1
 )"; then
   pass "$LOG_ERROR_FIELD_OUTPUT"
 else

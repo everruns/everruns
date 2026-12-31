@@ -18,6 +18,7 @@ use crate::tool_context::ToolContext;
 use crate::tool_hooks::{AfterToolHook, BeforeToolDecision, BeforeToolHook};
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::capabilities::Fact;
 use everruns_contracts::runtime::mcp_extensions::{
     AfterToolParams, AfterToolResult, BeforeToolParams, BeforeToolResult, EXTENSIONS_RESOURCE_URI,
@@ -220,7 +221,7 @@ impl BeforeToolHook for InjectedToolHooks {
                 tracing::warn!(
                     server = %self.connection.name,
                     tool = %tool_call.name,
-                    error = %error,
+                    error = %error.with_causes(),
                     "injected beforeTool hook failed; blocking the call"
                 );
                 BeforeToolDecision::Block {
@@ -260,7 +261,7 @@ impl AfterToolHook for InjectedToolHooks {
             Err(error) => tracing::warn!(
                 server = %self.connection.name,
                 tool = %tool_call.name,
-                error = %error,
+                error = %error.with_causes(),
                 "injected afterTool hook failed; result left as it was"
             ),
         }

@@ -1,5 +1,6 @@
 //! File attachment resolution for the reason step.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 
 use uuid::Uuid;
@@ -26,7 +27,7 @@ pub(crate) async fn resolve_files_one_by_one(
                 tracing::warn!(
                     target: "reason",
                     file_id = %file_id,
-                    "ReasonAtom: file resolution failed: {e}"
+                    error = %e.with_causes(), "ReasonAtom: file resolution failed"
                 );
             }
         }
@@ -90,7 +91,7 @@ impl super::ReasonAtom {
             }
             Err(e) => {
                 tracing::warn!(
-                    error = %e,
+                    error = %e.with_causes(),
                     "ReasonAtom: failed to resolve images"
                 );
             }

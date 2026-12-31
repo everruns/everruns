@@ -1,6 +1,7 @@
 //! Sign-in prompts: a tool call that stopped for want of a sign-in, shown on
 //! a platform that can draw one (`ChannelDeliveryAdapter::connections`).
 
+use everruns_contracts::error_causes::WithCauses as _;
 use serde_json::Value;
 use tracing::warn;
 
@@ -31,7 +32,7 @@ impl TurnDelivery {
                 self.effects_done.insert(key);
             }
             error => {
-                warn!(session_id = %self.session_id, %error, "channel: could not show a sign-in prompt");
+                warn!(session_id = %self.session_id, error = %error.with_causes(), "channel: could not show a sign-in prompt");
             }
         }
     }

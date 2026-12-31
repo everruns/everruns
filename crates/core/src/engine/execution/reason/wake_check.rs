@@ -143,7 +143,7 @@ async fn finish(
             if ends {
                 return Err(error);
             }
-            tracing::warn!(session_id = %context.session_id, %error, "wake check not recorded");
+            tracing::warn!(session_id = %context.session_id, error = %error.with_causes(), "wake check not recorded");
         }
     }
     if !ends {
@@ -186,7 +186,7 @@ async fn ask(
                     "the decision model did not answer in time",
                 ),
                 Ok(Err(error)) => {
-                    tracing::warn!(%error, "wake check question failed");
+                    tracing::warn!(error = %error.with_causes(), "wake check question failed");
                     outcome(WakeOutcome::Failed, "the decision model failed")
                 }
                 Ok(Ok(answer)) => {

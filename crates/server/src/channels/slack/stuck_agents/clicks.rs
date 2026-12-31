@@ -9,6 +9,7 @@
 
 use std::time::Duration;
 
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::events::SESSION_IDLED;
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::message::{MessageOrigin, MessageOriginKind};
@@ -299,7 +300,7 @@ async fn tell(ctx: &Ctx, session: SessionId, text: String) -> Result<(), Command
 }
 
 fn failed(error: anyhow::Error) -> String {
-    tracing::error!(%error, "could not act on a stuck agent notice");
+    tracing::error!(error = %error.with_causes(), "could not act on a stuck agent notice");
     "Something went wrong on our side. Try again, or open it in Everruns.".into()
 }
 

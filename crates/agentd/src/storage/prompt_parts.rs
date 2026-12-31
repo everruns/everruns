@@ -19,6 +19,7 @@
 //! - Parts sit under the session's key prefix, so a move keeps them, and
 //!   [`read`] serves only the session's own parts.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 
 use everruns_contracts::typed_id::SessionId;
@@ -71,7 +72,7 @@ pub async fn detach(store: &Store, session: SessionId, request: &mut EventReques
                 places.extend(written);
             }
             Err(error) => {
-                tracing::warn!(session = %session, error = %error, "prompt parts not stored; event kept without its prompt");
+                tracing::warn!(session = %session, error = %error.with_causes(), "prompt parts not stored; event kept without its prompt");
                 data.request = None;
                 return;
             }

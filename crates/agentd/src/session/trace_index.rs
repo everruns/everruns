@@ -19,6 +19,7 @@
 //! - Payloads are put back before folding, as the event pages do, so
 //!   previews of offloaded strings read the same as before.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -184,10 +185,12 @@ impl Shared {
             match serde_json::to_vec(&snapshot) {
                 Ok(bytes) => {
                     if let Err(error) = self.store.put_object(key, bytes).await {
-                        tracing::debug!(%session, %error, "trace checkpoint not stored");
+                        tracing::debug!(%session, error = %error.with_causes(), "trace checkpoint not stored");
                     }
                 }
-                Err(error) => tracing::debug!(%session, %error, "trace checkpoint not encoded"),
+                Err(error) => {
+                    tracing::debug!(%session, error = %error.with_causes(), "trace checkpoint not encoded")
+                }
             }
             remember(session, (key.clone(), Arc::new(snapshot)));
         }

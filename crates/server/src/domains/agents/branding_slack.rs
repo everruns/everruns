@@ -6,6 +6,7 @@ use crate::domains::agent_channels::record::slack_provisioning::{
 use crate::domains::agents::record::Agent;
 use crate::domains::common::Ctx;
 use crate::storage::{EncryptionService, IngressChannelRow, StorageBackend};
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -40,7 +41,7 @@ pub(super) fn sync_if_changed(ctx: &Ctx, name: &str, description: Option<&str>, 
         let channels = match db.list_agent_channels(org_id, agent_id).await {
             Ok(channels) => channels,
             Err(error) => {
-                tracing::warn!(%agent_id, %error, "Could not list endpoints for Slack identity sync");
+                tracing::warn!(%agent_id, error = %error.with_causes(), "Could not list endpoints for Slack identity sync");
                 return;
             }
         };
@@ -65,7 +66,7 @@ pub(super) fn sync_if_changed(ctx: &Ctx, name: &str, description: Option<&str>, 
                         tokio::time::sleep(RATE_LIMIT_RETRY_DELAY).await;
                     }
                     Err(error) => {
-                        tracing::warn!(%agent_id, channel_id = %channel.channel_id, %error, "Could not sync agent identity to Slack app");
+                        tracing::warn!(%agent_id, channel_id = %channel.channel_id, error = %error.with_causes(), "Could not sync agent identity to Slack app");
                         break;
                     }
                 }

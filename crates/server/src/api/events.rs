@@ -18,6 +18,7 @@ use axum::{
     },
     routing::get,
 };
+use everruns_contracts::error_causes::WithCauses as _;
 // Use axum_extra::extract::Query (backed by serde_html_form) instead of axum's
 // built-in Query (backed by serde_urlencoded) because serde_urlencoded does not
 // support deserializing repeated query keys (?exclude=a&exclude=b) into Vec<String>.
@@ -287,7 +288,7 @@ pub async fn stream_sse(
         .get(&Caller::from(&org), session_id.uuid(), None)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to get session");
+            tracing::error!(error = %e.with_causes(), "Failed to get session");
             ErrorResponse::new("Internal server error".to_string())
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
         })?
@@ -447,7 +448,7 @@ async fn catch_up_from_pg(
         {
             Ok(page) => page,
             Err(e) => {
-                tracing::warn!(session_id = %session_id, error = %e, "SSE: catch-up read failed");
+                tracing::warn!(session_id = %session_id, error = %e.with_causes(), "SSE: catch-up read failed");
                 break;
             }
         };
@@ -681,7 +682,7 @@ pub(crate) async fn session_event_sse(
                             Some((stream::iter(sse_events), new_state))
                         }
                         Err(e) => {
-                            tracing::error!(error = %e, "Failed to replay events from PG");
+                            tracing::error!(error = %e.with_causes(), "Failed to replay events from PG");
                             None
                         }
                     }
@@ -805,7 +806,7 @@ pub(crate) async fn session_event_sse(
                             }))
                         }
                         Err(e) => {
-                            tracing::error!(error = %e, "Failed to fetch events");
+                            tracing::error!(error = %e.with_causes(), "Failed to fetch events");
                             None
                         }
                     }

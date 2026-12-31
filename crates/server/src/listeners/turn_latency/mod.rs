@@ -40,6 +40,7 @@
 // `tool.completed` payloads) took a 2 GiB server to its memory limit within
 // seconds of starting, and the same turn then took down the next replica.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -442,7 +443,7 @@ impl TurnLatencyListener {
             .list_turn_timings(event.session_id, &turn_id.to_string(), &types)
             .await
             .inspect_err(|e| {
-                tracing::debug!(error = %e, "turn latency: could not read the turn's events");
+                tracing::debug!(error = %e.with_causes(), "turn latency: could not read the turn's events");
             })
             .ok()?;
         let observations: Vec<Observation<'_>> =

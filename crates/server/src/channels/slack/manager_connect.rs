@@ -15,6 +15,7 @@ use axum::{
 };
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use base64::Engine;
+use everruns_contracts::error_causes::WithCauses as _;
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -128,7 +129,7 @@ pub(super) async fn finish_manager_connect(
         Ok(true) => {}
         Ok(false) => return failed(jar, None),
         Err(error) => {
-            tracing::warn!(%error, "Slack manager connect transaction unavailable");
+            tracing::warn!(error = %error.with_causes(), "Slack manager connect transaction unavailable");
             return failed(jar, None);
         }
     }
@@ -158,7 +159,7 @@ pub(super) async fn finish_manager_connect(
             failed(jar, Some(&code))
         }
         Err(error) => {
-            tracing::warn!(org_id, %error, "Slack manager connect failed");
+            tracing::warn!(org_id, error = %error.with_causes(), "Slack manager connect failed");
             failed(jar, None)
         }
     }

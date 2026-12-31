@@ -6,6 +6,7 @@
 //! it; see `host::turn_resume`. Safe calls run even when the store fails:
 //! resume runs them again either way.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use web_time::Instant;
 
 use super::ToolCallResult;
@@ -42,7 +43,7 @@ pub(super) async fn record<E: EventEmitter + ?Sized>(
     tracing::warn!(
         session_id = %context.session_id,
         tool_call_id = %tool_call.id,
-        error = %error,
+        error = %error.with_causes(),
         "ActAtom: failed to emit tool.started event"
     );
     if !must_record {

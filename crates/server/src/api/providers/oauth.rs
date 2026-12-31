@@ -19,6 +19,7 @@ use axum::{
 };
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use everruns_contracts::error_causes::WithCauses;
 use everruns_contracts::typed_id::ProviderId;
 use everruns_contracts::url_validation::validate_safe_url;
 use hmac::{Hmac, KeyInit, Mac};
@@ -363,7 +364,7 @@ async fn finish_oauth_callback(
     .run(&state.ctx_for_caller(caller))
     .await
     .map_err(|e| {
-        tracing::error!(error = %e, "Failed to store OAuth provider credential");
+        tracing::error!(error = %e.with_causes(), "Failed to store OAuth provider credential");
         OAuthCallbackFailure::new("failed", "could not store credential")
     })?;
 
@@ -511,7 +512,7 @@ async fn exchange_openrouter_code(
         .send()
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "OAuth token exchange request failed");
+            tracing::error!(error = %e.with_causes(), "OAuth token exchange request failed");
             (StatusCode::BAD_GATEWAY, "Token exchange failed".to_string())
         })?;
     if !response.status().is_success() {
@@ -521,7 +522,7 @@ async fn exchange_openrouter_code(
         return Err((StatusCode::BAD_GATEWAY, "Token exchange failed".to_string()));
     }
     let parsed: OpenRouterKeyResponse = response.json().await.map_err(|e| {
-        tracing::error!(error = %e, "Failed to parse OAuth token exchange response");
+        tracing::error!(error = %e.with_causes(), "Failed to parse OAuth token exchange response");
         (StatusCode::BAD_GATEWAY, "Token exchange failed".to_string())
     })?;
     Ok(parsed.key)
@@ -648,11 +649,11 @@ fn pkce_challenge(verifier: &str) -> String {
     URL_SAFE_NO_PAD.encode(digest)
 }
 
-fn internal(context: &str, err: &impl std::fmt::Display) -> (StatusCode, String) {
-    tracing::error!("{context} error: {err}");
+fn internal<Kind>(context: &str, err: &impl WithCauses<Kind>) -> (StatusCode, String) {
+    tracing::error!(error = %err.with_causes(), "{context} error");
     (
         StatusCode::INTERNAL_SERVER_ERROR,
-        "Internal server error".to_string(),
+        crate::middleware::internal_error_message(),
     )
 }
 

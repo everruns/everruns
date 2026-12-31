@@ -63,6 +63,9 @@ println!("{}", turn.response);
 # }
 ```
 
+When the server declares an `outputSchema` for a tool, `--help` shows it too, so
+the model knows which fields a script can read before it calls anything.
+
 `mode: "cli"` removes every eligible tool from the model's tool list and makes
 it a `tools <server> <operation>` command in the shell. `mode: "hybrid"` keeps
 the native route as well. `rate_unlabeled_tools: false` skips the decision

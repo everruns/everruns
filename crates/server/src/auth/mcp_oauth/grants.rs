@@ -12,6 +12,7 @@ use super::{McpOAuthState, OAuthErrorResponse};
 use crate::auth::jwt::McpTokenGrant;
 use crate::auth::middleware::AuthError;
 use crate::storage::{OAuthGrantRow, UserRow};
+use everruns_contracts::error_causes::WithCauses as _;
 use uuid::Uuid;
 
 fn server_error() -> OAuthErrorResponse {
@@ -39,7 +40,7 @@ pub(super) async fn approve(
         .approve_oauth_grant(client_id, user_id)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to record MCP OAuth grant");
+            tracing::error!(error = %e.with_causes(), "Failed to record MCP OAuth grant");
             AuthError::internal("Failed to record authorization")
         })
 }
@@ -61,7 +62,7 @@ pub(super) async fn approve_with(
         )
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to record MCP OAuth grant");
+            tracing::error!(error = %e.with_causes(), "Failed to record MCP OAuth grant");
             AuthError::internal("Failed to record authorization")
         })
 }
@@ -86,7 +87,7 @@ pub(super) async fn live_grant(
             .map(Some),
     }
     .map_err(|e| {
-        tracing::error!(error = %e, "Failed to look up MCP OAuth grant");
+        tracing::error!(error = %e.with_causes(), "Failed to look up MCP OAuth grant");
         server_error()
     })?
     .ok_or_else(revoked)?;

@@ -19,6 +19,7 @@
 // (`ExecOptions::stdin`), and the plugin's text files are mounted read-only
 // at `/.plugins/<name>` so `./script` handlers run from their shebang.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -75,7 +76,7 @@ impl BashkitShellHookDispatcher {
     ) {
         if let Err(e) = self.store.delete_file(session_id, path, false).await {
             tracing::debug!(
-                error = %e,
+                error = %e.with_causes(),
                 path = %path,
                 "BashkitShellHookDispatcher: payload file cleanup failed (non-fatal)"
             );
@@ -120,7 +121,7 @@ impl BashHookDispatcher for BashkitShellHookDispatcher {
             Ok(_) => true,
             Err(e) => {
                 tracing::warn!(
-                    error = %e,
+                    error = %e.with_causes(),
                     path = %storage_path,
                     "BashkitShellHookDispatcher: VFS payload write failed; env-var fallback still set"
                 );
@@ -187,7 +188,7 @@ impl BashHookDispatcher for BashkitShellHookDispatcher {
                 continue;
             }
             if let Err(error) = self.store.create_directory(session_id, dir).await {
-                tracing::debug!(%error, path = %dir, "plugin data directory not created");
+                tracing::debug!(error = %error.with_causes(), path = %dir, "plugin data directory not created");
             }
         }
 

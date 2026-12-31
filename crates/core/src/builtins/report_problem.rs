@@ -16,6 +16,7 @@ use crate::builtins::tool_types::{ToolCall, ToolHints};
 use crate::builtins::tools::{Tool, ToolExecutionResult};
 use crate::tool_context::ToolContext;
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::events::{AgentProblemReportedData, EventRequest, ProblemKind};
 use serde_json::{Value, json};
 
@@ -123,7 +124,7 @@ impl Tool for ReportProblemTool {
         {
             // The report must not be lost silently: tell the agent so it can
             // put the problem in its answer instead.
-            tracing::warn!(%error, "could not emit agent.problem_reported");
+            tracing::warn!(error = %error.with_causes(), "could not emit agent.problem_reported");
             return ToolExecutionResult::tool_error(
                 "The report could not be delivered. Describe the problem in your answer instead.",
             );

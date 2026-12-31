@@ -12,6 +12,7 @@
 //! - A new control plane epoch sends every live item again; otherwise a
 //!   delivery sends the items changed since the version last delivered.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::time::Duration;
 
 use everruns_contracts::dataplane::{ConfigChange, ConfigUpdate};
@@ -36,24 +37,24 @@ pub async fn run_dispatcher(cp: ControlPlane) {
         Ok(mut listener) => match listener.listen(DP_CONFIG_CHANNEL).await {
             Ok(()) => Some(listener),
             Err(error) => {
-                tracing::warn!(%error, "data plane config: no LISTEN, polling only");
+                tracing::warn!(error = %error.with_causes(), "data plane config: no LISTEN, polling only");
                 None
             }
         },
         Err(error) => {
-            tracing::warn!(%error, "data plane config: no LISTEN, polling only");
+            tracing::warn!(error = %error.with_causes(), "data plane config: no LISTEN, polling only");
             None
         }
     };
     loop {
         if let Err(error) = deliver_due(&cp).await {
-            tracing::warn!(%error, "data plane config not delivered");
+            tracing::warn!(error = %error.with_causes(), "data plane config not delivered");
         }
         // Settings whose sync failed after their change committed are
         // still owed (`org_settings::sync_owed`); syncing them puts config
         // changes in the outbox, which the next pass delivers.
         if let Err(error) = super::org_settings::sync_owed(&cp).await {
-            tracing::warn!(%error, "data plane org settings not synced");
+            tracing::warn!(error = %error.with_causes(), "data plane org settings not synced");
         }
         match listener.as_mut() {
             Some(listener) => {
@@ -76,7 +77,7 @@ pub async fn deliver_due(cp: &ControlPlane) -> anyhow::Result<usize> {
     futures::stream::iter(due)
         .for_each_concurrent(DELIVERIES_AT_ONCE, |org| async move {
             if let Err(error) = deliver(cp, &org, epoch).await {
-                tracing::debug!(org_id = org.org_id, %error, "data plane config delivery failed");
+                tracing::debug!(org_id = org.org_id, error = %error.with_causes(), "data plane config delivery failed");
                 let _ = cp
                     .db
                     .dp_delivery_failed(org.org_id, &format!("{error:#}"))

@@ -6,6 +6,7 @@
 // reconnect cannot leave an old value behind; see
 // `storage/backend/org_feature_flag_cache.rs` and `config_row_cache.rs`.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::time::Duration;
 
 use tracing::{info, warn};
@@ -46,7 +47,7 @@ async fn listen(database_url: &str, caches: &Caches) {
     let mut listener = match sqlx::postgres::PgListener::connect(database_url).await {
         Ok(listener) => listener,
         Err(error) => {
-            warn!(error = %error, "Cache listener could not connect; reads go to the tables");
+            warn!(error = %error.with_causes(), "Cache listener could not connect; reads go to the tables");
             return;
         }
     };
@@ -54,7 +55,7 @@ async fn listen(database_url: &str, caches: &Caches) {
         .listen_all([ORG_FEATURE_FLAGS_CHANNEL, CONFIG_ROWS_CHANNEL])
         .await
     {
-        warn!(error = %error, "Cache listener could not LISTEN; reads go to the tables");
+        warn!(error = %error.with_causes(), "Cache listener could not LISTEN; reads go to the tables");
         return;
     }
     caches.set_live(true);
@@ -69,7 +70,7 @@ async fn listen(database_url: &str, caches: &Caches) {
                 return;
             }
             Err(error) => {
-                warn!(error = %error, "Cache listener failed; reads go to the tables");
+                warn!(error = %error.with_causes(), "Cache listener failed; reads go to the tables");
                 return;
             }
         }

@@ -16,6 +16,7 @@
 // tool adapters, so payload delivery, output parsing, and `on_error` policy
 // are identical across every event.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -245,7 +246,7 @@ pub fn build_session_lifecycle_hooks(
         if let Err(e) = spec.validate() {
             tracing::warn!(
                 hook_id = %spec.resolve_id(index).as_str(),
-                error = %e,
+                error = %e.with_causes(),
                 "skipping invalid lifecycle hook spec"
             );
             continue;
@@ -282,7 +283,7 @@ pub fn build_turn_lifecycle_hooks(
         if let Err(e) = spec.validate() {
             tracing::warn!(
                 hook_id = %spec.resolve_id(index).as_str(),
-                error = %e,
+                error = %e.with_causes(),
                 "skipping invalid lifecycle hook spec"
             );
             continue;
@@ -388,7 +389,7 @@ pub async fn run_user_prompt_submit_hooks(
                 OnError::Warn => {
                     tracing::warn!(
                         hook_id = %hook.hook_id().as_str(),
-                        message = %err,
+                        message = %err.with_causes(),
                         "user_prompt_submit hook errored"
                     );
                 }

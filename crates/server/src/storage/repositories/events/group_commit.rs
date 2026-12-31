@@ -37,6 +37,7 @@
 //!   the JSON output and the server its parse, for data it already held
 //!   (an `llm.generation` carries the whole model request).
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, OnceLock};
 
@@ -246,7 +247,7 @@ async fn commit_group(db: &Database, group: Vec<Append>) {
             if group.len() > 1 {
                 tracing::warn!(
                     appends = group.len(),
-                    error = %format!("{error:#}"),
+                    error = %error.with_causes(),
                     "grouped event append failed; storing each append alone"
                 );
             }

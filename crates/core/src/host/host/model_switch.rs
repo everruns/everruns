@@ -42,7 +42,7 @@ pub(super) async fn emit_model_change_if_switched<A: RuntimeHostAdapter>(
         },
     );
     if let Err(e) = adapter.event_emitter().emit(request).await {
-        warn!(error = %e, "Failed to emit session.model.changed event");
+        warn!(error = %e.with_causes(), "Failed to emit session.model.changed event");
     }
 }
 

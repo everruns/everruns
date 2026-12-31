@@ -9,6 +9,7 @@ use crate::{
     EgressSigning, EgressStreamResponse, SystemAllowlist,
 };
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::org_egress_allowlist::OrgEgressAllowlist;
 use everruns_contracts::runtime::{
     EgressAccess, EgressPolicyDenial, EgressPolicyGrant, SystemEgressPolicy,
@@ -459,7 +460,7 @@ impl DirectEgressService {
                 Ok(())
             }
             Some(Err(error)) if request.signing == EgressSigning::Required => {
-                tracing::debug!(%error, "required request signing failed");
+                tracing::debug!(error = %error.with_causes(), "required request signing failed");
                 Err(EgressError::SigningUnavailable)
             }
             None if request.signing == EgressSigning::Required => {

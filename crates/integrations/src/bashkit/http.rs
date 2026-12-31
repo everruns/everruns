@@ -4,6 +4,7 @@
 
 use super::egress_transport;
 use bashkit::{BashBuilder, NetworkAllowlist, OutputCallback, StreamData};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::tool_context::ToolContext;
 use everruns_contracts::runtime::{BoundSecret, SecretAuth};
 use std::sync::Arc;
@@ -156,7 +157,7 @@ async fn bound_secrets(enable_http: bool, context: &ToolContext) -> Vec<BoundSec
             tracing::warn!(
                 capability = "bashkit_shell",
                 session_id = %context.session_id,
-                error = %error,
+                error = %error.with_causes(),
                 "could not resolve bound secrets; shell HTTP runs without them"
             );
             Vec::new()

@@ -22,6 +22,7 @@
 // for the next one.
 
 use everruns_capabilities::capabilities::sandbox_desktop::collect_desktop_recordings;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::session_sandbox::RecordingBody;
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::events::{EventContext, EventRequest, FILE_OP_CREATE, FileWrittenData};
@@ -43,7 +44,7 @@ impl SessionSandboxService {
             return;
         }
         if let Err(error) = self.collect_recordings_inner(session_id).await {
-            tracing::warn!(session_id = %session_id, error = %error, "Desktop recording collection failed");
+            tracing::warn!(session_id = %session_id, error = %error.with_causes(), "Desktop recording collection failed");
         }
         self.recordings_in_flight.lock().await.remove(&session_id);
     }
@@ -102,7 +103,7 @@ impl SessionSandboxService {
                 None => true,
             };
             if stored && let Err(error) = recording.remove.await {
-                tracing::warn!(session_id = %session_id, path = %path, error = %error, "Failed to delete a desktop recording from the sandbox");
+                tracing::warn!(session_id = %session_id, path = %path, error = %error.with_causes(), "Failed to delete a desktop recording from the sandbox");
             }
         }
         Ok(())
@@ -129,7 +130,7 @@ impl SessionSandboxService {
         {
             Ok(file) => file,
             Err(error) => {
-                tracing::warn!(session_id = %session_id, path = %path, error = %error, "Failed to store a desktop recording; left in the sandbox");
+                tracing::warn!(session_id = %session_id, path = %path, error = %error.with_causes(), "Failed to store a desktop recording; left in the sandbox");
                 return false;
             }
         };
@@ -145,7 +146,7 @@ impl SessionSandboxService {
                 },
             );
             if let Err(error) = events.emit(event).await {
-                tracing::warn!(error = %error, path = %file.path, "Failed to emit file.written for a desktop recording");
+                tracing::warn!(error = %error.with_causes(), path = %file.path, "Failed to emit file.written for a desktop recording");
             }
         }
         true

@@ -26,6 +26,7 @@
 //   request (§5.3 permits skipping, it does not require it).
 // See `knowledge/integrations/a2a-channel.md`.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashSet;
 
 use axum::{
@@ -312,7 +313,7 @@ fn oauth_error(status: StatusCode, error: &str, description: &str) -> Response {
 }
 
 fn internal(err: anyhow::Error) -> Response {
-    tracing::error!(error = %err, "PACT OAuth request failed");
+    tracing::error!(error = %err.with_causes(), "PACT OAuth request failed");
     oauth_error(
         StatusCode::INTERNAL_SERVER_ERROR,
         "server_error",

@@ -54,6 +54,11 @@ pub struct ErrorResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = 30)]
     pub retry_after_seconds: Option<u32>,
+    /// ID of the request that failed, the same as the `x-request-id` response
+    /// header. Server logs carry it, so quote it when reporting a problem.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(example = "0b7e0f0c-6c1f-4e0a-9d8e-2f1f5a3c7b10")]
+    pub request_id: Option<String>,
 }
 
 /// Agent-actionable link describing a follow-up the caller can take. Used in
@@ -147,6 +152,7 @@ impl ErrorResponse {
     pub fn new(detail: impl Into<String>) -> Self {
         Self {
             detail: Some(detail.into()),
+            request_id: crate::middleware::current_request_id(),
             ..Self::default()
         }
     }
@@ -155,6 +161,9 @@ impl ErrorResponse {
     /// `title` from the HTTP reason phrase.
     pub fn into_response(mut self, status: StatusCode) -> (StatusCode, Json<Self>) {
         self.status = status.as_u16();
+        if self.request_id.is_none() {
+            self.request_id = crate::middleware::current_request_id();
+        }
         if self.title.is_empty() {
             self.title = status.canonical_reason().unwrap_or("Error").to_string();
         }

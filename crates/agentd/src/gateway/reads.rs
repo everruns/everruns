@@ -17,6 +17,7 @@
 //! - THREAT[TM-TENANT]: each read is of one of the path org's sessions
 //!   (`gateway_dp::owned_session`).
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -64,7 +65,7 @@ pub async fn read(
             // the route (mid-rollout) is walked, its other events skipped.
             Ok(inputs) => json(serde_json::to_value(inputs)),
             Err(error) => {
-                tracing::debug!(%session, ?error, "cost checkpoints unavailable, walking the log");
+                tracing::debug!(%session, error = %error.1.with_causes(), "cost checkpoints unavailable, walking the log");
                 let mut fold = everruns_contracts::runtime::session_cost::CostFold::default();
                 crate::gateway_v1::each_event_page_of(
                     gateway,
@@ -87,7 +88,7 @@ pub async fn read(
             // is walked.
             Ok(rows) => json(serde_json::to_value(rows)),
             Err(error) => {
-                tracing::debug!(%session, ?error, "trace checkpoints unavailable, walking the log");
+                tracing::debug!(%session, error = %error.1.with_causes(), "trace checkpoints unavailable, walking the log");
                 let mut fold = TraceFold::default();
                 fold_log(gateway, session, |event| fold.push(event)).await?;
                 json(serde_json::to_value(fold.finish()))
@@ -102,7 +103,7 @@ pub async fn read(
             match crate::gateway_v1::read_spend(gateway, session).await {
                 Ok(inputs) => json(serde_json::to_value(inputs)),
                 Err(error) => {
-                    tracing::debug!(%session, ?error, "spend index unavailable, walking the log");
+                    tracing::debug!(%session, error = %error.1.with_causes(), "spend index unavailable, walking the log");
                     let mut inputs =
                         everruns_contracts::runtime::session_spend::SpendInputs::default();
                     let mut trace = TraceFold::default();

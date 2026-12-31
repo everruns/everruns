@@ -2,6 +2,7 @@ use crate::domains::agent_channels::ingress::row_to_ingress;
 use crate::domains::agent_channels::record::slack_channel::SlackChannelConfig;
 use crate::storage::{EncryptionService, HealthIssueRow, ObserveHealthIssue, StorageBackend};
 use chrono::Utc;
+use everruns_contracts::error_causes::WithCauses as _;
 use std::{sync::Arc, time::Duration};
 use uuid::Uuid;
 
@@ -215,7 +216,7 @@ impl SlackHealthService {
                     let channels = match self.db.health_sweep_channels(after, 50).await {
                         Ok(rows) => rows,
                         Err(error) => {
-                            tracing::warn!(%error,"Health reconciliation failed");
+                            tracing::warn!(error = %error.with_causes(),"Health reconciliation failed");
                             break;
                         }
                     };
@@ -228,7 +229,7 @@ impl SlackHealthService {
                             after = row.channel_id;
                         }
                         if let Err(error) = self.check(&id).await {
-                            tracing::warn!(%error,"Slack health check failed");
+                            tracing::warn!(error = %error.with_causes(),"Slack health check failed");
                         }
                         tokio::time::sleep(Duration::from_secs(1)).await;
                     }

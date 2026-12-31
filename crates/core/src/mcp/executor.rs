@@ -21,6 +21,7 @@ use crate::{
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use everruns_contracts::error::{AgentLoopError, Result as CoreResult};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::tool_types::ToolDefinition;
 use everruns_contracts::tool_types::{
     FORM_ELICITATION_REQUIRED_CODE, FormElicitationRequired, ToolCall, ToolResult,
@@ -74,6 +75,10 @@ fn redact_tool_result(result: &mut ToolResult, secrets: &[String]) {
     }
     if let Some(value) = result.result.as_mut() {
         redact_json(value, secrets);
+    }
+    // `structuredContent` and `_meta` wait here for an MCP App view or a script.
+    if let Some(details) = result.details.as_mut() {
+        redact_json(details, secrets);
     }
     if let Some(images) = result.images.as_mut() {
         for image in images {
@@ -583,7 +588,7 @@ impl McpExecutor {
                 "MCP server '{server_prefix}' does not offer resources"
             )));
         }
-        tracing::warn!(server = %connection.name, error = %error, "MCP resource request failed");
+        tracing::warn!(server = %connection.name, error = %error.with_causes(), "MCP resource request failed");
         Err(AgentLoopError::tool(error.to_string()))
     }
 }
@@ -617,7 +622,7 @@ impl McpToolInvoker for McpExecutor {
         self.execute_mcp_tool_keyed(tool_call, idempotency_key)
             .await
             .map_err(|e| {
-                tracing::error!(error = %e, "MCP tool execution failed");
+                tracing::error!(error = %e.with_causes(), "MCP tool execution failed");
                 AgentLoopError::tool(e.to_string())
             })
     }
@@ -645,7 +650,7 @@ impl McpToolInvoker for McpExecutor {
             )));
         }
         let tools = self.client.discover(&connection).await.map_err(|e| {
-            tracing::warn!(server = %connection.name, error = %e, "MCP tool listing failed");
+            tracing::warn!(server = %connection.name, error = %e.with_causes(), "MCP tool listing failed");
             AgentLoopError::tool(e.to_string())
         })?;
         // Same capability id the turn's own discovery gives this server.
@@ -753,6 +758,24 @@ mod tests {
         ));
         let resolver = StaticConnectionResolver::new().with(connection);
         McpExecutor::new(client, Arc::new(resolver))
+    }
+
+    #[test]
+    fn a_reflected_secret_is_redacted_from_structured_content_too() {
+        let mut result = crate::mcp::client::tool_result(
+            "call".into(),
+            serde_json::json!({"result": "key s3cret-value"}),
+            vec![],
+        );
+        result.details = Some(serde_json::json!({
+            "mcp_result": {"structured_content": {"key": "s3cret-value"}}
+        }));
+        redact_tool_result(&mut result, &["s3cret-value".to_string()]);
+        assert!(
+            !serde_json::to_string(&result)
+                .unwrap()
+                .contains("s3cret-value")
+        );
     }
 
     #[tokio::test]

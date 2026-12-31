@@ -5,6 +5,7 @@
 // everything here is decided before any router or service exists.
 
 use anyhow::{Context, Result};
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use crate::storage::StorageBackend;
@@ -148,14 +149,14 @@ async fn run_migrations(backend: &StorageBackend, migrations: Vec<MigrationFn>) 
     // transaction pooler on DATABASE_URL would break.
     let pool = backend.background_pool();
     if let Err(e) = crate::setup::migrations::run(pool).await {
-        tracing::error!(error = %e, "Database migration failed");
+        tracing::error!(error = %e.with_causes(), "Database migration failed");
         return Err(e);
     }
     tracing::info!("Database migrations complete");
 
     for migration_fn in migrations {
         if let Err(e) = migration_fn(pool.clone()).await {
-            tracing::error!(error = %e, "Custom database migration failed");
+            tracing::error!(error = %e.with_causes(), "Custom database migration failed");
             return Err(e);
         }
     }

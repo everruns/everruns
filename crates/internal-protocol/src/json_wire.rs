@@ -4,6 +4,7 @@
 // dependency on the rest of the crate, and `lib.rs` is on the file-size
 // ratchet.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use prost_types::{ListValue, Struct, Value, value::Kind};
 
 /// Convert prost_types::Value to serde_json::Value
@@ -136,7 +137,7 @@ pub fn encode_json_bytes<T: serde::Serialize + ?Sized>(field: &'static str, valu
     serde_json::to_vec(value).unwrap_or_else(|e| {
         tracing::error!(
             field,
-            error = %e,
+            error = %e.with_causes(),
             "internal-protocol: failed to serialize JSON field; sending empty (data lost)"
         );
         Vec::new()

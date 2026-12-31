@@ -13,6 +13,7 @@ use axum::{
     http::StatusCode,
     routing::{get, post},
 };
+use everruns_contracts::error_causes::LogFault as _;
 use everruns_core::{Caller, ResourceConfigResponse, evaluate_policies_with};
 
 use super::command_http::CommandRouterExt;
@@ -268,6 +269,7 @@ pub(crate) async fn authorized_profile(
         .db
         .get_actor(org.org_id, id)
         .await
+        .log_fault("get actor")
         .map_err(|_| {
             ErrorResponse::new("Runtime account unavailable")
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
@@ -285,6 +287,7 @@ async fn get_me(
     let id = org.id;
     crate::domains::actors::queries::get_by_id(&state.db, org.org_id, id)
         .await
+        .log_fault("get actor")
         .map_err(|_| {
             ErrorResponse::new("Runtime account unavailable")
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
@@ -374,6 +377,7 @@ async fn update_me(
             },
         )
         .await
+        .log_fault("update actor")
         .map_err(|_| {
             ErrorResponse::new("Runtime account unavailable")
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
@@ -391,6 +395,7 @@ async fn list_bindings(
         .db
         .list_actor_bindings(org.org_id, id)
         .await
+        .log_fault("list actor bindings")
         .map_err(|_| {
             ErrorResponse::new("Bindings unavailable")
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
@@ -408,6 +413,7 @@ async fn list_preferences(
         .db
         .list_actor_preferences(id, 100)
         .await
+        .log_fault("list actor preferences")
         .map_err(|_| {
             ErrorResponse::new("Preferences unavailable")
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
@@ -423,10 +429,15 @@ async fn get_preference(
     Path((raw, key)): Path<(String, String)>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
     let id = authorized_profile(&state, &org, &raw).await?;
-    let row = state.db.get_actor_preference(id, &key).await.map_err(|_| {
-        ErrorResponse::new("Preferences unavailable")
-            .into_response(StatusCode::INTERNAL_SERVER_ERROR)
-    })?;
+    let row = state
+        .db
+        .get_actor_preference(id, &key)
+        .await
+        .log_fault("get actor preference")
+        .map_err(|_| {
+            ErrorResponse::new("Preferences unavailable")
+                .into_response(StatusCode::INTERNAL_SERVER_ERROR)
+        })?;
     row.map(|r| Json(preference_response(r))).ok_or_else(|| {
         ErrorResponse::new("Preference not found").into_response(StatusCode::NOT_FOUND)
     })
@@ -470,6 +481,7 @@ async fn delete_preference(
         .db
         .delete_actor_preference(id, &key)
         .await
+        .log_fault("delete actor preference")
         .map_err(|_| {
             ErrorResponse::new("Preferences unavailable")
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
@@ -488,6 +500,7 @@ async fn revoke_binding(
         .db
         .revoke_actor_binding(org.org_id, id, binding)
         .await
+        .log_fault("revoke actor binding")
         .map_err(|_| {
             ErrorResponse::new("Binding unavailable")
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
@@ -515,6 +528,7 @@ pub(crate) async fn unlink_binding(
         .db
         .unlink_actor_binding(org.org_id, id, binding)
         .await
+        .log_fault("unlink actor binding")
         .map_err(|_| {
             ErrorResponse::new("Binding unavailable")
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
@@ -539,6 +553,7 @@ async fn list_sessions(
         .db
         .list_actor_sessions(org.org_id, id)
         .await
+        .log_fault("list actor sessions")
         .map_err(|_| {
             ErrorResponse::new("Sessions unavailable")
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)

@@ -41,6 +41,7 @@ use crate::storage::AgentRow;
 use crate::storage::AgentTriggerRow;
 use crate::storage::GitHubAppRow;
 use crate::storage::StorageBackend;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::{ActorId, AgentId, TriggerId};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -443,7 +444,7 @@ pub async fn dispatch_github_delivery(
         )
         .await;
         if let Err(err) = &outcome {
-            tracing::warn!(trigger_id = %row.id, error = %err, "GitHub trigger dispatch failed");
+            tracing::warn!(trigger_id = %row.id, error = %err.with_causes(), "GitHub trigger dispatch failed");
         }
         results.push(GitHubDispatch {
             trigger_id: row.id,
@@ -579,7 +580,7 @@ async fn sender(
             management_user_id: None,
         })
         .await
-        .inspect_err(|error| tracing::warn!(%error, "could not record the GitHub sender"))
+        .inspect_err(|error| tracing::warn!(error = %error.with_causes(), "could not record the GitHub sender"))
         .ok()?;
     Some(events::TriggerSender {
         actor_id: user.id,

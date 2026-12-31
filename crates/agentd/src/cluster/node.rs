@@ -1,6 +1,7 @@
 //! One node of a shard: a Raft replica, an Everruns Engine executor, and
 //! (while it leads) the shard's dispatcher.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 
@@ -438,11 +439,11 @@ impl Node {
                 .call(from, &path, Some(&serde_json::json!({})))
                 .await;
             if let Err((_, error)) = copied {
-                tracing::debug!(slot, from, to, %error, "slot hand-over failed");
+                tracing::debug!(slot, from, to, error = %error.with_causes(), "slot hand-over failed");
                 return;
             }
             if let Err(error) = self.propose(Command::AssignSlot { slot, to }).await {
-                tracing::debug!(slot, %error, "slot assignment failed");
+                tracing::debug!(slot, error = %error.with_causes(), "slot assignment failed");
                 return;
             }
             // Gateways learn the new owner within a registry refresh; until
@@ -477,7 +478,7 @@ impl Node {
         let sessions = match gateway.movable(from, n as usize, which).await {
             Ok(sessions) => sessions,
             Err((_, error)) => {
-                tracing::debug!(%error, "rebalance: no movable sessions");
+                tracing::debug!(error = %error.with_causes(), "rebalance: no movable sessions");
                 return;
             }
         };
@@ -493,7 +494,9 @@ impl Node {
             match gateway.propose(from, &command).await {
                 Ok(Response::Ok) => gateway.rebalanced.inc(&[("kind", kind)]),
                 Ok(other) => tracing::debug!(%session, ?other, "rebalance freeze refused"),
-                Err((_, error)) => tracing::debug!(%session, %error, "rebalance freeze failed"),
+                Err((_, error)) => {
+                    tracing::debug!(%session, error = %error.with_causes(), "rebalance freeze failed")
+                }
             }
         }
     }
@@ -538,7 +541,7 @@ impl Node {
             let backlog = match self.wal.held_after(snapshot).await {
                 Ok(bytes) => bytes,
                 Err(error) => {
-                    tracing::warn!(%error, "WAL backlog sampling failed; requesting a conservative snapshot");
+                    tracing::warn!(error = %error.with_causes(), "WAL backlog sampling failed; requesting a conservative snapshot");
                     u64::MAX
                 }
             };
@@ -761,7 +764,7 @@ impl Node {
                     return Ok(done);
                 }
                 Err(error) if Instant::now() >= deadline => return Err(error),
-                Err(error) => tracing::debug!(%error, "proposal retry"),
+                Err(error) => tracing::debug!(error = %error.with_causes(), "proposal retry"),
             }
             tokio::time::sleep(backoff).await;
             backoff = (backoff * 2).min(Duration::from_millis(200));
@@ -827,7 +830,7 @@ impl Node {
                     Err(error) => {
                         let lost = error.to_string().contains("lease");
                         running.done(if lost { "lost" } else { "error" }, started.elapsed());
-                        tracing::warn!(%session, %error, "activation stopped");
+                        tracing::warn!(%session, error = %error.with_causes(), "activation stopped");
                         break;
                     }
                 }
@@ -931,7 +934,7 @@ impl Node {
         let node = self.clone();
         tokio::spawn(async move {
             if let Err(error) = node.finish_move(session, to).await {
-                tracing::warn!(%session, to, %error, "move step failed; retrying");
+                tracing::warn!(%session, to, error = %error.with_causes(), "move step failed; retrying");
                 tokio::time::sleep(Duration::from_millis(500)).await;
             }
             node.moving.lock().remove(&session);
@@ -1046,7 +1049,7 @@ impl Node {
             // Give the source's own move the first chance.
             tokio::time::sleep(PREPARED_GRACE).await;
             if let Err(error) = node.settle_prepared_now(session).await {
-                tracing::warn!(%session, %error, "prepared copy not settled; retrying");
+                tracing::warn!(%session, error = %error.with_causes(), "prepared copy not settled; retrying");
             }
             node.moving.lock().remove(&session);
         });

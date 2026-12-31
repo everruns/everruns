@@ -1,6 +1,7 @@
 //! Raft RPC between the nodes of a shard, over HTTP: JSON bodies, except a
 //! snapshot chunk's bytes, which travel raw (see [`SnapshotChunk`]).
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -442,7 +443,7 @@ impl Isolation {
         let listener = tokio::net::TcpListener::from_std(listener)?;
         let server = runtime.spawn(async move {
             if let Err(error) = axum::serve(listener, router.into_make_service()).await {
-                tracing::error!(%error, "raft listener stopped");
+                tracing::error!(error = %error.with_causes(), "raft listener stopped");
             }
         });
         Ok(AbortOnDropHandle::new(server))

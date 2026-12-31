@@ -16,6 +16,7 @@
 use super::cluster_jobs::ClusterJob;
 use crate::storage::{StorageBackend, TimelineWorkerSample};
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_durable::persistence::WORKER_HEARTBEAT_TIMEOUT_SECS;
 use std::sync::Arc;
 use std::time::Duration;
@@ -48,7 +49,7 @@ pub fn sampler_job(db: Arc<StorageBackend>) -> ClusterJob {
                     .timeline_close_minutes(now - ChronoDuration::minutes(RECLOSE_MINUTES), now)
                     .await
                 {
-                    warn!(%error, "Monitoring timeline: closing minutes failed");
+                    warn!(error = %error.with_causes(), "Monitoring timeline: closing minutes failed");
                 }
                 let mut counted = false;
                 for i in 0..SAMPLES_PER_RUN {
@@ -57,14 +58,14 @@ pub fn sampler_job(db: Arc<StorageBackend>) -> ClusterJob {
                     }
                     let at = Utc::now();
                     if let Err(error) = sample(&db, at).await {
-                        warn!(%error, "Monitoring timeline: sample failed");
+                        warn!(error = %error.with_causes(), "Monitoring timeline: sample failed");
                         continue;
                     }
                     // After a sample, so the minute's organization rows exist.
                     if !counted {
                         counted = true;
                         if let Err(error) = db.timeline_record_minute_counts(at).await {
-                            warn!(%error, "Monitoring timeline: counting sessions failed");
+                            warn!(error = %error.with_causes(), "Monitoring timeline: counting sessions failed");
                         }
                     }
                 }
@@ -85,7 +86,9 @@ pub fn backfill_job(db: Arc<StorageBackend>) -> ClusterJob {
                 match backfill_step(&db).await {
                     Ok(Some(day)) => debug!(%day, "Monitoring timeline backfilled"),
                     Ok(None) => {}
-                    Err(error) => warn!(%error, "Monitoring timeline backfill failed"),
+                    Err(error) => {
+                        warn!(error = %error.with_causes(), "Monitoring timeline backfill failed")
+                    }
                 }
             })
         },

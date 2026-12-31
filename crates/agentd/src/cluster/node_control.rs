@@ -30,6 +30,7 @@
 //!   refusal (`budget_exhausted`, ...) lets the turn start and end
 //!   exhausted, and the loop keeps asking now and then.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -436,7 +437,7 @@ impl Node {
                 let node = self.clone();
                 tokio::spawn(async move {
                     if let Err(error) = node.report_minute(minute).await {
-                        tracing::debug!(%error, "minute report failed");
+                        tracing::debug!(error = %error.with_causes(), "minute report failed");
                     }
                 });
             }
@@ -453,7 +454,7 @@ impl Node {
                 let cp = cp.clone();
                 tokio::spawn(async move {
                     if let Err(error) = node.deliver_feed(&cp).await {
-                        tracing::debug!(%error, "feed delivery failed");
+                        tracing::debug!(error = %error.with_causes(), "feed delivery failed");
                     }
                     node.control
                         .delivering
@@ -465,7 +466,7 @@ impl Node {
                 let cp = cp.clone();
                 tokio::spawn(async move {
                     if let Err(error) = node.ask(&cp, &tenant).await {
-                        tracing::debug!(%tenant, %error, "allowance request failed");
+                        tracing::debug!(%tenant, error = %error.with_causes(), "allowance request failed");
                     }
                     node.control.asking.lock().remove(&tenant);
                 });

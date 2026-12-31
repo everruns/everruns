@@ -24,6 +24,7 @@
 // THREAT[TM-AGENTKEY-007]: end-user assertion spoofing.
 
 use axum::http::HeaderMap;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::ActorId;
 
 use super::channel_auth::{
@@ -231,7 +232,7 @@ pub(crate) async fn verified_identity(
             Err(error) => {
                 tracing::warn!(
                     channel_id = %channel.public_id,
-                    ?error,
+                    error = %error.with_causes(),
                     "api channel identity provider unavailable or misconfigured"
                 );
             }

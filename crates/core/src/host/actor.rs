@@ -29,6 +29,7 @@
 //!   process clock in memory; both are native-host concerns, so this module
 //!   lives in `host`, outside the wasm-portable kernel.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -321,7 +322,7 @@ impl Drop for HeldLease {
 
 async fn release(leases: &dyn SessionLeases, lease: &SessionLease) {
     if let Err(error) = leases.release(lease).await {
-        tracing::warn!(session_id = %lease.session_id, error = %error, "session lease release failed");
+        tracing::warn!(session_id = %lease.session_id, error = %error.with_causes(), "session lease release failed");
     }
 }
 
@@ -349,7 +350,7 @@ async fn keep(leases: &dyn SessionLeases, lease: &SessionLease, ttl: Duration) -
             // A store hiccup is retried at the next beat; the lease lasts
             // three beats.
             Ok((_, Err(error))) => {
-                tracing::warn!(session_id = %lease.session_id, error = %error, "session lease renewal failed");
+                tracing::warn!(session_id = %lease.session_id, error = %error.with_causes(), "session lease renewal failed");
             }
         }
     }

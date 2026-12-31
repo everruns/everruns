@@ -19,6 +19,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     routing::get,
 };
+use everruns_contracts::error_causes::WithCauses as _;
 #[cfg(test)]
 use everruns_core::DEFAULT_ORG_ID;
 use everruns_core::OrgRole;
@@ -353,7 +354,7 @@ pub async fn create_organization(
     {
         tracing::warn!(
             org_id = row.org_id,
-            error = %e,
+            error = %e.with_causes(),
             "Failed to initialize built-in harnesses for new org (non-fatal)"
         );
     }
@@ -382,7 +383,7 @@ pub async fn create_organization(
         tracing::error!(
             org_id = row.org_id,
             initializer = %e.initializer,
-            error = %e.source,
+            error = %e.source.with_causes(),
             "Required org initializer failed; rolling back org creation"
         );
         // Best-effort rollback so a failed provisioning does not leave a dangling
@@ -391,7 +392,7 @@ pub async fn create_organization(
             Ok(_) => {}
             Err(cleanup_err) => tracing::error!(
                 org_id = row.org_id,
-                error = %cleanup_err,
+                error = %cleanup_err.with_causes(),
                 "Failed to roll back org after initializer failure"
             ),
         }

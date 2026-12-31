@@ -13,6 +13,7 @@ mod services;
 mod session_directory;
 use super::*;
 use crate::sqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::{
     error::AgentLoopError,
     typed_id::{EventId, TurnId},
@@ -254,7 +255,7 @@ impl SqliteHosting {
                 true,
             )));
         if let Err(error) = self.services.recovery.recover_all().await {
-            tracing::warn!(%error, "task recovery at startup failed");
+            tracing::warn!(error = %error.with_causes(), "task recovery at startup failed");
         }
         self.services.recovery.start_maintenance();
         let schedules = self.start_schedules(&engine)?;
@@ -263,7 +264,7 @@ impl SqliteHosting {
         loop {
             if thread_scan.elapsed() >= Duration::from_secs(2) {
                 if let Err(error) = self.recover_threads(&engine).await {
-                    tracing::warn!(%error,"thread recovery failed");
+                    tracing::warn!(error = %error.with_causes(),"thread recovery failed");
                 }
                 thread_scan = std::time::Instant::now();
             }
@@ -283,7 +284,7 @@ impl SqliteHosting {
                 let engine = engine.clone();
                 running.spawn(async move {
                     if let Err(error) = engine.activate(session).await {
-                        tracing::warn!(%session,%error,"Native Engine activation failed");
+                        tracing::warn!(%session,error = %error.with_causes(),"Native Engine activation failed");
                     }
                 });
             }
@@ -305,7 +306,7 @@ impl SqliteHosting {
                     running.abort_all();
                     while running.join_next().await.is_some() {}
                     if let Err(error) = schedules.shutdown().await {
-                        tracing::warn!(%error, "schedule runner shutdown failed");
+                        tracing::warn!(error = %error.with_causes(), "schedule runner shutdown failed");
                     }
                     return Ok(());
                 }

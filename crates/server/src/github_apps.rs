@@ -22,6 +22,7 @@
 use anyhow::{Context, Result, bail};
 use base64::Engine;
 use chrono::Utc;
+use everruns_contracts::error_causes::WithCauses as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -390,7 +391,7 @@ pub async fn default_app_name(api: &GitHubAppApi, agent_name: &str) -> String {
         Ok(false) => base,
         Ok(true) => suffixed_app_name(&base),
         Err(err) => {
-            tracing::debug!(error = %err, "GitHub App name probe failed; adding a suffix");
+            tracing::debug!(error = %err.with_causes(), "GitHub App name probe failed; adding a suffix");
             suffixed_app_name(&base)
         }
     }

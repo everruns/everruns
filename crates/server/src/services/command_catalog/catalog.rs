@@ -2,6 +2,7 @@
 
 use crate::domains::common::CommandError;
 use bashkit_scripted_tool::{ScriptedTool, ToolArgs, ToolDef};
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::pin::Pin;
@@ -806,8 +807,8 @@ fn command_error_kind(err: &CommandError) -> &'static str {
 /// over MCP is tracked as an additive contract change.
 fn format_dispatch_error(err: &CommandError) -> String {
     if let crate::domains::common::CommandErrorKind::Internal(inner) = &err.kind {
-        tracing::error!(error = %inner, "Platform command failed");
-        return "internal: Internal server error".to_string();
+        tracing::error!(error = %inner.with_causes(), "Platform command failed");
+        return format!("internal: {}", crate::middleware::internal_error_message());
     }
     format!("{}: {err}", command_error_kind(err))
 }

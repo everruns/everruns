@@ -1,5 +1,6 @@
 //! Conservative recovery of persisted executions whose owner is known lost.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -150,7 +151,7 @@ impl LocalTaskRecovery {
             {
                 Ok(()) => LocalSessionTaskRegistry::acknowledge_recovery_wake(&self.db, &task)?,
                 Err(error) => tracing::warn!(
-                    %error, task_id = %task.id, attempt = task.attempt,
+                    error = %error.with_causes(), task_id = %task.id, attempt = task.attempt,
                     "task recovery wake remains pending for retry"
                 ),
             }
@@ -177,7 +178,7 @@ impl LocalTaskRecovery {
                     break;
                 };
                 if let Err(error) = recovery.recover_all().await {
-                    tracing::warn!(%error, "local task recovery failed");
+                    tracing::warn!(error = %error.with_causes(), "local task recovery failed");
                 }
             }
         }));

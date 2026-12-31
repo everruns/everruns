@@ -17,6 +17,7 @@ use axum::{
     routing::{get, post},
 };
 use chrono::{DateTime, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::{Caller, Policy, ResourceConfigResponse, Rule, evaluate_policies_with};
 use everruns_durable::{
     CircuitBreakerState, CircuitState, DlqEntry, DlqFilter, Pagination, SystemHealth, TaskFilter,
@@ -156,7 +157,7 @@ impl AppState {
                         let health = match s.get_system_health().await {
                             Ok(h) => h,
                             Err(e) => {
-                                everruns_core::report_repeated_failure!(error, error = %e, "Metrics sampler: failed to get health");
+                                everruns_core::report_repeated_failure!(error, error = %e.with_causes(), "Metrics sampler: failed to get health");
                                 continue;
                             }
                         };
@@ -310,7 +311,7 @@ pub async fn get_health(
 ) -> ApiResult<HealthResponse> {
     let store = state.get_store()?;
     let health = store.get_system_health().await.map_err(|e| {
-        everruns_core::report_repeated_failure!(error, error = %e, "Failed to get system health");
+        everruns_core::report_repeated_failure!(error, error = %e.with_causes(), "Failed to get system health");
         ErrorResponse::new("Internal server error".to_string())
             .into_response(StatusCode::INTERNAL_SERVER_ERROR)
     })?;
@@ -378,7 +379,7 @@ pub async fn list_workers(
     };
 
     let workers = store.list_workers(filter).await.map_err(|e| {
-        tracing::error!(error = %e, "Failed to list workers");
+        tracing::error!(error = %e.with_causes(), "Failed to list workers");
         ErrorResponse::new("Internal server error".to_string())
             .into_response(StatusCode::INTERNAL_SERVER_ERROR)
     })?;
@@ -414,7 +415,7 @@ pub async fn drain_worker(
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     let store = state.get_store()?;
     store.drain_worker(&worker_id).await.map_err(|e| {
-        tracing::error!(error = %e, "Failed to drain worker");
+        tracing::error!(error = %e.with_causes(), "Failed to drain worker");
         ErrorResponse::new("Internal server error".to_string())
             .into_response(StatusCode::INTERNAL_SERVER_ERROR)
     })?;
@@ -442,7 +443,7 @@ pub async fn resume_worker(
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     let store = state.get_store()?;
     store.resume_worker(&worker_id).await.map_err(|e| {
-        tracing::error!(error = %e, "Failed to resume worker");
+        tracing::error!(error = %e.with_causes(), "Failed to resume worker");
         ErrorResponse::new("Internal server error".to_string())
             .into_response(StatusCode::INTERNAL_SERVER_ERROR)
     })?;
@@ -496,7 +497,7 @@ pub async fn list_workflows(
         .list_workflows(filter, pagination)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to list workflows");
+            tracing::error!(error = %e.with_causes(), "Failed to list workflows");
             ErrorResponse::new("Internal server error".to_string())
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
         })?;
@@ -533,7 +534,7 @@ pub async fn get_workflow(
         .get_workflow_extended(workflow_id)
         .await
         .map_err(|e| {
-            tracing::error!(workflow_id = %workflow_id, error = %e, "Failed to get workflow");
+            tracing::error!(workflow_id = %workflow_id, error = %e.with_causes(), "Failed to get workflow");
             ErrorResponse::new("Internal server error".to_string())
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
         })?
@@ -566,7 +567,7 @@ pub async fn get_workflow_events(
 ) -> ApiResult<WorkflowEventsListResponse> {
     let store = state.get_store()?;
     let events = store.get_workflow_events(workflow_id).await.map_err(|e| {
-        tracing::error!(error = %e, "Failed to get workflow events");
+        tracing::error!(error = %e.with_causes(), "Failed to get workflow events");
         ErrorResponse::new("Internal server error".to_string())
             .into_response(StatusCode::INTERNAL_SERVER_ERROR)
     })?;
@@ -609,7 +610,7 @@ pub async fn cancel_workflow(
                     .into_response(StatusCode::NOT_FOUND)
             }
             _ => {
-                tracing::error!(error = %e, "Failed to cancel workflow");
+                tracing::error!(error = %e.with_causes(), "Failed to cancel workflow");
                 ErrorResponse::new("Internal server error".to_string())
                     .into_response(StatusCode::INTERNAL_SERVER_ERROR)
             }
@@ -664,7 +665,7 @@ pub async fn list_tasks(
     };
 
     let tasks = store.list_tasks(filter, pagination).await.map_err(|e| {
-        tracing::error!(error = %e, "Failed to list tasks");
+        tracing::error!(error = %e.with_causes(), "Failed to list tasks");
         ErrorResponse::new("Internal server error".to_string())
             .into_response(StatusCode::INTERNAL_SERVER_ERROR)
     })?;
@@ -745,7 +746,7 @@ pub async fn enqueue_task(
     };
 
     let task_id = store.enqueue_task(task).await.map_err(|e| {
-        tracing::error!(error = %e, "Failed to enqueue standalone task");
+        tracing::error!(error = %e.with_causes(), "Failed to enqueue standalone task");
         ErrorResponse::new(format!("Failed to enqueue task: {e}"))
             .into_response(StatusCode::INTERNAL_SERVER_ERROR)
     })?;
@@ -791,7 +792,7 @@ pub async fn list_dlq(
     };
 
     let entries = store.list_dlq(filter, pagination).await.map_err(|e| {
-        tracing::error!(error = %e, "Failed to list DLQ");
+        tracing::error!(error = %e.with_causes(), "Failed to list DLQ");
         ErrorResponse::new("Internal server error".to_string())
             .into_response(StatusCode::INTERNAL_SERVER_ERROR)
     })?;
@@ -828,7 +829,7 @@ pub async fn retry_dlq(
                 .into_response(StatusCode::NOT_FOUND)
         }
         _ => {
-            tracing::error!(error = %e, "Failed to retry DLQ entry");
+            tracing::error!(error = %e.with_causes(), "Failed to retry DLQ entry");
             ErrorResponse::new("Internal server error".to_string())
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
         }
@@ -853,7 +854,7 @@ pub async fn list_circuit_breakers(
 ) -> ApiResult<CircuitBreakersListResponse> {
     let store = state.get_store()?;
     let circuit_breakers = store.list_circuit_breakers().await.map_err(|e| {
-        tracing::error!(error = %e, "Failed to list circuit breakers");
+        tracing::error!(error = %e.with_causes(), "Failed to list circuit breakers");
         ErrorResponse::new("Internal server error".to_string())
             .into_response(StatusCode::INTERNAL_SERVER_ERROR)
     })?;
@@ -888,7 +889,7 @@ pub async fn get_circuit_breaker(
 ) -> ApiResult<CircuitBreakerResponse> {
     let store = state.get_store()?;
     let circuit_breakers = store.list_circuit_breakers().await.map_err(|e| {
-        tracing::error!(error = %e, "Failed to list circuit breakers");
+        tracing::error!(error = %e.with_causes(), "Failed to list circuit breakers");
         ErrorResponse::new("Internal server error".to_string())
             .into_response(StatusCode::INTERNAL_SERVER_ERROR)
     })?;
@@ -924,7 +925,7 @@ pub async fn force_open_circuit_breaker(
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     let store = state.get_store()?;
     store.force_open_circuit_breaker(&key).await.map_err(|e| {
-        tracing::error!(error = %e, "Failed to force open circuit breaker");
+        tracing::error!(error = %e.with_causes(), "Failed to force open circuit breaker");
         ErrorResponse::new("Internal server error".to_string())
             .into_response(StatusCode::INTERNAL_SERVER_ERROR)
     })?;
@@ -962,7 +963,7 @@ pub async fn force_close_circuit_breaker(
                     .into_response(StatusCode::NOT_FOUND)
             }
             _ => {
-                tracing::error!(error = %e, "Failed to force close circuit breaker");
+                tracing::error!(error = %e.with_causes(), "Failed to force close circuit breaker");
                 ErrorResponse::new("Internal server error".to_string())
                     .into_response(StatusCode::INTERNAL_SERVER_ERROR)
             }
@@ -1001,7 +1002,7 @@ pub async fn delete_circuit_breaker(
                     .into_response(StatusCode::NOT_FOUND)
             }
             _ => {
-                tracing::error!(error = %e, "Failed to delete circuit breaker");
+                tracing::error!(error = %e.with_causes(), "Failed to delete circuit breaker");
                 ErrorResponse::new("Internal server error".to_string())
                     .into_response(StatusCode::INTERNAL_SERVER_ERROR)
             }

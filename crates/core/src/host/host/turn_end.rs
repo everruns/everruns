@@ -26,7 +26,7 @@ impl<A: RuntimeHostAdapter> RuntimeSessionLifecycle<A> {
                 {
                     Ok(configs) => configs,
                     Err(error) => {
-                        warn!(session_id = %self.session_id, %error, "failed to resolve turn_end listeners");
+                        warn!(session_id = %self.session_id, error = %error.with_causes(), "failed to resolve turn_end listeners");
                         return;
                     }
                 };
@@ -81,7 +81,7 @@ impl<A: RuntimeHostAdapter> RuntimeSessionLifecycle<A> {
             if let Some(listener) = listener
                 && let Err(error) = listener.on_turn_end(context, config.config_value()).await
             {
-                warn!(%turn_id, capability = id, %error, "turn_end listener failed");
+                warn!(%turn_id, capability = id, error = %error.with_causes(), "turn_end listener failed");
             }
         }
     }

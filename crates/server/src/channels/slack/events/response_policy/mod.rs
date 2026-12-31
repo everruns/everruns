@@ -2,6 +2,7 @@
 //! Topic overlap alone is not an invitation to respond. Errors on an unmentioned
 //! message therefore mean silence; explicit mentions and DMs never need a judge.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashSet;
 
 use crate::domains::agent_channels::record::slack_channel::{
@@ -69,7 +70,7 @@ pub(crate) async fn should_process_message(
             verdict.respond
         }
         Err(error) => {
-            tracing::warn!(endpoint_id, %error, "Slack relevance decision unavailable; ignoring unmentioned message");
+            tracing::warn!(endpoint_id, error = %error.with_causes(), "Slack relevance decision unavailable; ignoring unmentioned message");
             false
         }
     }

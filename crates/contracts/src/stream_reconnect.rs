@@ -19,6 +19,7 @@
 // are never reconnected, so a genuine protocol/driver bug is not masked (this is
 // the failure mode a blanket "skip on transport-ish error" would hide).
 
+use crate::error_causes::WithCauses as _;
 use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
@@ -274,7 +275,7 @@ where
                     attempt = retry_metadata.attempts,
                     max_retries = retry_config.max_retries,
                     wait_secs = wait.as_secs_f64(),
-                    error = %e,
+                    error = %e.with_causes(),
                     "streaming transport failed before first event; reconnecting"
                 );
             }
@@ -414,7 +415,7 @@ where
                     attempt = retry_metadata.attempts,
                     max_retries = retry_config.max_retries,
                     wait_secs = wait.as_secs_f64(),
-                    error = %e,
+                    error = %e.with_causes(),
                     "streaming transport failed before first chunk; reconnecting"
                 );
             }

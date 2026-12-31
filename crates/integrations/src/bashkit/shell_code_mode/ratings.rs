@@ -23,6 +23,7 @@
 //!   preview, `tools plan`) goes through [`definition`] and sees the mark. Off
 //!   behaves exactly like a deployment without a decision service.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::{LazyLock, Mutex};
@@ -140,7 +141,7 @@ async fn rating(context: &ToolContext, definition: &ToolDefinition) -> Option<bo
             .and_then(|answer| answer.probability_yes())
             .map(|p| p >= CHANGES_THRESHOLD)?,
         Err(error) => {
-            tracing::debug!(%error, tool = definition.name(), "tool rating unavailable");
+            tracing::debug!(error = %error.with_causes(), tool = definition.name(), "tool rating unavailable");
             return None;
         }
     };

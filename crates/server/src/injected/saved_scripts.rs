@@ -5,6 +5,7 @@ use super::hosted::{Calls, HostedService};
 use crate::domains::data_plane::calls::{AGENT_SCRIPT_SAVE, AGENT_SCRIPTS, Answer};
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::capabilities::DeclarativeCapabilityDefinition;
 use everruns_contracts::runtime::capabilities::injected::{
     InjectedAttach, InjectedCapabilityDefinition, InjectedServer, InjectedToolNames,
@@ -113,7 +114,7 @@ impl InjectedCapabilityService for Service {
             }
             Ok(Answer::Error { message, .. }) => Err(anyhow!(message)),
             Err(error) => {
-                tracing::warn!(%error, "saved-script service unavailable");
+                tracing::warn!(error = %error.with_causes(), "saved-script service unavailable");
                 Err(anyhow!(
                     "The saved-script service is unavailable right now."
                 ))

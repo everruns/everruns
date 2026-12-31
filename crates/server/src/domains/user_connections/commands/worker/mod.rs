@@ -21,6 +21,7 @@ use crate::domains::common::*;
 use crate::domains::session_storage::queries::{parse_owned_session_id, verify_session_ownership};
 use crate::domains::sessions::SESSION_VIEW;
 use crate::kernel_imports::contracts::typed_id::{ActorId, SessionId};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::session_sandbox::SessionSandboxCredential;
 use everruns_core::connection_services::UserConnectionResolver;
 use serde::{Deserialize, Serialize};
@@ -62,7 +63,7 @@ pub(crate) fn lookup_failed(
         if let everruns_contracts::error::AgentLoopError::Refused(reason) = error {
             return CommandError::forbidden(reason);
         }
-        tracing::error!(%error, "{what}");
+        tracing::error!(error = %error.with_causes(), "{what}");
         CommandError::internal(anyhow::anyhow!(what))
     }
 }

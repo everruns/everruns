@@ -5,6 +5,7 @@ use super::{ControlPlane, session_plane::SessionPlane};
 use crate::storage::StorageBackend;
 use crate::worker_link::direct_worker_adapters::DirectWorkerAdapters;
 use crate::worker_runtime::WorkerAdapters;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::engine::dreaming::runner;
 use everruns_core::host::dreaming::RuntimeDreamingHost;
@@ -56,7 +57,7 @@ pub async fn pass(cp: &ControlPlane, adapters: &DirectWorkerAdapters) -> anyhow:
                 let (next, done) = match result {
                     Ok(Ok(result)) => result,
                     Ok(Err(error)) => {
-                        tracing::warn!(%session,%error,"external dreaming deferred");
+                        tracing::warn!(%session,error = %error.with_causes(),"external dreaming deferred");
                         (cursor, false)
                     }
                     Err(_) => {
@@ -227,7 +228,7 @@ pub async fn run(cp: ControlPlane, adapters: DirectWorkerAdapters) {
     loop {
         tick.tick().await;
         if let Err(error) = pass(&cp, &adapters).await {
-            tracing::warn!(%error,"external dreaming pass failed");
+            tracing::warn!(error = %error.with_causes(),"external dreaming pass failed");
         }
     }
 }

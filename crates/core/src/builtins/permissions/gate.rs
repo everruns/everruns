@@ -1,6 +1,7 @@
 // The permission gate: setting, then grant, then a person's answer, then a
 // request. See the module's decisions.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -266,7 +267,7 @@ impl PermissionGate {
             .permissions(context.session_id, query)
             .await
             .map_err(|error| {
-                tracing::warn!(session_id = %context.session_id, %error, "permission lookup failed");
+                tracing::warn!(session_id = %context.session_id, error = %error.with_causes(), "permission lookup failed");
                 "permissions could not be checked right now; try again later".to_string()
             })
     }
@@ -501,7 +502,7 @@ impl PermissionGate {
         let turn = turn_of(context);
         let fingerprint = approval_fingerprint(call);
         let failed = |error: everruns_contracts::error::AgentLoopError| {
-            tracing::warn!(session_id = %context.session_id, %error, "permission answer unreadable");
+            tracing::warn!(session_id = %context.session_id, error = %error.with_causes(), "permission answer unreadable");
             "permission answers could not be read; try again later".to_string()
         };
         let live = |raw: Option<String>| {
@@ -563,7 +564,7 @@ impl PermissionGate {
             && let Some(store) = context.storage_store.as_ref()
             && let Err(error) = store.delete_value(context.session_id, &key).await
         {
-            tracing::warn!(session_id = %context.session_id, %error, "used permission answer stays");
+            tracing::warn!(session_id = %context.session_id, error = %error.with_causes(), "used permission answer stays");
         }
         match outcome {
             Ok(()) => Verdict::Allowed(record.authorizer_user_id),

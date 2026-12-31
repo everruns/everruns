@@ -5,6 +5,7 @@ use super::record::*;
 use crate::background::cluster_jobs::ClusterJob;
 use crate::domains::sandbox_templates::record::SandboxNetworkPolicy;
 use crate::storage::{EncryptionService, StorageBackend};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::SandboxTemplateBuildId;
 use everruns_integrations::daytona::{
     api::management::types::CreateSandbox, client::DaytonaClient,
@@ -32,7 +33,7 @@ pub fn job(db: Arc<StorageBackend>, encryption: Option<Arc<EncryptionService>>) 
                     return;
                 };
                 if let Err(error) = sweep(db, encryption).await {
-                    tracing::warn!(%error,"Sandbox Template build sweep failed")
+                    tracing::warn!(error = %error.with_causes(),"Sandbox Template build sweep failed")
                 }
             })
         },
@@ -48,7 +49,7 @@ async fn sweep(db: Arc<StorageBackend>, encryption: Arc<EncryptionService>) -> a
             let encryption = encryption.clone();
             async move {
                 if let Err(error) = process(db, encryption, org, id).await {
-                    tracing::warn!(%error,"Sandbox build processing failed");
+                    tracing::warn!(error = %error.with_causes(),"Sandbox build processing failed");
                 }
             }
         })

@@ -23,6 +23,7 @@ use crate::domains::common::{CommandError, Ctx};
 use crate::domains::plugins::session_load;
 use crate::storage::{AgentRow, AgentTriggerRow, SessionRow};
 use everruns_capabilities::capabilities::self_setup::{Operation, SelfSetupLimits};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::saved_scripts::SavedScript;
 use everruns_contracts::typed_id::{ActorId, SessionId};
 use everruns_integrations::github::{REPOSITORIES_CAPABILITY_ID, RepositoryEntry};
@@ -209,7 +210,7 @@ impl<'a> Setup<'a> {
         let agent = Some(self.agent.id.uuid());
         if let Err(error) = personal::ensure_applied(&cp, org, self.session.id, agent).await {
             // Saved: the next message applies it, or fails and says so.
-            tracing::warn!(session_id = %self.session.id, %error, "a personal setup waits for the next message");
+            tracing::warn!(session_id = %self.session.id, error = %error.with_causes(), "a personal setup waits for the next message");
         }
         Ok(())
     }

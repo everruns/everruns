@@ -202,6 +202,7 @@ pub use workspaces::rows::*;
 mod tests;
 
 use anyhow::Result;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::config::{env_duration_secs, env_or};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -523,7 +524,7 @@ impl Database {
                     }
                 }
                 Err(error) => tracing::warn!(
-                    %error,
+                    error = %error.with_causes(),
                     "Could not read the database's connection limit; unset pool sizes use defaults"
                 ),
             }

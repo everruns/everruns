@@ -4,6 +4,7 @@ mod batch;
 
 use async_trait::async_trait;
 use chrono::DateTime;
+use everruns_contracts::error_causes::WithCauses as _;
 use futures::StreamExt;
 
 use super::*;
@@ -950,7 +951,7 @@ impl ChatDriver for AnthropicChatDriver {
                                                 input,
                                             ),
                                             Err(error) => tracing::warn!(
-                                                %error,
+                                                error = %error.with_causes(),
                                                 index,
                                                 "AnthropicDriver: invalid streamed tool input"
                                             ),

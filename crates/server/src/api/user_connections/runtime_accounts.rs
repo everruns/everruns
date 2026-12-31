@@ -278,6 +278,7 @@ async fn start_target_connection_inner(
     if !account
         .permits_provider(&state.db, &provider)
         .await
+        .log_fault("permits provider")
         .map_err(|_| {
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -410,6 +411,7 @@ pub(super) async fn callback_authority(
         if !account
             .permits_provider(&state.db, &pending.provider)
             .await
+            .log_fault("permits provider")
             .map_err(|_| {
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,

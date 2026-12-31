@@ -57,7 +57,7 @@ Two host functions are available:
 
 | Function | Result |
 |---|---|
-| `tools()` | Current eligible tool schemas, with a `truncated` flag |
+| `tools()` | Current eligible tools with their `parameters` and, when declared, `output_schema`, plus a `truncated` flag |
 | `tools("file")` | Schemas whose names contain the query |
 | `tool("name", {"argument": "value"})` | `{"result": ..., "error": ...}` after the tool's policy hooks |
 
@@ -69,6 +69,9 @@ results are JSON values; object keys must be strings, integers must fit signed
 catalog = tools("file")
 catalog
 ```
+
+For an MCP tool, `output_schema` describes the JSON inside the result's text:
+`json.loads(tool("mcp_docs__count", {})["result"]["result"])`.
 
 Then use the discovered schemas for workspace operations. Network requests go
 through attached tools such as `web_fetch`, with their normal egress policy,

@@ -6,6 +6,7 @@ use crate::domains::system::doctor::instances::{
 };
 use crate::domains::system::doctor::{CheckArea, DoctorCheck, SystemDoctor};
 use chrono::{DateTime, TimeDelta, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::BTreeMap;
 
 const AREA: CheckArea = CheckArea::ControlPlane;
@@ -57,7 +58,7 @@ pub(crate) async fn load(doctor: &SystemDoctor) -> Replicas {
         Ok((now, rows)) => Replicas::from_rows(now, rows),
         // The migrations check reports a missing table; nothing to add here.
         Err(error) => {
-            tracing::debug!(%error, "System doctor could not read server heartbeats");
+            tracing::debug!(error = %error.with_causes(), "System doctor could not read server heartbeats");
             Replicas::default()
         }
     }

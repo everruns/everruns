@@ -1,5 +1,6 @@
 //! The install's runtime and exclusive local data-directory lifetime.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::fs::{File, OpenOptions};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
@@ -77,7 +78,7 @@ impl State {
         {
             // Stop is already signalled. The owner still retains the lease
             // until its runtime and blocking writes have actually stopped.
-            tracing::error!(%error, "could not join standalone runtime owner");
+            tracing::error!(error = %error.with_causes(), "could not join standalone runtime owner");
         }
     }
 }

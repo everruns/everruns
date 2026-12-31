@@ -34,6 +34,7 @@ pub use coordinated::CONVERSATION_PRIVATE;
 mod delivery_task;
 mod recovery;
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::any::Any;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -687,9 +688,9 @@ impl ChannelHost {
                     ChannelRef::Resolved(channel) => channel.name(),
                 };
                 if error.status() >= 500 {
-                    warn!(channel = name, %error, "channel request failed");
+                    warn!(channel = name, error = %error.with_causes(), "channel request failed");
                 } else {
-                    debug!(channel = name, %error, "channel request refused");
+                    debug!(channel = name, error = %error.with_causes(), "channel request refused");
                 }
                 error.to_response()
             }
@@ -1115,7 +1116,7 @@ impl ChannelHost {
             .discard_session(&channel.config, &created)
             .await
         {
-            warn!(session_id = %created, %error, "channel: could not discard a session that lost its binding");
+            warn!(session_id = %created, error = %error.with_causes(), "channel: could not discard a session that lost its binding");
         }
         Ok(Conversation {
             session_id: bound,
@@ -1165,7 +1166,7 @@ impl ChannelHost {
             Ok(history) if history.is_empty() => return,
             Ok(history) => history,
             Err(error) => {
-                warn!(%session_id, %error, "channel: could not read a thread's history");
+                warn!(%session_id, error = %error.with_causes(), "channel: could not read a thread's history");
                 return;
             }
         };
@@ -1183,7 +1184,7 @@ impl ChannelHost {
             .seed(&channel.config, session_id, history)
             .await
         {
-            warn!(%session_id, %error, "channel: could not seed a thread's history");
+            warn!(%session_id, error = %error.with_causes(), "channel: could not seed a thread's history");
         }
     }
 

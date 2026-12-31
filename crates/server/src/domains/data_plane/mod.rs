@@ -27,6 +27,7 @@
 //!   closed settlement, so a data plane can never spend more than a policy
 //!   allows (see `dp_allowance` for the arithmetic).
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -812,7 +813,7 @@ pub async fn enable_org(
     // Until its settings arrive the shard asks the control plane, so a
     // setting that does not sync never keeps the org off its data plane.
     if let Err(error) = org_settings::sync(cp, org_id).await {
-        tracing::warn!(org_id, %error, "the data plane's org settings were not synced");
+        tracing::warn!(org_id, error = %error.with_causes(), "the data plane's org settings were not synced");
     }
     for key in cp.db.engine_agent_keys_for_edit(org_id, None).await? {
         if let Some((revision, _)) = cp.db.engine_agent_current(&key.agent_key).await? {
@@ -821,7 +822,7 @@ pub async fn enable_org(
     }
     // Every agent, for tools that hand work to another one (parity gap 9).
     if let Err(error) = catalog::sync(cp, org_id).await {
-        tracing::warn!(org_id, %error, "the data plane's agent catalog was not synced");
+        tracing::warn!(org_id, error = %error.with_causes(), "the data plane's agent catalog was not synced");
     }
     Ok(org)
 }
@@ -890,7 +891,7 @@ pub async fn agent_published(
                     tracing::info!(org_id, %agent_id, moved, "sessions followed their agent's harness")
                 }
                 Err(error) => {
-                    tracing::warn!(org_id, %agent_id, %error, "sessions did not follow their agent's harness")
+                    tracing::warn!(org_id, %agent_id, error = %error.with_causes(), "sessions did not follow their agent's harness")
                 }
             }
         });
@@ -904,7 +905,7 @@ pub async fn agent_published(
                     tracing::info!(org_id, %agent_key, changed, "edited agent sent to its v2 sessions")
                 }
                 Err(error) => {
-                    tracing::warn!(org_id, %agent_key, %error, "edited agent not sent to its v2 sessions")
+                    tracing::warn!(org_id, %agent_key, error = %error.with_causes(), "edited agent not sent to its v2 sessions")
                 }
             }
         });

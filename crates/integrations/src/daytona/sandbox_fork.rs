@@ -34,7 +34,7 @@ pub(super) async fn fork(
     let canonical_name = info.name.clone().unwrap_or(requested_name);
     let setup = async {
         if let Err(err) = client.wait_for_ready(&sandbox_id).await {
-            warn!(sandbox_id = %sandbox_id, error = %err, "Daytona sandbox copy readiness check failed");
+            warn!(sandbox_id = %sandbox_id, error = %err.with_causes(), "Daytona sandbox copy readiness check failed");
         }
         // The copy carries the source's labels; give it this session's.
         let labels = create_body(&sandbox_labels(context).await, 0).labels;
@@ -83,7 +83,7 @@ pub(super) async fn fork(
             if let Err(delete_err) = client.delete_sandbox(&sandbox_id).await {
                 warn!(
                     sandbox_id = %sandbox_id,
-                    error = %delete_err,
+                    error = %delete_err.with_causes(),
                     "Failed to delete Daytona sandbox copy after setup failure"
                 );
             }

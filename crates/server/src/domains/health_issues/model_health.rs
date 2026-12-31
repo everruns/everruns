@@ -20,6 +20,7 @@ use crate::domains::models::ModelService;
 use crate::storage::StorageBackend;
 use crate::storage::background_work::{ConfiguredModelRow, SubjectHealthIssue};
 use chrono::Utc;
+use everruns_contracts::error_causes::WithCauses as _;
 
 /// The model an agent names cannot be used.
 pub const AGENT_MODEL_UNAVAILABLE: &str = "agent.model_unavailable";
@@ -157,7 +158,7 @@ pub async fn sweep(db: &StorageBackend) -> anyhow::Result<()> {
 /// changed. Best effort: a failure waits for the next sweep.
 pub async fn check_org(db: &StorageBackend, org_id: i64) {
     if let Err(error) = check(db, Some(org_id)).await {
-        tracing::warn!(%error, org_id, "Model health check failed");
+        tracing::warn!(error = %error.with_causes(), org_id, "Model health check failed");
     }
 }
 

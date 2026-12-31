@@ -22,6 +22,7 @@
 //   never load third-party images (CSP `img-src 'self' data:`), and the
 //   client never learns who looked at its logo.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -111,7 +112,7 @@ pub(super) async fn resolve_for_authorize(
         .get_oauth_client_by_client_id(client_id)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to look up OAuth client");
+            tracing::error!(error = %e.with_causes(), "Failed to look up OAuth client");
             ResolveError::Storage
         })?;
     if !is_metadata_url(client_id) {
@@ -149,7 +150,7 @@ pub(super) async fn resolve_for_authorize(
         })
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to cache OAuth client metadata document");
+            tracing::error!(error = %e.with_causes(), "Failed to cache OAuth client metadata document");
             ResolveError::Storage
         })?;
     if let Some(row) = &row {
@@ -170,14 +171,14 @@ async fn fetch_document(
         )
         .await
         .map_err(|e| {
-            tracing::warn!(client_id, error = %e, "MCP OAuth: client metadata document unavailable");
+            tracing::warn!(client_id, error = %e.with_causes(), "MCP OAuth: client metadata document unavailable");
             ResolveError::InvalidDocument("client metadata document could not be fetched".into())
         })?;
     let value: serde_json::Value = serde_json::from_slice(&fetched.body).map_err(|_| {
         ResolveError::InvalidDocument("client metadata document is not JSON".into())
     })?;
     ClientMetadataDocument::parse(client_id, &value).map_err(|e| {
-        tracing::warn!(client_id, error = %e, "MCP OAuth: invalid client metadata document");
+        tracing::warn!(client_id, error = %e.with_causes(), "MCP OAuth: invalid client metadata document");
         ResolveError::InvalidDocument(e.to_string())
     })
 }
@@ -200,7 +201,7 @@ pub(super) fn spawn_logo_fetch(
                     .set_oauth_client_logo(&client_id, &logo_uri, &data_url)
                     .await
                 {
-                    tracing::warn!(error = %e, "MCP OAuth: failed to cache client logo");
+                    tracing::warn!(error = %e.with_causes(), "MCP OAuth: failed to cache client logo");
                 }
             }
             None => tracing::debug!(client_id, "MCP OAuth: client logo unavailable"),

@@ -2,6 +2,7 @@
 //! crash or malformed receipt becomes unknown, never an automatic resend.
 use crate::storage::{EncryptionService, StorageBackend};
 use channelkit_agentmail::EmailSend;
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -63,7 +64,7 @@ async fn send_with_client(
             ("held", None, retry_after.as_secs().clamp(1, 86400) as i64)
         }
         Err(error) => {
-            tracing::warn!(%id,%error,"Email provider refused send");
+            tracing::warn!(%id,error = %error.with_causes(),"Email provider refused send");
             ("failed", None, 0)
         }
     };

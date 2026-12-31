@@ -26,6 +26,7 @@
 //!   on a $4 ask point that should have reset every day. Reading a held
 //!   session's budgets also rolls their period over.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -141,23 +142,24 @@ pub async fn refresh(cp: &ControlPlane, org_id: i64, session_id: &str) -> anyhow
 /// [`refresh`] every session of `org_id` held now: after a budget changed,
 /// and as a backstop when its shard asks for money. Errors are logged.
 pub async fn refresh_org(cp: &ControlPlane, org_id: i64) {
-    let held =
-        match tokio::time::timeout(REFRESH_STEP_DEADLINE, cp.db.dp_held_sessions(org_id)).await {
-            Ok(Ok(held)) => held,
-            Ok(Err(error)) => {
-                tracing::warn!(org_id, %error, "held data plane sessions not read");
-                return;
-            }
-            Err(_) => {
-                tracing::warn!(org_id, "held data plane sessions read timed out");
-                return;
-            }
-        };
+    let held = match tokio::time::timeout(REFRESH_STEP_DEADLINE, cp.db.dp_held_sessions(org_id))
+        .await
+    {
+        Ok(Ok(held)) => held,
+        Ok(Err(error)) => {
+            tracing::warn!(org_id, error = %error.with_causes(), "held data plane sessions not read");
+            return;
+        }
+        Err(_) => {
+            tracing::warn!(org_id, "held data plane sessions read timed out");
+            return;
+        }
+    };
     for session_id in held {
         match tokio::time::timeout(REFRESH_STEP_DEADLINE, refresh(cp, org_id, &session_id)).await {
             Ok(Ok(_)) => {}
             Ok(Err(error)) => {
-                tracing::warn!(org_id, session_id, %error, "data plane spend hold not refreshed");
+                tracing::warn!(org_id, session_id, error = %error.with_causes(), "data plane spend hold not refreshed");
             }
             Err(_) => {
                 tracing::warn!(
@@ -197,7 +199,7 @@ pub async fn sweep(cp: &ControlPlane) {
     let orgs = match cp.db.dp_orgs_with_spend_holds().await {
         Ok(orgs) => orgs,
         Err(error) => {
-            tracing::warn!(%error, "orgs with held data plane sessions not read");
+            tracing::warn!(error = %error.with_causes(), "orgs with held data plane sessions not read");
             return;
         }
     };

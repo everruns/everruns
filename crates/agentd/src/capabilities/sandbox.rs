@@ -25,6 +25,7 @@
 //! holds is now bounded by a hard number: one file at a time per push, and
 //! [`PUSH_BYTES_IN_FLIGHT`] across the process.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
@@ -669,7 +670,7 @@ impl SandboxWorkspaceSync for ShardSandboxSync {
                 return Ok(());
             }
             Err(error) => {
-                tracing::warn!(session = %context.session_id, %error, "could not look for an orphaned sandbox");
+                tracing::warn!(session = %context.session_id, error = %error.with_causes(), "could not look for an orphaned sandbox");
                 return Ok(());
             }
         };
@@ -685,7 +686,7 @@ impl SandboxWorkspaceSync for ShardSandboxSync {
                     tracing::info!(session = %context.session_id, sandbox = %sandbox.external_id, "removed an orphaned sandbox");
                 }
                 Err(error) => {
-                    tracing::warn!(session = %context.session_id, sandbox = %sandbox.external_id, %error, "could not remove an orphaned sandbox");
+                    tracing::warn!(session = %context.session_id, sandbox = %sandbox.external_id, error = %error.with_causes(), "could not remove an orphaned sandbox");
                 }
             }
         }

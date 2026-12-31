@@ -20,6 +20,7 @@
 //! - THREAT[TM-TENANT]: an event is delivered only for a session of the
 //!   org the record names; anything else is dropped.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -117,7 +118,7 @@ pub async fn sync(db: &StorageBackend, org_id: i64) -> anyhow::Result<()> {
 /// logged, and the next change (or the org's next enable) sets it again.
 pub async fn resync(db: &StorageBackend, org_id: i64) {
     if let Err(error) = sync(db, org_id).await {
-        tracing::warn!(org_id, %error, "data plane event types not updated");
+        tracing::warn!(org_id, error = %error.with_causes(), "data plane event types not updated");
     }
 }
 
@@ -263,7 +264,7 @@ pub async fn deliver(
     let event = match serde_json::from_value::<Event>(event.clone()) {
         Ok(event) => event,
         Err(error) => {
-            tracing::warn!(org_id, session_id, %error, "tapped event not readable; dropped");
+            tracing::warn!(org_id, session_id, error = %error.with_causes(), "tapped event not readable; dropped");
             return Ok(());
         }
     };

@@ -9,6 +9,7 @@
 
 use super::{McpOAuthState, OAuthErrorResponse};
 use crate::storage::{OAuthRefreshTokenRow, OAuthRefreshUse};
+use everruns_contracts::error_causes::WithCauses as _;
 
 fn invalid() -> OAuthErrorResponse {
     OAuthErrorResponse {
@@ -29,7 +30,7 @@ pub(super) async fn rotate(
         .use_oauth_refresh_token(token_hash)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to rotate OAuth refresh token");
+            tracing::error!(error = %e.with_causes(), "Failed to rotate OAuth refresh token");
             OAuthErrorResponse {
                 error: "server_error".to_string(),
                 error_description: None,

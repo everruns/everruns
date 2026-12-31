@@ -13,6 +13,7 @@
 // Legacy per-entity methods (with_harness, with_agent) are kept for
 // backward compatibility but the AgentConfigOverlay path is canonical.
 
+use crate::error_causes::WithCauses as _;
 use crate::runtime::agent_definition::AgentDefinition;
 use crate::runtime::capabilities::{
     CapabilityRegistry, SystemPromptContext, ToolDefinitionHook, collect_capabilities_with_configs,
@@ -404,7 +405,7 @@ impl TurnAgentBuilder {
         let resolved_configs = match resolve_capability_configs(capability_configs, registry) {
             Ok(resolved) => resolved,
             Err(e) => {
-                tracing::warn!(error = %e, "Failed to resolve capability dependencies");
+                tracing::warn!(error = %e.with_causes(), "Failed to resolve capability dependencies");
                 capability_configs.to_vec()
             }
         };

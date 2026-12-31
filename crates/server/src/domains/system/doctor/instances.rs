@@ -16,6 +16,7 @@
 use crate::setup::migrations;
 use crate::storage::StorageBackend;
 use chrono::{DateTime, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::config::env_opt_string;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -195,7 +196,7 @@ pub fn spawn_heartbeat(db: Arc<StorageBackend>) -> tokio::task::JoinHandle<()> {
         loop {
             ticker.tick().await;
             if let Err(error) = record(db.pool(), instance).await {
-                tracing::warn!(%error, "Failed to record this server's heartbeat");
+                tracing::warn!(error = %error.with_causes(), "Failed to record this server's heartbeat");
             }
         }
     })

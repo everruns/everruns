@@ -4,6 +4,7 @@ use crate::engine::{
     ProviderOpaqueContext,
 };
 use everruns_contracts::driver_registry::ProviderCheckpointCandidate;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::SessionId;
 use uuid::Uuid;
 
@@ -142,7 +143,7 @@ pub(super) async fn install_candidate(
             tracing::warn!(
                 session_id = %session_id,
                 source_sequence,
-                error = %error,
+                error = %error.with_causes(),
                 "ReasonAtom: failed to install provider-managed checkpoint; preserving completed output"
             );
             false

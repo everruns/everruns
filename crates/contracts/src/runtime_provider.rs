@@ -5,6 +5,7 @@
 //! Keeping credentials and endpoints here lets one driver serve any number of
 //! services without adding vendor branches to the runtime.
 
+use crate::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
@@ -625,7 +626,7 @@ impl RuntimeProvider {
                 Ok(Some(models)) => catalog.get_or_insert_with(Vec::new).extend(models),
                 Ok(None) => {}
                 Err(error) if catalog.is_some() => {
-                    tracing::warn!(provider = self.id.as_str(), %error, "Decision model discovery failed; retaining available catalog")
+                    tracing::warn!(provider = self.id.as_str(), error = %error.with_causes(), "Decision model discovery failed; retaining available catalog")
                 }
                 Err(error) => return Err(error.with_provider(self.id.as_str())),
             }
@@ -635,7 +636,7 @@ impl RuntimeProvider {
                 Ok(Some(models)) => catalog.get_or_insert_with(Vec::new).extend(models),
                 Ok(None) => {}
                 Err(error) if catalog.is_some() => {
-                    tracing::warn!(provider = self.id.as_str(), %error, "Extraction model discovery failed; retaining available catalog")
+                    tracing::warn!(provider = self.id.as_str(), error = %error.with_causes(), "Extraction model discovery failed; retaining available catalog")
                 }
                 Err(error) => return Err(error.with_provider(self.id.as_str())),
             }

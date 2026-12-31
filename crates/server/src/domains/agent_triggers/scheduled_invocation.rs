@@ -10,6 +10,7 @@ use crate::domains::agent_triggers::record::TriggerDeliveryStatus;
 use crate::domains::{common::CommandError, messages::MessageService, sessions::SessionService};
 use crate::storage::agent_trigger_deliveries::CreateAgentTriggerDeliveryRow;
 use crate::storage::{EncryptionService, StorageBackend};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::TriggerId;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -170,7 +171,7 @@ pub(super) async fn record_failed_attempt(
             if db.get_agent_trigger(org_id, trigger_id).await?.is_none() {
                 return Ok(None);
             }
-            tracing::warn!(%error, %trigger_id, "scheduled agent trigger attempt failed");
+            tracing::warn!(error = %error.with_causes(), %trigger_id, "scheduled agent trigger attempt failed");
             db.record_agent_trigger_delivery(CreateAgentTriggerDeliveryRow {
                 requested_by: None,
                 org_id,
@@ -193,7 +194,7 @@ pub(super) async fn record_failed_attempt(
     match recorded {
         Ok(completed) => completed,
         Err(record_error) => {
-            tracing::warn!(%record_error, %trigger_id, "failed to record scheduled trigger failure");
+            tracing::warn!(error = %record_error.with_causes(), %trigger_id, "failed to record scheduled trigger failure");
             None
         }
     }

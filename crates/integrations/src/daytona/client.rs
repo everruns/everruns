@@ -18,6 +18,7 @@
 //! pick up later installs. The preamble runs on every exec (~2ms overhead)
 //! and largely eliminates "command not found after install" bugs.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use serde_json::{Value, json};
 use std::time::Duration;
 use tracing::debug;
@@ -863,7 +864,7 @@ impl DaytonaClient {
                          parameter or break the command into smaller steps."
                     )),
                     Err(e) => {
-                        debug!("Failed to reset session {EXEC_SESSION_ID} after timeout: {e}");
+                        debug!(error = %e.with_causes(), "Failed to reset session {EXEC_SESSION_ID} after timeout");
                         Err(format!(
                             "Command timed out after {timeout}ms. \
                              Additionally, failed to reset the exec session: {e}"
@@ -974,7 +975,7 @@ impl DaytonaClient {
                              `exit` in commands and avoid excessive memory usage."
                             .to_string()),
                         Err(e) => {
-                            debug!("Failed to reset session {EXEC_SESSION_ID}: {e}");
+                            debug!(error = %e.with_causes(), "Failed to reset session {EXEC_SESSION_ID}");
                             Err(format!(
                                 "Session shell terminated unexpectedly. Common causes: \
                                  the command ran `exit`, a subshell crashed, or the process \
@@ -1236,7 +1237,9 @@ where
                 return Err(format!("Sandbox entered error state: {state}"));
             }
             Ok(state) => debug!("Sandbox not ready yet (state: {state}), retrying..."),
-            Err(error) => debug!("Failed to poll sandbox state: {error}, retrying..."),
+            Err(error) => {
+                debug!(error = %error.with_causes(), "Failed to poll sandbox state; retrying")
+            }
         }
         tokio::time::sleep(interval).await;
         interval = std::cmp::min(interval * 2, Duration::from_secs(4));

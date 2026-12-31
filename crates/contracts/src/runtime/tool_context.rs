@@ -1,5 +1,6 @@
 //! Tool context assembly, extension services, and availability validation.
 
+use crate::error_causes::WithCauses as _;
 use crate::runtime::connection_services::{ProviderCredentialStore, UserConnectionResolver};
 use crate::runtime::delegation_services::{
     SessionCreationAuthority, SubagentNestingPolicy, SubagentSpawnStore,
@@ -702,7 +703,7 @@ impl ToolContext {
             tracing::debug!(
                 tool_call_id = call_id,
                 tool_name,
-                error = %e,
+                error = %e.with_causes(),
                 "Failed to emit tool.progress event"
             );
         }
@@ -734,7 +735,7 @@ impl ToolContext {
             tracing::debug!(
                 tool_call_id = call_id,
                 tool_name,
-                error = %e,
+                error = %e.with_causes(),
                 "Failed to emit tool.output.delta event"
             );
         }

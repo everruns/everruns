@@ -167,6 +167,15 @@ impl CoreTool for CoreToolAdapter {
         self.0.spec().input_schema().clone()
     }
 
+    fn output_schema(&self) -> Option<Value> {
+        // `serde_json::Value` outputs derive a schema that says nothing.
+        let schema = self.0.spec().output_schema();
+        ["type", "properties", "$ref", "anyOf", "oneOf", "enum"]
+            .iter()
+            .any(|key| schema.get(key).is_some())
+            .then(|| schema.clone())
+    }
+
     fn hints(&self) -> ToolHints {
         hints_to_core(self.0.spec().hints())
     }

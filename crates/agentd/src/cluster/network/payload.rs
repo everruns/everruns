@@ -7,6 +7,7 @@ use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use everruns_contracts::error_causes::WithCauses as _;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 // One leader normally sends one append stream to a follower. A second slot
@@ -133,7 +134,10 @@ where
     .await
     {
         Ok(response) => response,
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        Err(error) => {
+            tracing::error!(error = %error.with_causes(), "raft request task failed");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
     }
 }
 

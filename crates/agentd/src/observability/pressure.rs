@@ -84,6 +84,7 @@
 //! while a node is short of memory, which also bounds what a rejoining
 //! node must catch up on.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
@@ -606,7 +607,7 @@ impl Node {
             .memory_shutdown_started
             .store(true, Ordering::Relaxed);
         if let Err(error) = self.raft.shutdown().await {
-            tracing::warn!(%error, "raft did not stop cleanly");
+            tracing::warn!(error = %error.with_causes(), "raft did not stop cleanly");
         }
         let running_state = self.raft.metrics().borrow().running_state.clone();
         if let Err(fatal) = running_state

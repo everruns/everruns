@@ -12,6 +12,7 @@
 //! leaking their existence.
 
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -441,7 +442,7 @@ async fn emit_embedding_usage(context: &ToolContext, usage: &[EmbeddingCallUsage
         };
         if let Err(e) = emitter.emit(request).await {
             tracing::warn!(
-                error = %e,
+                error = %e.with_causes(),
                 model = %call.model,
                 "failed to record embedding usage; search result still returned"
             );

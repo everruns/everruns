@@ -8,6 +8,7 @@ use async_trait::async_trait;
 use everruns_capabilities::capabilities::user_mcp::{
     UserMcpCallInvoker, UserMcpCapability, install_user_mcp_store,
 };
+use everruns_contracts::error_causes::{LogFault as _, WithCauses as _};
 use everruns_contracts::runtime::capabilities::injected::SessionActor;
 use everruns_contracts::typed_id::{OrgId, SessionId};
 use everruns_core::mcp::{
@@ -44,18 +45,21 @@ impl UserMcpCallInvoker for Store {
                 return Err(UserMcpStoreError::Unavailable(message));
             }
             Err(error) => {
-                tracing::warn!(%error,"personal MCP management failed");
+                tracing::warn!(error = %error.with_causes(),"personal MCP management failed");
                 return Err(UserMcpStoreError::Unavailable(
                     "MCP management is unavailable right now".into(),
                 ));
             }
         };
         if let Some(error) = answer.get("error") {
-            return Err(serde_json::from_value(error.clone()).map_err(|_| {
-                UserMcpStoreError::Internal("invalid MCP management error".into())
-            })?);
+            return Err(serde_json::from_value(error.clone())
+                .log_fault("read MCP management error")
+                .map_err(|_| {
+                    UserMcpStoreError::Internal("invalid MCP management error".into())
+                })?);
         }
         serde_json::from_value(answer.get("ok").cloned().unwrap_or(Value::Null))
+            .log_fault("read MCP management result")
             .map_err(|_| UserMcpStoreError::Internal("invalid MCP management result".into()))
     }
 }

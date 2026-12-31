@@ -17,6 +17,7 @@ use axum::{
     routing::{get, post},
 };
 use everruns_contracts::connector::{ConnectorRegistry, ConnectorType};
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use super::common::{ErrorResponse, impl_auth_state};
@@ -145,7 +146,7 @@ pub async fn list_connections(
         .list_actor_connections(identity_id)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to list identity connections");
+            tracing::error!(error = %e.with_causes(), "Failed to list identity connections");
             ErrorResponse::new("Internal error".to_string())
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
         })?;
@@ -223,7 +224,7 @@ pub async fn create_api_key_connection(
 
     // Encrypt and store
     let access_token_encrypted = encryption.encrypt_string(&body.api_key).map_err(|e| {
-        tracing::error!(error = %e, "Failed to encrypt API key");
+        tracing::error!(error = %e.with_causes(), "Failed to encrypt API key");
         ErrorResponse::new("Failed to store connection".to_string())
             .into_response(StatusCode::INTERNAL_SERVER_ERROR)
     })?;
@@ -245,7 +246,7 @@ pub async fn create_api_key_connection(
         })
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to store identity connection");
+            tracing::error!(error = %e.with_causes(), "Failed to store identity connection");
             ErrorResponse::new("Failed to store connection".to_string())
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
         })?;
@@ -276,7 +277,7 @@ pub async fn delete_connection(
         .delete_actor_connection(identity_id, &provider)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to delete identity connection");
+            tracing::error!(error = %e.with_causes(), "Failed to delete identity connection");
             ErrorResponse::new("Internal error".to_string())
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
         })?;
@@ -303,7 +304,7 @@ pub async fn verify_connection(
         .get_actor_connection(identity_id, &provider_id)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to look up connection for verify");
+            tracing::error!(error = %e.with_causes(), "Failed to look up connection for verify");
             ErrorResponse::new("Internal error".to_string())
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
         })?
@@ -330,7 +331,7 @@ pub async fn verify_connection(
     })?;
 
     let api_key = encryption.decrypt_to_string(&encrypted).map_err(|e| {
-        tracing::error!(error = %e, "Failed to decrypt stored credential");
+        tracing::error!(error = %e.with_causes(), "Failed to decrypt stored credential");
         ErrorResponse::new("Failed to verify connection".to_string())
             .into_response(StatusCode::INTERNAL_SERVER_ERROR)
     })?;
@@ -359,7 +360,7 @@ pub async fn verify_connection(
             error: None,
         })),
         Err(e) => {
-            tracing::error!(error = %e, "Connection verification failed");
+            tracing::error!(error = %e.with_causes(), "Connection verification failed");
             Ok(Json(VerifyConnectionResponse {
                 valid: false,
                 error: Some("Connection verification failed".to_string()),

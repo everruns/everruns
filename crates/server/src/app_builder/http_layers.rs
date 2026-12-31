@@ -144,6 +144,7 @@ fn cors_layer(
         .expose_headers([
             HeaderName::from_static("idempotent-replayed"),
             HeaderName::from_static("deprecation"),
+            crate::middleware::request_id::REQUEST_ID_HEADER.clone(),
             header::LINK,
         ])
         .allow_credentials(true)

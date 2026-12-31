@@ -17,6 +17,7 @@ use axum::{
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
+use everruns_contracts::error_causes::WithCauses as _;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::Arc;
@@ -176,7 +177,7 @@ async fn run_with_claim(
             }
             // Session creation can perform external startup work. Its legacy
             // success cannot be undone merely because replay storage failed.
-            tracing::warn!(error = %error, "failed to store idempotent agent API response");
+            tracing::warn!(error = %error.with_causes(), "failed to store idempotent agent API response");
         }
         Ok(Response::from_parts(parts, axum::body::Body::from(bytes)))
     };
@@ -193,7 +194,7 @@ async fn run_with_claim(
         && result.is_err()
         && let Err(error) = db.release_command_idempotency_key(&scope).await
     {
-        tracing::warn!(error = %error, "failed to release idempotency key");
+        tracing::warn!(error = %error.with_causes(), "failed to release idempotency key");
     }
     result.unwrap_or_else(|response| response)
 }

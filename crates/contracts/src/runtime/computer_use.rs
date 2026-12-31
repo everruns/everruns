@@ -36,6 +36,7 @@
 //! Approval itself is by soft approval only: no per-call hard gate (EVE-1133
 //! decision).
 
+use crate::error_causes::WithCauses as _;
 use std::fmt;
 
 use async_trait::async_trait;
@@ -904,7 +905,7 @@ impl ComputerTool {
             )
             .await
         {
-            tracing::warn!("computer_use: failed to persist action count: {e}");
+            tracing::warn!(error = %e.with_causes(), "computer_use: failed to persist action count");
         }
         Ok(next)
     }
@@ -930,7 +931,7 @@ impl ComputerTool {
             .set_value(context.session_id, COMPUTER_USE_FAILED_BATCH_KEY, batch)
             .await
         {
-            tracing::warn!("computer_use: failed to record a failed batch: {e}");
+            tracing::warn!(error = %e.with_causes(), "computer_use: failed to record a failed batch");
         }
     }
 

@@ -8,6 +8,7 @@
 //! classified with the connect-error codes the login redirect uses
 //! ([`ConnectErrorCode`]); the detail stays in the server log.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -104,7 +105,7 @@ impl OAuthConnectionChecker {
             .db
             .get_mcp_server(org_id, server_id)
             .await
-            .inspect_err(|error| tracing::warn!(%error, "MCP connection check: load failed"))
+            .inspect_err(|error| tracing::warn!(error = %error.with_causes(), "MCP connection check: load failed"))
             .ok()
             .flatten()?;
         let checkable = matches!(row.status.as_str(), "active" | "disabled")
@@ -144,7 +145,7 @@ impl OAuthConnectionChecker {
         let value = match serde_json::to_value(&settings) {
             Ok(value) => value,
             Err(error) => {
-                tracing::warn!(%error, "MCP connection check: settings did not serialize");
+                tracing::warn!(error = %error.with_causes(), "MCP connection check: settings did not serialize");
                 return;
             }
         };
@@ -154,7 +155,7 @@ impl OAuthConnectionChecker {
             .update_mcp_server_settings_any_owner(org_id, current.id.uuid(), value)
             .await
         {
-            tracing::warn!(%error, "MCP connection check: result not recorded");
+            tracing::warn!(error = %error.with_causes(), "MCP connection check: result not recorded");
         }
     }
 }

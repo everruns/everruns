@@ -6,6 +6,7 @@
 use super::SlackState;
 use crate::domains::agent_channels::record::slack_channel::SlackChannelConfig;
 use crate::storage::runtime_identity::links::{LinkProofKey, link_code_hash};
+use everruns_contracts::error_causes::WithCauses as _;
 use serde_json::{Value, json};
 
 /// A link code sent in a direct message: who sent it, where, and the code.
@@ -89,7 +90,7 @@ pub(crate) async fn try_link_code(
         }
         Ok(None) => return false,
         Err(error) => {
-            tracing::warn!(%error, "could not record a Slack link proof");
+            tracing::warn!(error = %error.with_causes(), "could not record a Slack link proof");
             "Linking failed on our side. Try again in a minute."
         }
     };
@@ -102,7 +103,7 @@ pub(crate) async fn try_link_code(
         )
         .await
     {
-        tracing::warn!(%error, "could not answer a Slack link code");
+        tracing::warn!(error = %error.with_causes(), "could not answer a Slack link code");
     }
     true
 }

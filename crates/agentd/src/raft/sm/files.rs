@@ -38,7 +38,7 @@ impl Shared {
                 {
                     Ok(list) => Some(Command::FilesStored { session, list }),
                     Err(error) => {
-                        tracing::debug!(%session, %error, "storing a workspace list failed");
+                        tracing::debug!(%session, error = %error.with_causes(), "storing a workspace list failed");
                         None
                     }
                 }
@@ -92,11 +92,11 @@ impl Shared {
                         if crate::store::is_not_found(&error)
                             || error.downcast_ref::<crate::store::ListFault>().is_some() =>
                     {
-                        tracing::error!(%session, %error, "a workspace list is not loadable");
+                        tracing::error!(%session, error = %error.with_causes(), "a workspace list is not loadable");
                         return Err(sm_err(io::Error::other(error.to_string())));
                     }
                     Err(error) => {
-                        tracing::warn!(%session, %error, "loading a workspace list to apply a commit");
+                        tracing::warn!(%session, error = %error.with_causes(), "loading a workspace list to apply a commit");
                         tokio::time::sleep(delay).await;
                         delay = (delay * 2).min(std::time::Duration::from_secs(5));
                     }

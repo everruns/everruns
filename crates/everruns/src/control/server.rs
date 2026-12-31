@@ -1,5 +1,6 @@
 //! The local control socket a host serves.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::fs;
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -278,7 +279,7 @@ async fn accept_loop(shared: Arc<Shared>, listener: UnixListener) {
         let stream = match listener.accept().await {
             Ok((stream, _)) => stream,
             Err(error) => {
-                tracing::warn!(%error, "control socket accept failed");
+                tracing::warn!(error = %error.with_causes(), "control socket accept failed");
                 tokio::time::sleep(Duration::from_millis(100)).await;
                 continue;
             }

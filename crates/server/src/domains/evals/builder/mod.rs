@@ -40,6 +40,7 @@ use crate::storage::eval_proposals::{
     NewEvalCaseProposal,
 };
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::{AgentId, IdMarker, SessionId, TypedId};
 use serde::Deserialize;
 use std::sync::Arc;
@@ -449,7 +450,7 @@ pub async fn build(db: &Arc<StorageBackend>, model: &dyn CaseProposer, run: &Eva
     let finished = match propose(db, model, run).await {
         Ok(finished) => finished,
         Err(error) => {
-            tracing::warn!(run_id = %run.id, error = %error, "Eval Builder run failed");
+            tracing::warn!(run_id = %run.id, error = %error.with_causes(), "Eval Builder run failed");
             Outcome {
                 status: "failed",
                 error: Some(error.to_string()),
@@ -471,7 +472,7 @@ pub async fn build(db: &Arc<StorageBackend>, model: &dyn CaseProposer, run: &Eva
         )
         .await
     {
-        tracing::error!(run_id = %run.id, error = %error, "Could not record Eval Builder run");
+        tracing::error!(run_id = %run.id, error = %error.with_causes(), "Could not record Eval Builder run");
     }
 }
 

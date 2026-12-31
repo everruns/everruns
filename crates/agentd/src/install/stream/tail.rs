@@ -97,11 +97,11 @@ pub(super) async fn fetch(gateway: &Arc<Gateway>, sources: &[String], cursor: &C
         match answer {
             Ok(Ok(tail)) => Some((source.clone(), tail)),
             Ok(Err((status, error))) => {
-                tracing::debug!(%source, %status, %error, "stream read from the archive alone");
+                tracing::debug!(error = %source.with_causes(), %status, error = %error.with_causes(), "stream read from the archive alone");
                 None
             }
             Err(_) => {
-                tracing::debug!(%source, "stream read from the archive alone: no leader answered");
+                tracing::debug!(error = %source.with_causes(), "stream read from the archive alone: no leader answered");
                 None
             }
         }

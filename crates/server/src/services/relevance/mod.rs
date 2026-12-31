@@ -26,6 +26,7 @@
 //!   its usage goes to the structured log (THREAT[TM-LLM-049]). The agent
 //!   model fallback is always session-less.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -405,7 +406,7 @@ impl RelevanceChecker {
             Ok(_) if self.deployment.is_configured() => Ok(Source::Deployment),
             Ok(_) => Ok(Source::Missing("deployment_unconfigured")),
             Err(error) => {
-                tracing::info!(org_id, %error, "organization decision model unusable for a relevance check");
+                tracing::info!(org_id, error = %error.with_causes(), "organization decision model unusable for a relevance check");
                 Ok(Source::Missing("org_model_unavailable"))
             }
         }

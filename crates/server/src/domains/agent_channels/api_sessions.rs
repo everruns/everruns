@@ -21,6 +21,7 @@
 // THREAT[TM-AGENTKEY-006]: who may approve a held-back tool call.
 
 use chrono::{DateTime, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::execution_phase::ExecutionPhase;
 use everruns_contracts::runtime::work_report::WorkReport;
 use everruns_contracts::tool_types::ToolApprovalRequired;
@@ -218,7 +219,7 @@ pub async fn verify_agent_key(
         return Ok(None);
     }
     if let Err(error) = db.touch_agent_key(key.id).await {
-        tracing::warn!(%error, "failed to record agent key use");
+        tracing::warn!(error = %error.with_causes(), "failed to record agent key use");
     }
     Ok(Some(VerifiedAgentKey {
         key_id: key.id,

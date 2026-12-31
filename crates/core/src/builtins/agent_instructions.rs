@@ -27,6 +27,7 @@ use super::{Capability, CapabilityLocalization, CapabilityStatus, SystemPromptCo
 use crate::builtins::typed_id::SessionId;
 use crate::session_files::SessionFileSystem;
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -215,7 +216,7 @@ async fn resolve_instruction_files(
                 Ok(None) => {}
                 Err(error) => {
                     tracing::warn!(
-                        error = %error,
+                        error = %error.with_causes(),
                         session_id = %session_id,
                         path = %path,
                         "Failed to read agent instructions file, skipping"
@@ -381,7 +382,7 @@ impl Capability for AgentInstructionsCapability {
             Ok(config) => config,
             Err(error) => {
                 tracing::warn!(
-                    error = %error,
+                    error = %error.with_causes(),
                     session_id = %ctx.session_id,
                     "Invalid agent_instructions config, falling back to AGENTS.md"
                 );
@@ -434,7 +435,7 @@ pub fn format_instruction_file_content(source: &str, content: &str) -> Option<St
 
     let (body, was_truncated) = if content.len() > MAX_AGENTS_MD_SIZE {
         tracing::warn!(
-            source = %source,
+            source = %source.with_causes(),
             content_size = content.len(),
             max_size = MAX_AGENTS_MD_SIZE,
             "Agent instructions file exceeds size limit, truncating"

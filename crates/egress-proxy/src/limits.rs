@@ -16,6 +16,7 @@
 // become an outage of tenant egress, and the fallback is whatever the
 // operator configured, never something looser.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -169,7 +170,7 @@ impl LimitsCache {
         let (limits, ttl, refreshed) = match source.fetch(org).await {
             Ok(limits) => (limits, self.ttl, true),
             Err(err) => {
-                tracing::warn!(org, error = %err, "egress limits unavailable; applying fallback limits");
+                tracing::warn!(org, error = %err.with_causes(), "egress limits unavailable; applying fallback limits");
                 (self.fallback.clone(), self.fallback_ttl, false)
             }
         };

@@ -22,6 +22,7 @@
 // tools(), but no channel adapter contributes tools yet. Tracked for future
 // work — see TODO(platform-tools) below.
 
+use crate::error_causes::WithCauses as _;
 pub use crate::runtime::channel_driver::{
     ChannelAttachmentResolver, ChannelDriver, ChannelError, ChannelRequest, ChannelResponse,
     ControlAction, Inbound, InboundControl, InboundDecision, InboundMessage, InboundReaction,
@@ -228,7 +229,7 @@ pub fn decode_thread_context(raw: &str) -> Option<ThreadContext> {
     match serde_json::from_str(raw) {
         Ok(ctx) => Some(ctx),
         Err(error) => {
-            tracing::warn!(%error, "Discarding malformed thread context record");
+            tracing::warn!(error = %error.with_causes(), "Discarding malformed thread context record");
             None
         }
     }
@@ -252,7 +253,7 @@ pub async fn load_thread_context(
         Ok(Some(raw)) => decode_thread_context(&raw),
         Ok(None) => None,
         Err(error) => {
-            tracing::warn!(%session_id, %error, "Failed to read persisted thread context");
+            tracing::warn!(%session_id, error = %error.with_causes(), "Failed to read persisted thread context");
             None
         }
     }
@@ -981,6 +982,9 @@ impl std::fmt::Display for DeliveryResult {
         }
     }
 }
+
+// Every result but `Ok` is returned as the failure of a delivery.
+impl std::error::Error for DeliveryResult {}
 
 // ============================================
 // Session strategy (generalized from Slack)

@@ -1,6 +1,7 @@
 //! One-way projection opt-in; legacy writes continue until a modern CP is proven.
 use crate::node::{Node, now_ms};
 use crate::state::Command;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::SessionId;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -140,7 +141,7 @@ impl Node {
         let ready = match self.probe_mutable_cp().await {
             Ok(ready) => ready,
             Err(error) => {
-                tracing::warn!(%error,"mutable projection opt-in unavailable; retaining legacy mode");
+                tracing::warn!(error = %error.with_causes(),"mutable projection opt-in unavailable; retaining legacy mode");
                 false
             }
         };
@@ -230,7 +231,7 @@ impl Node {
                     break;
                 }
                 if let Err(error) = self.reconcile_mutable_session(id).await {
-                    tracing::debug!(%id,%error,"mutable branch reauthorization pending");
+                    tracing::debug!(%id,error = %error.with_causes(),"mutable branch reauthorization pending");
                 }
             }
         }

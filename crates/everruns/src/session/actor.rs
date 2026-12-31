@@ -1,5 +1,6 @@
 //! Explicit legacy local/custom-backend facade execution.
 use super::*;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::event_emitter::EventEmitter;
 
 pub(super) struct SessionActor {
@@ -486,7 +487,7 @@ impl SessionActor {
                                 // The turn takes no further step; `run` drops
                                 // it before finalization records the cancel.
                                 if let Err(error) = backend.cancel(self.session_id).await {
-                                    tracing::warn!(error = %error, "turn backend failed to cancel a turn");
+                                    tracing::warn!(error = %error.with_causes(), "turn backend failed to cancel a turn");
                                 }
                                 break Some(Ok(Turn::cancelled(turn_id)));
                             }
@@ -590,7 +591,7 @@ impl SessionActor {
             // activating the Engine capability then reports the conflict.
             for capability in self.execution.registered_capabilities() {
                 if let Err(error) = controls::register_engine_capability(&runtime, &capability) {
-                    tracing::warn!(%error, "Engine capability not registered on session runtime");
+                    tracing::warn!(error = %error.with_causes(), "Engine capability not registered on session runtime");
                 }
             }
             // The session runs as an actor: each turn holds the session's

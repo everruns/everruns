@@ -13,6 +13,7 @@
 //! pages histories in on demand, and each snapshot is also copied to the
 //! object store.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, Seek};
@@ -383,7 +384,7 @@ impl Shared {
         {
             Ok(flushed) => flushed,
             Err(error) => {
-                tracing::warn!(%error, "storing event packs worker failed; live events retained");
+                tracing::warn!(error = %error.with_causes(), "storing event packs worker failed; live events retained");
                 Vec::new()
             }
         }
@@ -463,7 +464,7 @@ impl Shared {
                     }
                     Ok(_) => None,
                     Err(error) => {
-                        tracing::warn!(session = %id, %error, "reading events to store failed");
+                        tracing::warn!(session = %id, error = %error.with_causes(), "reading events to store failed");
                         None
                     }
                 }
@@ -492,7 +493,7 @@ impl Shared {
                     });
                 }
                 Err(error) => {
-                    tracing::warn!(%session, %error, "adding a segment to a pack failed");
+                    tracing::warn!(%session, error = %error.with_causes(), "adding a segment to a pack failed");
                     continue;
                 }
             }
@@ -518,7 +519,7 @@ impl Shared {
         match self.store.put_pack(pack).await {
             Ok(()) => out.append(pending),
             Err(error) => {
-                tracing::warn!(%id, entries = pending.len(), %error, "pack write failed");
+                tracing::warn!(%id, entries = pending.len(), error = %error.with_causes(), "pack write failed");
                 pending.clear();
             }
         }

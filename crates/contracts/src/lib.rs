@@ -61,6 +61,7 @@ mod driver_oauth;
 pub mod driver_registry;
 pub mod durable_retry;
 pub mod error;
+pub mod error_causes;
 pub mod execution_api;
 pub mod execution_phase;
 pub mod form_elicitation_types;

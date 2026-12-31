@@ -27,6 +27,7 @@
 //   flights the fetch through the egress boundary and stores it. A failed fetch
 //   keeps the empty list. OAuth servers keep discovery-only lists.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::{HashMap, HashSet};
 
 use super::McpServerService;
@@ -127,7 +128,7 @@ pub async fn org_mcp_tool_definitions<'a>(
     ) {
         Ok(loaded) => loaded,
         Err(error) => {
-            tracing::warn!(error = %error, "Failed to load organization MCP tools");
+            tracing::warn!(error = %error.with_causes(), "Failed to load organization MCP tools");
             return vec![];
         }
     };
@@ -185,7 +186,7 @@ async fn fill_cold_tool_cache(
     let caller = Caller::internal(ctx.org_id());
     let service = ctx.capability_service.mcp_service();
     if let Err(error) = service.get_tools(&caller, row.id.uuid(), false).await {
-        tracing::warn!(error = %error, "Failed to list MCP server tools");
+        tracing::warn!(error = %error.with_causes(), "Failed to list MCP server tools");
         return Ok(row.clone());
     }
     Ok(q::get_row(&ctx.db, ctx.org_id(), row.id.uuid())

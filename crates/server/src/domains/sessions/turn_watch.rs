@@ -16,6 +16,7 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, Duration, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::events::{
     TOOL_CALL_REQUESTED, TURN_CANCELLED, TURN_COMPLETED, TURN_FAILED, TURN_SEALED, TURN_STARTED,
 };
@@ -121,7 +122,7 @@ impl everruns_core::event_listeners::EventListener for TurnWatchListener {
             check_at,
         };
         if let Err(error) = self.db.watch_turn(&change).await {
-            tracing::warn!(session_id = %event.session_id, %error, "could not record what a turn is doing");
+            tracing::warn!(session_id = %event.session_id, error = %error.with_causes(), "could not record what a turn is doing");
         }
     }
 }

@@ -23,6 +23,7 @@ use crate::kernel_imports::Caller;
 use crate::worker_runtime::worker_adapters::WorkerAdapters as _;
 use anyhow::{Result, anyhow};
 use base64::Engine as _;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::mcp_apps::{
     self, MCP_APP_MIME_TYPE, McpAppViewPolicy, McpInteractiveViews,
 };
@@ -238,7 +239,7 @@ impl SessionCommandService {
                 })
                 .unwrap_or_default(),
             Err(error) => {
-                tracing::warn!(%error, server, "could not read MCP server view setting");
+                tracing::warn!(error = %error.with_causes(), server, "could not read MCP server view setting");
                 McpInteractiveViews::default()
             }
         }
@@ -257,7 +258,7 @@ impl SessionCommandService {
                 })
                 .unwrap_or(true),
             Err(error) => {
-                tracing::warn!(%error, server, "could not verify consumer MCP view policy");
+                tracing::warn!(error = %error.with_causes(), server, "could not verify consumer MCP view policy");
                 false
             }
         }
@@ -586,7 +587,7 @@ impl SessionCommandService {
         {
             Ok(view) => view,
             Err(error) => {
-                tracing::info!(%session_id, %error, "MCP App view could not be read for a picture");
+                tracing::info!(%session_id, error = %error.with_causes(), "MCP App view could not be read for a picture");
                 return McpAppSnapshot::LinkOnly;
             }
         };
@@ -598,7 +599,7 @@ impl SessionCommandService {
             Ok(Some(token)) => token,
             Ok(None) => return McpAppSnapshot::LinkOnly,
             Err(error) => {
-                tracing::info!(%session_id, %error, "no Browserless connection for an MCP App picture");
+                tracing::info!(%session_id, error = %error.with_causes(), "no Browserless connection for an MCP App picture");
                 return McpAppSnapshot::LinkOnly;
             }
         };
@@ -619,7 +620,7 @@ impl SessionCommandService {
             Ok(png) if !png.is_empty() => McpAppSnapshot::Picture(png),
             Ok(_) => McpAppSnapshot::LinkOnly,
             Err(error) => {
-                tracing::warn!(%session_id, %error, "Browserless could not draw an MCP App view");
+                tracing::warn!(%session_id, error = %error.with_causes(), "Browserless could not draw an MCP App view");
                 McpAppSnapshot::LinkOnly
             }
         }

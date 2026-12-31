@@ -257,17 +257,9 @@ Every non-GET `Command` impl MUST declare `fn policy() -> Option<&'static Policy
 
 ## Error Handling
 
-**API errors:**
-- Never expose internal details to clients
-- Return generic messages: "Not found", "Invalid request", "Internal server error"
-- Always log full error server-side with `tracing::error!()`
-
-```rust
-let result = db.operation().await.map_err(|e| {
-    tracing::error!("Operation failed: {}", e);
-    StatusCode::INTERNAL_SERVER_ERROR
-})?;
-```
+Rules and reasons: [Error Handling](error-handling.md). In a handler, `log_internal_error("get agent")`
+logs the failure with its causes and answers with a generic 500; where the answer has its own wording,
+`log_fault("get agent")` logs it and passes it on.
 
 ## Testing
 

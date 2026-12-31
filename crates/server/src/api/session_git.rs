@@ -22,6 +22,7 @@ use axum::{
     http::StatusCode,
     routing::{delete, get, post},
 };
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::SessionId;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -199,7 +200,7 @@ async fn commit(
     )
     .await
     .map_err(|e| {
-        tracing::error!(error = %e, "data plane lookup failed");
+        tracing::error!(error = %e.with_causes(), "data plane lookup failed");
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             "Internal server error".to_string(),
@@ -247,7 +248,7 @@ async fn commit(
         }
     }
     .map_err(|e| {
-        tracing::error!(error = %e, "git commit failed");
+        tracing::error!(error = %e.with_causes(), "git commit failed");
         classify_git_error(&e)
     })?;
 
@@ -337,7 +338,7 @@ async fn diff(
         .await
         .map_err(|e| {
             // Fix: classify git errors into proper HTTP status codes
-            tracing::warn!(error = %e, "git diff failed");
+            tracing::warn!(error = %e.with_causes(), "git diff failed");
             classify_git_error(&e)
         })?;
 
@@ -371,7 +372,7 @@ async fn list_refs(
         .list_refs(session_id.uuid())
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "git list refs failed");
+            tracing::error!(error = %e.with_causes(), "git list refs failed");
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Internal server error".to_string(),
@@ -408,7 +409,7 @@ async fn create_branch(
         .create_branch(session_id.uuid(), &body.name, &body.commit_oid)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "git create branch failed");
+            tracing::error!(error = %e.with_causes(), "git create branch failed");
             classify_git_error(&e)
         })?;
 
@@ -444,7 +445,7 @@ async fn delete_branch(
         .delete_branch(session_id.uuid(), &name)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "git delete branch failed");
+            tracing::error!(error = %e.with_causes(), "git delete branch failed");
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Internal server error".to_string(),

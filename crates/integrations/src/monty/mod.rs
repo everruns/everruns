@@ -5,6 +5,7 @@
 //! programs; an unsettled nested effect is never automatically repeated.
 use async_trait::async_trait;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::{
     runtime::{
         capabilities::{Capability, CapabilityStatus, RiskLevel},
@@ -137,7 +138,7 @@ impl PythonTool {
             config.request_timeout = Some(Duration::from_secs(12));
             config.max_decode_bytes = 4 * 1024 * 1024;
             config.auto_resume = false;
-            Pool::new(config).await.map_err(|error| { tracing::error!(%error, "Monty pool initialization failed"); "Monty runtime unavailable; install the pinned worker and configure EVERRUNS_MONTY_BIN".into() })
+            Pool::new(config).await.map_err(|error| { tracing::error!(error = %error.with_causes(), "Monty pool initialization failed"); "Monty runtime unavailable; install the pinned worker and configure EVERRUNS_MONTY_BIN".into() })
         }).await
     }
 }

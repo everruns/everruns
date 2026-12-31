@@ -16,6 +16,8 @@
 
 #[cfg(feature = "http")]
 use crate::error::AgentLoopError;
+#[cfg(feature = "http")]
+use crate::error_causes::WithCauses as _;
 use rand::RngExt;
 #[cfg(feature = "http")]
 use std::future::Future;
@@ -686,7 +688,7 @@ where
                             .with_retry_metadata(&retry_metadata));
                     };
                     tracing::warn!(
-                        error = %e,
+                        error = %e.with_causes(),
                         driver = driver_name,
                         attempt = retry_metadata.attempts + 1,
                         max_retries = config.max_retries,

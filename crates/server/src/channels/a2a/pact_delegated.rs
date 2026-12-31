@@ -26,6 +26,7 @@
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use base64::Engine as _;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::{ActorId, PrincipalId, SessionId};
 use everruns_core::events::{TOOL_COMPLETED, TOOL_STARTED, ToolCompletedData, ToolStartedData};
 use serde::Serialize;
@@ -99,7 +100,7 @@ pub(super) async fn verify(
     let key = ProviderKey::for_channel(&state.db, state.encryption.as_ref(), channel_internal_id)
         .await
         .map_err(|err| {
-            tracing::error!(error = %err, "PACT signing key unavailable");
+            tracing::error!(error = %err.with_causes(), "PACT signing key unavailable");
             super::http_json::a2a_error(-32603, "Internal error")
         })?;
     let urls = Urls::new(interface_url);
@@ -114,7 +115,7 @@ pub(super) async fn verify(
         .pact_grant(channel_internal_id, &claims.grant_id)
         .await
         .map_err(|err| {
-            tracing::error!(error = %err, "PACT grant lookup failed");
+            tracing::error!(error = %err.with_causes(), "PACT grant lookup failed");
             super::http_json::a2a_error(-32603, "Internal error")
         })?
         .filter(|grant| {

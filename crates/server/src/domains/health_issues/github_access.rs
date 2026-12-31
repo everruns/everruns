@@ -33,6 +33,7 @@ use crate::storage::background_work::SubjectHealthIssue;
 use crate::storage::encryption::EncryptionService;
 use crate::storage::{CreateActorConnectionRow, HealthIssueRow, StorageBackend};
 use chrono::Utc;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::ActorId;
 use std::sync::Arc;
 use std::time::Duration;
@@ -118,7 +119,7 @@ async fn live_scopes(
         Ok(installation) if installation.app_id == app.app_id => installation,
         Ok(_) => return connection.scopes,
         Err(error) => {
-            tracing::warn!(%error, app_id = app.app_id, "Could not read a GitHub App installation");
+            tracing::warn!(error = %error.with_causes(), app_id = app.app_id, "Could not read a GitHub App installation");
             return connection.scopes;
         }
     };
@@ -140,7 +141,7 @@ async fn live_scopes(
             })
             .await;
         if let Err(error) = stored {
-            tracing::warn!(%error, "Could not store refreshed GitHub App permissions");
+            tracing::warn!(error = %error.with_causes(), "Could not store refreshed GitHub App permissions");
         }
     }
     scopes
@@ -259,7 +260,7 @@ pub fn spawn_sweep(
         let github = crate::github_apps::GitHubAppContext::from_env().api;
         loop {
             if let Err(error) = sweep(&db, encryption.as_deref(), &github).await {
-                tracing::warn!(%error, "GitHub App access health sweep failed");
+                tracing::warn!(error = %error.with_causes(), "GitHub App access health sweep failed");
             }
             let jitter = Uuid::new_v4().as_u128() % 301;
             tokio::time::sleep(SWEEP_INTERVAL + Duration::from_secs(jitter as u64)).await;

@@ -27,6 +27,7 @@
 //! checked against the same policy and the page is sent to `about:blank` if it
 //! left it.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -651,10 +652,12 @@ impl ComputerSession for BrowserlessComputerSession {
                 if let Err(e) =
                     register_session_endpoint(&context, endpoint, &browser_context_id).await
                 {
-                    warn!("computer_use: failed to persist the browser session: {e:?}");
+                    warn!(error = %e.with_causes(), "computer_use: failed to persist the browser session");
                 }
             }
-            Err(e) => warn!("computer_use: failed to keep the browser alive: {e}"),
+            Err(e) => {
+                warn!(error = %e.with_causes(), "computer_use: failed to keep the browser alive")
+            }
         }
         session.disconnect().await;
     }

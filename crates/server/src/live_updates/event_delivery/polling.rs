@@ -25,6 +25,7 @@ use super::EventSubscription;
 use crate::services::EventService;
 use crate::services::event::EVENT_PAGE_MAX_BYTES;
 use crate::storage::{ListEventsParams, StorageBackend};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::Event;
 use std::collections::VecDeque;
@@ -105,7 +106,7 @@ impl PollingSubscription {
                 }
                 Ok(_) => {}
                 Err(error) => {
-                    warn!(session_id = %self.session_id, %error, "event poll failed; retrying");
+                    warn!(session_id = %self.session_id, error = %error.with_causes(), "event poll failed; retrying");
                 }
             }
             tokio::time::sleep(self.wait).await;

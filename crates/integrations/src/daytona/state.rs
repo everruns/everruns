@@ -1,5 +1,6 @@
 //! Daytona API types and session state management.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::resource_ownership::verify_owned_external_resource_if_available;
 use everruns_contracts::runtime::tool_context::ToolContext;
 use everruns_contracts::runtime::tools::ToolExecutionResult;
@@ -125,7 +126,7 @@ pub async fn get_api_key(
     match context.connection_token("daytona").await {
         Ok(Some(key)) => return Ok(key),
         Ok(None) => {}
-        Err(err) => error!(error = ?err, "Failed to resolve Daytona user connection"),
+        Err(err) => error!(error = %err.with_causes(), "Failed to resolve Daytona user connection"),
     }
 
     // THREAT[TM-AGENT-016]: Asking secrets in chat stores them plaintext in events.
@@ -146,7 +147,7 @@ pub async fn get_managed_api_key(
         Ok(Some(key)) if !key.trim().is_empty() => Ok(key),
         Ok(_) => Err(ToolExecutionResult::connection_required("daytona")),
         Err(err) => {
-            error!(error = ?err, "Failed to resolve pinned Daytona connection");
+            error!(error = %err.with_causes(), "Failed to resolve pinned Daytona connection");
             Err(err)
         }
     }
@@ -168,7 +169,7 @@ pub async fn get_sandbox_state(
         .get_secret(context.session_id, &secret_name)
         .await
         .map_err(|e| {
-            error!("Failed to read sandbox state: {e}");
+            error!(error = %e.with_causes(), "Failed to read sandbox state");
             ToolExecutionResult::internal_error_msg(format!("Failed to read sandbox state: {e}"))
         })?
         .ok_or_else(|| {
@@ -178,7 +179,7 @@ pub async fn get_sandbox_state(
         })?;
 
     serde_json::from_str(&json_str).map_err(|e| {
-        error!("Corrupt sandbox state for {sandbox_id}: {e}");
+        error!(error = %e.with_causes(), "Corrupt sandbox state for {sandbox_id}");
         ToolExecutionResult::internal_error_msg(format!("Corrupt sandbox state: {e}"))
     })
 }
@@ -201,7 +202,7 @@ pub async fn save_sandbox_state(
         .set_secret(context.session_id, &secret_name, &json_str)
         .await
         .map_err(|e| {
-            error!("Failed to save sandbox state: {e}");
+            error!(error = %e.with_causes(), "Failed to save sandbox state");
             ToolExecutionResult::internal_error_msg(format!("Failed to save sandbox state: {e}"))
         })
 }
@@ -220,7 +221,7 @@ pub async fn delete_sandbox_state(
         .delete_secret(context.session_id, &secret_name)
         .await
         .map_err(|e| {
-            error!("Failed to delete sandbox state: {e}");
+            error!(error = %e.with_causes(), "Failed to delete sandbox state");
             ToolExecutionResult::internal_error_msg(format!("Failed to delete sandbox state: {e}"))
         })?;
     Ok(())
@@ -238,7 +239,7 @@ pub async fn list_sandbox_states(
         .list_secrets(context.session_id)
         .await
         .map_err(|e| {
-            error!("Failed to list secrets: {e}");
+            error!(error = %e.with_causes(), "Failed to list secrets");
             ToolExecutionResult::internal_error_msg(format!("Failed to list secrets: {e}"))
         })?;
 

@@ -43,6 +43,7 @@ use crate::builtins::tools::{Tool, ToolExecutionResult};
 use crate::builtins::typed_id::SessionId;
 use crate::{session_files::SessionFileSystem, tool_context::ToolContext};
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use serde_json::{Value, json};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
@@ -850,7 +851,7 @@ impl Tool for ActivateSkillTool {
                         metadata: result.clone(),
                     };
                     if let Err(e) = registry.register(entry).await {
-                        tracing::warn!(error = %e, skill = %parsed.name, "activate_skill: failed to record activation");
+                        tracing::warn!(error = %e.with_causes(), skill = %parsed.name, "activate_skill: failed to record activation");
                     }
                 }
 

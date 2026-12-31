@@ -20,6 +20,7 @@ use crate::services::EventService;
 use crate::storage::StorageBackend;
 use crate::storage::{ClaimWaitingTurnResult, WaitingTurnResolutionPlan};
 use chrono::{DateTime, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::{EventId, SessionId};
 use everruns_core::builtins::ask_user::{AskUserAnsweredBy, AskUserStatus};
 use everruns_core::events::{EventData, EventRequest, ToolCompletedData, deserialize_event_data};
@@ -103,7 +104,7 @@ impl ToolResultTimeouts {
                     if let Err(e) =
                         sweep_timed_out_sessions(&db, &runner, &event_service, timeout_secs).await
                     {
-                        tracing::warn!(error = %e, "Tool result timeout sweep error");
+                        tracing::warn!(error = %e.with_causes(), "Tool result timeout sweep error");
                     }
                 })
             },
@@ -135,7 +136,7 @@ impl ToolResultTimeouts {
                     let input: DeadlineInput = match serde_json::from_value(input) {
                         Ok(input) => input,
                         Err(error) => {
-                            tracing::warn!(%error, "Malformed tool result deadline task");
+                            tracing::warn!(error = %error.with_causes(), "Malformed tool result deadline task");
                             return;
                         }
                     };
@@ -144,12 +145,12 @@ impl ToolResultTimeouts {
                         Ok(Some(next)) => {
                             if let Err(error) = enqueue_deadline(store.as_ref(), &input, next).await
                             {
-                                tracing::warn!(session_id = %input.session_id, %error, "Failed to re-arm tool result deadline");
+                                tracing::warn!(session_id = %input.session_id, error = %error.with_causes(), "Failed to re-arm tool result deadline");
                             }
                         }
                         Ok(None) => {}
                         Err(error) => {
-                            tracing::warn!(session_id = %input.session_id, %error, "Tool result deadline failed");
+                            tracing::warn!(session_id = %input.session_id, error = %error.with_causes(), "Tool result deadline failed");
                         }
                     }
                 })
@@ -187,7 +188,7 @@ fn spawn_tool_result_timeout_sweep(
             if let Err(e) =
                 sweep_timed_out_sessions(&db, &runner, &event_service, timeout_secs).await
             {
-                tracing::warn!(error = %e, "Tool result timeout sweep error");
+                tracing::warn!(error = %e.with_causes(), "Tool result timeout sweep error");
             }
         }
     })
@@ -215,7 +216,7 @@ pub async fn sweep_timed_out_sessions(
         {
             tracing::warn!(
                 session_id = %session_id,
-                error = %e,
+                error = %e.with_causes(),
                 "Failed to resolve an expired ask_user call"
             );
         }
@@ -224,7 +225,7 @@ pub async fn sweep_timed_out_sessions(
         {
             tracing::warn!(
                 session_id = %session_id,
-                error = %e,
+                error = %e.with_causes(),
                 "Failed to resolve an expired tool approval request"
             );
         }
@@ -264,7 +265,7 @@ pub async fn sweep_timed_out_sessions(
         if let Err(e) = timeout_session(db, event_service, runner, session_id, org_id).await {
             tracing::warn!(
                 session_id = %session_id,
-                error = %e,
+                error = %e.with_causes(),
                 "Failed to timeout session"
             );
         }
@@ -632,7 +633,7 @@ pub async fn arm_parked_turn<S>(
         enqueue_deadline(store, &input, parked.due).await
     };
     if let Err(error) = armed.await {
-        tracing::warn!(session_id = %session_id, %error, "Failed to arm tool result deadline");
+        tracing::warn!(session_id = %session_id, error = %error.with_causes(), "Failed to arm tool result deadline");
     }
 }
 

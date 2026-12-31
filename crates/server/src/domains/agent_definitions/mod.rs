@@ -28,6 +28,7 @@
 
 use everruns::hosting::RuntimeAgent;
 use everruns_contracts::ModelBinding;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::agent_definition::AgentDefinition;
 use everruns_contracts::runtime::config_layer::AgentConfigOverlay;
 use everruns_contracts::runtime::harness_definition::HarnessDefinition;
@@ -431,7 +432,7 @@ pub async fn drain(db: &StorageBackend, limit: i64) -> anyhow::Result<usize> {
             _ => crate::domains::data_plane::catalog::sync(&cp, edit.org_id).await,
         };
         if let Err(error) = catalog {
-            tracing::warn!(%error, org_id = edit.org_id, "agent catalog not updated");
+            tracing::warn!(error = %error.with_causes(), org_id = edit.org_id, "agent catalog not updated");
         }
         // A harness edit or an org default reaches every key of the org.
         let agent = if edit.harness_id.is_some() {
@@ -447,7 +448,7 @@ pub async fn drain(db: &StorageBackend, limit: i64) -> anyhow::Result<usize> {
                 continue;
             }
             if let Err(error) = publish(db, &key).await {
-                tracing::warn!(%error, agent_key = %key.agent_key, "engine agent not republished");
+                tracing::warn!(error = %error.with_causes(), agent_key = %key.agent_key, "engine agent not republished");
             }
         }
     }
@@ -472,7 +473,7 @@ pub async fn run_publisher(db: std::sync::Arc<StorageBackend>) {
                 Ok(taken) if taken as i64 == DRAIN_BATCH => continue,
                 Ok(_) => break,
                 Err(error) => {
-                    tracing::warn!(%error, "engine agent publish queue not drained");
+                    tracing::warn!(error = %error.with_causes(), "engine agent publish queue not drained");
                     break;
                 }
             }
@@ -507,11 +508,13 @@ pub fn sweep_job(
                                 .enqueue_engine_agent_publish(org_id, None, None, "sweep")
                                 .await
                             {
-                                tracing::warn!(%error, org_id, "engine agent sweep not queued");
+                                tracing::warn!(error = %error.with_causes(), org_id, "engine agent sweep not queued");
                             }
                         }
                     }
-                    Err(error) => tracing::warn!(%error, "engine agent sweep failed"),
+                    Err(error) => {
+                        tracing::warn!(error = %error.with_causes(), "engine agent sweep failed")
+                    }
                 }
             })
         },

@@ -11,6 +11,7 @@
 //! - AgentMail's 202 body (`api_key_id`, `instructions`) is returned as data.
 
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::egress::{EgressError, EgressRequest, EgressRequestKind};
 use everruns_contracts::runtime::tool_context::{ToolContext, ToolContextService};
 use everruns_contracts::runtime::tools::{Tool, ToolExecutionResult};
@@ -112,7 +113,7 @@ impl Tool for AgentIdAuthorizeTool {
                 );
             }
             Err(error) => {
-                tracing::warn!(error = %error, "agentid_authorize: service connection lookup failed");
+                tracing::warn!(error = %error.with_causes(), "agentid_authorize: service connection lookup failed");
                 return ToolExecutionResult::tool_error(
                     "Could not load the agent's AgentMail connection.",
                 );
@@ -148,7 +149,7 @@ impl Tool for AgentIdAuthorizeTool {
                 );
             }
             Err(error) => {
-                tracing::warn!(error = %error, "agentid_authorize: AgentMail request failed");
+                tracing::warn!(error = %error.with_causes(), "agentid_authorize: AgentMail request failed");
                 return ToolExecutionResult::tool_error("Could not reach AgentMail.");
             }
         };

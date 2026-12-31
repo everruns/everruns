@@ -13,6 +13,7 @@ use crate::engine::events::{
     EventContext, EventRequest, LlmGenerationData, LlmRequestOptions, TokenUsage,
 };
 use crate::engine::typed_id::SessionId;
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use uuid::Uuid;
 use web_time::Instant;
@@ -158,7 +159,7 @@ pub(super) async fn try_apply_native_compaction(
             }
             tracing::warn!(
                 session_id = %session_id,
-                error = %error,
+                error = %error.with_causes(),
                 "ReasonAtom: native compaction failed"
             );
             return Ok(None);

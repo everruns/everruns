@@ -1,3 +1,4 @@
+use crate::error_causes::WithCauses as _;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
@@ -903,7 +904,7 @@ macro_rules! event_data_kinds {
             result.unwrap_or_else(|e| {
                 tracing::warn!(
                     event_type = %event_type,
-                    error = %e,
+                    error = %e.with_causes(),
                     "Failed to deserialize known event type - treating as unsupported"
                 );
                 EventData::Unsupported {

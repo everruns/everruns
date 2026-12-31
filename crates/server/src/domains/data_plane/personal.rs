@@ -30,6 +30,7 @@ use everruns_capabilities::capabilities::self_setup::{
     PROTECTED_CAPABILITIES, SELF_SETUP_CAPABILITY_ID, SelfSetupLimits,
 };
 use everruns_contracts::CapabilityRef;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::config_layer::AgentConfigOverlay;
 use everruns_contracts::runtime::saved_scripts::SavedScript;
 use everruns_contracts::typed_id::{ActorId, AgentId, SessionId};
@@ -441,7 +442,7 @@ async fn refs(db: &StorageBackend, org_id: i64, wanted: &Wanted) -> Vec<Capabili
         match plugin_ref(db, org_id, plugin).await {
             Ok(plugin) => refs.push(plugin),
             Err(error) => {
-                tracing::warn!(org_id, plugin = %plugin.name, %error, "a person's plugin is left out");
+                tracing::warn!(org_id, plugin = %plugin.name, error = %error.with_causes(), "a person's plugin is left out");
             }
         }
     }

@@ -1,4 +1,5 @@
 //! Private, bounded source reads for an install's fork coordinator.
+use everruns_contracts::error_causes::LogFault as _;
 use std::collections::BTreeMap;
 use std::ops::Bound::{Excluded, Unbounded};
 use std::sync::Arc;
@@ -128,12 +129,14 @@ fn page_where<T: Serialize>(
             bytes += size;
             page.items.push((
                 key.clone(),
-                serde_json::to_value(item).map_err(|_| {
-                    refused(
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        "fork source is not serializable",
-                    )
-                })?,
+                serde_json::to_value(item)
+                    .log_fault("serialize fork source")
+                    .map_err(|_| {
+                        refused(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "fork source is not serializable",
+                        )
+                    })?,
             ));
         }
         // An empty filtered page still advances without scanning the org's

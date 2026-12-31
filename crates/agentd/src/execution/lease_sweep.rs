@@ -18,6 +18,7 @@
 //!   supplies the same provider implementation as the worker; a generic host
 //!   without one records a retryable failure instead of discarding the lease.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -82,7 +83,7 @@ pub async fn sweep(hosting: &RaftHosting, due: Vec<(SessionId, LeasedResource)>)
                 continue;
             }
             Err(error) => {
-                tracing::debug!(%session, %error, "lease claim failed");
+                tracing::debug!(%session, error = %error.with_causes(), "lease claim failed");
                 pass.skipped += 1;
                 continue;
             }
@@ -96,7 +97,7 @@ pub async fn sweep(hosting: &RaftHosting, due: Vec<(SessionId, LeasedResource)>)
                 None
             }
             Err(error) => {
-                tracing::warn!(%session, provider = %claimed.provider, external_id = %claimed.external_id, %error, "leased resource release failed; retrying later");
+                tracing::warn!(%session, provider = %claimed.provider, external_id = %claimed.external_id, error = %error.with_causes(), "leased resource release failed; retrying later");
                 Some(error.to_string())
             }
         };

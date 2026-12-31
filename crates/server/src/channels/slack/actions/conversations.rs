@@ -22,6 +22,7 @@
 //! - Once more than one thread spoke in a conversation, a thread's posts
 //!   start with "↳ <thread title>" so people can tell the work apart.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::channel::DeliveryTarget;
 use everruns_contracts::runtime::channel_conversation::{ConversationRecord, conversation_key};
 use everruns_contracts::slack_action::SlackActionError;
@@ -219,7 +220,7 @@ impl DbSlackActionInvoker {
             }
             Ok(None) => ConversationRecord::new(&key),
             Err(error) => {
-                tracing::warn!(%error, "slack: could not read a conversation to record a post");
+                tracing::warn!(error = %error.with_causes(), "slack: could not read a conversation to record a post");
                 return;
             }
         };
@@ -239,7 +240,7 @@ impl DbSlackActionInvoker {
         if let Err(error) =
             crate::channels::host::save_conversation(&self.db, speaker.channel_id, &record).await
         {
-            tracing::warn!(%error, "slack: could not record a post in its conversation");
+            tracing::warn!(error = %error.with_causes(), "slack: could not record a post in its conversation");
         }
     }
 

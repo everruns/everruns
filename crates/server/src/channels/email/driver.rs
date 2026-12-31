@@ -5,6 +5,7 @@ use super::{EmailChannelConfig, compose};
 use crate::channels::host::ServerChannelScope;
 use crate::storage::StorageBackend;
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::channel::{
     ChannelDeliveryAdapter, ChannelDriver, ChannelError, ChannelRequest, DeliveryContext,
     DeliveryResult, Inbound, OutboundChannelMessage,
@@ -78,7 +79,7 @@ impl ChannelDeliveryAdapter for EmailDriver {
             }
             Ok(None) => DeliveryResult::Ok,
             Err(error) => {
-                tracing::warn!(%error,"Email reply staging failed");
+                tracing::warn!(error = %error.with_causes(),"Email reply staging failed");
                 DeliveryResult::TransientError("Email reply could not be staged".into())
             }
         }

@@ -4,6 +4,7 @@
 // insert is logged and dropped: a pause that happened matters more than the
 // row saying why.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::SessionId;
 
 use crate::storage::StorageBackend;
@@ -58,7 +59,7 @@ pub async fn record(db: &StorageBackend, session_id: SessionId, event: NewSandbo
         .record_sandbox_event_for_session(session_id.uuid(), &event)
         .await
     {
-        tracing::warn!(%session_id, %error, reason = event.reason, "failed to record a sandbox event");
+        tracing::warn!(%session_id, error = %error.with_causes(), reason = event.reason, "failed to record a sandbox event");
     }
 }
 

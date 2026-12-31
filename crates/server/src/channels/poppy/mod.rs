@@ -28,6 +28,7 @@
 //   is the same `404` on every route, with or without a valid token.
 // See `knowledge/integrations/poppy-channel.md`.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use axum::{
@@ -293,7 +294,7 @@ pub(super) fn not_found() -> Response {
 }
 
 pub(super) fn internal(err: anyhow::Error) -> Response {
-    tracing::error!(error = %err, "Poppy request failed");
+    tracing::error!(error = %err.with_causes(), "Poppy request failed");
     error(
         StatusCode::INTERNAL_SERVER_ERROR,
         "server_error",

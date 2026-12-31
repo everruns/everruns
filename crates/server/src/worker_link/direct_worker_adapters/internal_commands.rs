@@ -15,6 +15,7 @@ use crate::worker_runtime::internal_commands::{
 };
 use async_trait::async_trait;
 use everruns_contracts::error::{AgentLoopError, Result};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::connection_services::UserConnectionResolver;
 use everruns_core::permissions::PermissionResolver;
 use everruns_core::session_services::{
@@ -155,7 +156,7 @@ impl InternalCommandTransport for DirectInternalCommands {
         )
         .await
         .map_err(|error| {
-            tracing::error!(%error, org_id = self.org_id, "Failed to resolve command feature flags");
+            tracing::error!(error = %error.with_causes(), org_id = self.org_id, "Failed to resolve command feature flags");
             AgentLoopError::store("Failed to resolve organization feature flags")
         })?;
         let capability_service = Arc::new(crate::services::CapabilityService::with_registry(

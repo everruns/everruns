@@ -1,5 +1,6 @@
 //! Tool implementations for Brave Search operations.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::tool_context::ToolContext;
 use everruns_contracts::runtime::tools::{Tool, ToolExecutionResult};
 use everruns_contracts::tool_types::ToolHints;
@@ -26,7 +27,7 @@ async fn get_api_key(context: &ToolContext) -> Result<String, ToolExecutionResul
         {
             Ok(Some(token)) if !token.is_empty() => return Ok(token),
             Ok(_) => {}
-            Err(e) => debug!("Brave Search connection resolver failed: {e}"),
+            Err(e) => debug!(error = %e.with_causes(), "Brave Search connection resolver failed"),
         }
     }
 
@@ -39,7 +40,7 @@ async fn get_api_key(context: &ToolContext) -> Result<String, ToolExecutionResul
             Ok(Some(key)) if !key.is_empty() => return Ok(key),
             Ok(_) => {}
             Err(e) => {
-                tracing::error!("Failed to read {BRAVE_SEARCH_API_KEY_SECRET} secret: {e}");
+                tracing::error!(error = %e.with_causes(), "Failed to read {BRAVE_SEARCH_API_KEY_SECRET} secret");
                 return Err(ToolExecutionResult::internal_error_msg(format!(
                     "Failed to read API key: {e}"
                 )));

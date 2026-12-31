@@ -13,6 +13,7 @@ use crate::worker_link::direct_worker_adapters::DirectWorkerAdapters;
 use crate::worker_link::grpc;
 use crate::{domains, services};
 use anyhow::{Context, Result};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::host::HostComposition;
 use everruns_core::permissions::PermissionResolver;
 use everruns_durable::WorkflowEventStore;
@@ -176,7 +177,7 @@ fn spawn_data_plane_dispatcher(
     let link = match crate::domains::data_plane::Link::from_env() {
         Ok(link) => link,
         Err(error) => {
-            tracing::error!(%error, "data plane link misconfigured; config is not delivered");
+            tracing::error!(error = %error.with_causes(), "data plane link misconfigured; config is not delivered");
             return;
         }
     };
@@ -245,7 +246,7 @@ pub(super) fn spawn_model_sync(
                             }
                         }
                         Err(e) => {
-                            tracing::error!(error = %e, "Failed to run model sync");
+                            tracing::error!(error = %e.with_causes(), "Failed to run model sync");
                         }
                     }
                 }
@@ -273,7 +274,7 @@ fn log_sync_result(provider_id: impl std::fmt::Display, result: domains::models:
             tracing::debug!(%provider_id, "Model sync not supported for provider");
         }
         domains::models::SyncResult::Failed { error } => {
-            tracing::warn!(%provider_id, %error, "Model sync failed for provider");
+            tracing::warn!(%provider_id, error = %error.with_causes(), "Model sync failed for provider");
         }
     }
 }
@@ -465,7 +466,7 @@ pub(super) fn spawn_custom_worker_server(
                     match server.tls_config(tls) {
                         Ok(configured) => server = configured,
                         Err(error) => {
-                            tracing::error!(%error, "Custom worker TLS failed");
+                            tracing::error!(error = %error.with_causes(), "Custom worker TLS failed");
                             return;
                         }
                     }
@@ -477,7 +478,7 @@ pub(super) fn spawn_custom_worker_server(
                     .serve(address)
                     .await
                 {
-                    tracing::error!(%error, "Custom worker listener failed");
+                    tracing::error!(error = %error.with_causes(), "Custom worker listener failed");
                 }
             }
         },
@@ -551,7 +552,7 @@ pub(super) fn spawn_application_room_dispatch(
                             Ok(true) => {}
                             Ok(false) => break,
                             Err(error) => {
-                                tracing::warn!(%error, "Application room dispatch failed; retrying durable work");
+                                tracing::warn!(error = %error.with_causes(), "Application room dispatch failed; retrying durable work");
                                 break;
                             }
                         }
@@ -610,7 +611,7 @@ pub(super) fn spawn_data_plane_feed(
     let link = match crate::domains::data_plane::Link::from_env() {
         Ok(link) => link,
         Err(error) => {
-            tracing::error!(%error, "data plane feed workers unavailable: invalid link configuration");
+            tracing::error!(error = %error.with_causes(), "data plane feed workers unavailable: invalid link configuration");
             return;
         }
     };

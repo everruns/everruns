@@ -1,4 +1,5 @@
 use super::*;
+use everruns_contracts::error_causes::WithCauses as _;
 
 pub(super) async fn authorize_session(
     state: &AppState,
@@ -15,7 +16,7 @@ pub(super) async fn authorize_session(
         .get(&Caller::from(org), session_id.uuid(), None)
         .await
         .map_err(|err| {
-            tracing::debug!(error = %err, "voice session authorization failed");
+            tracing::debug!(error = %err.with_causes(), "voice session authorization failed");
             ErrorResponse::not_found("Session")
         })?
         .ok_or_else(|| ErrorResponse::not_found("Session"))?;

@@ -805,6 +805,10 @@ Each session has its own isolated filesystem stored in PostgreSQL. Files are ses
 
 When writing a file like `/a/b/c.txt`, parent directories `/a` and `/a/b` are automatically created if they don't exist. This follows common filesystem patterns and reduces tool call overhead.
 
+##### Design Decision: Hash-Gated Replacement
+
+`write_file` replaces a whole file, so a wrong guess about a path would silently destroy content the agent never saw. Replacing a file that has content therefore requires the same `content_hash` `edit_file` uses, and commits with compare-and-set. The refusal says how to proceed but does not hand out the current hash, which would let an agent retry blind. New files, empty files and an identical repeat need no hash, so creation and call retries cost nothing extra. The `write_file` of a sandbox Environment is a separate tool without this check.
+
 ##### Design Decision: Hash-Gated Text Edits
 
 `edit_file` is intentionally narrower than `write_file`: it only edits existing text files, requires a `content_hash` from `read_file` or `write_file`, and applies one or more exact replacements atomically. If the hash is stale, all replacements are preflighted as unique and non-overlapping against the current content, allowing an unrelated concurrent change to survive; a missing, ambiguous, overlapping, or racing hunk fails without modifying the file. The final write uses compare-and-set semantics so later concurrent writes are never clobbered. This keeps the tool model-friendly while preventing conflicted writes and accidental binary corruption.

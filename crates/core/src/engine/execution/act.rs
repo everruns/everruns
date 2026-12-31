@@ -4,6 +4,7 @@
 //! Timeouts, errors, and cancellation return normal per-tool outcomes.
 //! Lifecycle events provide canonical history and observability.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use web_time::Instant;
@@ -414,7 +415,7 @@ where
         {
             tracing::warn!(
                 session_id = %context.session_id,
-                error = %e,
+                error = %e.with_causes(),
                 "ActAtom: failed to emit act.started event"
             );
         }
@@ -529,7 +530,7 @@ where
         {
             tracing::warn!(
                 session_id = %context.session_id,
-                error = %e,
+                error = %e.with_causes(),
                 "ActAtom: failed to emit act.completed event"
             );
         }
@@ -1009,7 +1010,7 @@ where
                     tracing::warn!(
                         session_id = %context.session_id,
                         tool_call_id = %tool_call.id,
-                        error = %e,
+                        error = %e.with_causes(),
                         "ActAtom: durable claim failed; proceeding without idempotency"
                     );
                     None
@@ -1093,7 +1094,7 @@ where
                 tracing::warn!(
                     session_id = %context.session_id,
                     tool_call_id = %tool_call.id,
-                    error = %e,
+                    error = %e.with_causes(),
                     "ActAtom: failed to emit tool.completed event"
                 );
             }

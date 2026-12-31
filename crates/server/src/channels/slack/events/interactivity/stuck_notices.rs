@@ -2,6 +2,7 @@
 
 use axum::Json;
 use axum::http::StatusCode;
+use everruns_contracts::error_causes::WithCauses as _;
 
 use super::{ApiError, InteractionPayload, SlackState, ack, respond_ephemeral};
 use crate::api::channel_ingress::{IngressChannel, IngressContext};
@@ -33,7 +34,7 @@ pub(super) async fn handle_notice_action(
             if let Some(client) = &payload.client
                 && let Err(error) = client.api_call("chat.update", update, true).await
             {
-                tracing::warn!(%error, "could not close a stuck agent notice");
+                tracing::warn!(error = %error.with_causes(), "could not close a stuck agent notice");
             }
         }
         Ok(None) => {}

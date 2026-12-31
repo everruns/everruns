@@ -1,5 +1,6 @@
 //! Recovery of leased delivery tasks, retaining uncertain output.
 use super::*;
+use everruns_contracts::error_causes::WithCauses as _;
 
 /// New pending rows distinguish a pre-intent crash from unaudited legacy output.
 pub(super) const CHECKPOINT_PROTOCOL: &str = "everruns_output_checkpoint";
@@ -40,7 +41,7 @@ impl ChannelHost {
                     continue;
                 }
                 Err(error) => {
-                    warn!(channel = %pending.channel, %error, "channel: recovery deferred");
+                    warn!(channel = %pending.channel, error = %error.with_causes(), "channel: recovery deferred");
                     self.inner
                         .store
                         .release_pending(
@@ -97,7 +98,7 @@ impl ChannelHost {
                 Ok(Some(turn)) => turn.max(pending.after_sequence),
                 Ok(None) => pending.after_sequence,
                 Err(error) => {
-                    warn!(session_id = %pending.session_id, %error, "channel: turn start unknown, replaying from the recorded position");
+                    warn!(session_id = %pending.session_id, error = %error.with_causes(), "channel: turn start unknown, replaying from the recorded position");
                     pending.after_sequence
                 }
             };
@@ -136,7 +137,7 @@ impl ChannelHost {
                     Ok(0) => {}
                     Ok(resumed) => debug!(resumed, "channel: resumed pending deliveries"),
                     Err(error) => {
-                        crate::report_repeated_failure!(warn, %error, "channel: recovery failed")
+                        crate::report_repeated_failure!(warn, error = %error.with_causes(), "channel: recovery failed")
                     }
                 }
             }

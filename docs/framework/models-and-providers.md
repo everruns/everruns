@@ -286,6 +286,57 @@ than writing a driver. Write a [custom driver](#custom-providers)
 when the vendor's protocol genuinely differs, or when it needs authentication
 that a bearer token cannot express.
 
+### Local models
+
+A model server on your own machine works through the OpenAI driver in Chat
+Completions mode. No API key is needed; the driver sends whatever string you
+give it and local servers ignore it. With [Ollama](https://ollama.com):
+
+```bash
+ollama pull qwen3.5:4b
+OLLAMA_CONTEXT_LENGTH=16384 ollama serve
+```
+
+```rust
+use everruns::{Agent, OpenAI, OpenAIApi};
+
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+let agent = Agent::builder()
+    .instructions("Answer in one sentence.")
+    .provider(
+        OpenAI::new("local")
+            .api(OpenAIApi::ChatCompletions)
+            .base_url("http://127.0.0.1:11434/v1"),
+    )
+    .model("qwen3.5:4b")
+    .build()?;
+# let _ = agent;
+# Ok(())
+# }
+```
+
+Three things to get right:
+
+- **Use the IP address, not `localhost`.** The HTTP client refuses host names
+  that resolve to a private address, so a `localhost` URL fails before it
+  connects. The same goes for a name on your local network.
+- **Raise the context window.** Ollama starts with 4,096 tokens on a machine
+  without a large GPU, and an agent's instructions and tools can fill that.
+- **Pick a model that supports tool calls**, and turn them on where the server
+  asks for it. Otherwise the agent answers without ever using its tools.
+
+| Server | Base URL | Tool calls |
+| --- | --- | --- |
+| Ollama | `http://127.0.0.1:11434/v1` | On for models marked `tools` |
+| vLLM | `http://127.0.0.1:8000/v1` | Start with `--enable-auto-tool-choice` and the model's `--tool-call-parser` |
+| LM Studio | `http://127.0.0.1:1234/v1` | Depends on the loaded model |
+| llama.cpp | the `--port` you gave `llama-server` | Start with `--jinja` |
+
+If your shell sets `HTTP_PROXY`, add `127.0.0.1` to `NO_PROXY`. The
+[`local_model`](https://github.com/everruns/everruns/blob/main/crates/everruns/examples/local_model.rs)
+example runs an agent with a tool this way. This applies to the Framework: a
+self-hosted Everruns server accepts only public HTTPS provider URLs.
+
 ## Credentials
 
 Every provider driver declares the environment variables it reads, on its own

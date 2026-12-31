@@ -4361,6 +4361,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "axum",
+ "everruns-contracts",
  "everruns-core",
  "http",
  "httparse",

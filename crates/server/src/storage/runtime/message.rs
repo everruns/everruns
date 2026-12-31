@@ -22,6 +22,7 @@ use crate::kernel_imports::{
 };
 use async_trait::async_trait;
 use chrono::Utc;
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -116,7 +117,7 @@ impl MessageRetriever for DbMessageRetriever {
             match row_to_message(&event_row) {
                 Ok(message) => messages.push(message),
                 Err(e) => {
-                    tracing::warn!(event_id = %event_row.id, error = %e, "Failed to parse message from event");
+                    tracing::warn!(event_id = %event_row.id, error = %e.with_causes(), "Failed to parse message from event");
                 }
             }
         }
@@ -163,7 +164,7 @@ impl MessageRetriever for DbMessageRetriever {
                     messages.push(message);
                 }
                 Err(e) => {
-                    tracing::warn!(event_id = %event_row.id, error = %e, "Failed to parse message from event");
+                    tracing::warn!(event_id = %event_row.id, error = %e.with_causes(), "Failed to parse message from event");
                 }
             }
         }
@@ -232,7 +233,7 @@ pub(crate) async fn retrieve_message(
             Ok(message) if message.id == message_id => return Ok(Some(message)),
             Ok(_) => {}
             Err(e) => {
-                tracing::warn!(event_id = %event.id, error = %e, "Failed to parse message from event");
+                tracing::warn!(event_id = %event.id, error = %e.with_causes(), "Failed to parse message from event");
             }
         }
     }

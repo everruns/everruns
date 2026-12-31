@@ -25,6 +25,7 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
     routing::get,
 };
+use everruns_contracts::error_causes::WithCauses as _;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -211,7 +212,7 @@ async fn submit_secret(
         }
         Err(e) => {
             // The value is in the error's blast radius, so say nothing about it.
-            tracing::error!(error = %e, "Failed to store elicited session secret");
+            tracing::error!(error = %e.with_causes(), "Failed to store elicited session secret");
             page(
                 StatusCode::BAD_REQUEST,
                 &error_html("The secret could not be stored. Ask the agent to try again."),

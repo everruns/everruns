@@ -18,6 +18,7 @@
 //!   `chat.postMessage` to a user id posts in the app's DM with them, so the
 //!   first run opens the DM without the `im:write` scope.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 
 use everruns_contracts::runtime::channel::{DeliveryTarget, SessionBinding};
@@ -185,7 +186,7 @@ async fn latest_dm(
     {
         Ok(rows) => rows,
         Err(error) => {
-            tracing::warn!(%session, %error, "Scheduled Slack run: could not read the session's inputs");
+            tracing::warn!(%session, error = %error.with_causes(), "Scheduled Slack run: could not read the session's inputs");
             return None;
         }
     };

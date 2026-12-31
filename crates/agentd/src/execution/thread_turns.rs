@@ -15,6 +15,7 @@
 //!   transition costs a stale status, never a turn.
 
 use everruns_capabilities::capabilities::threads::{ThreadTurn, settle_thread_turn};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::events::Event;
 
@@ -55,7 +56,7 @@ pub(crate) fn observe(port: Port, event: &Event) {
         };
         let tasks = ShardTasks::new(port).with_parent(Some(parent));
         if let Err(error) = settle_thread_turn(&tasks, parent, thread, turn).await {
-            tracing::debug!(%thread, %error, "thread turn settle failed");
+            tracing::debug!(%thread, error = %error.with_causes(), "thread turn settle failed");
         }
     });
 }

@@ -10,6 +10,7 @@ use crate::{
 };
 use anyhow::Result;
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::{
     runtime::{
         capabilities::{
@@ -153,7 +154,7 @@ impl Tool for Send {
         let reply = match self.deliver(args).await {
             Ok(reply) => reply,
             Err(error) => {
-                tracing::warn!(%error,"conversation delivery unavailable");
+                tracing::warn!(error = %error.with_causes(),"conversation delivery unavailable");
                 ConversationReply::Uncertain{message:"Conversation delivery unavailable; verify finalized runtime and admitted input.".into()}
             }
         };

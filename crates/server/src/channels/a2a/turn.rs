@@ -14,6 +14,7 @@
 //   session subscription. A parked `ask_user` question is the caller's to
 //   answer and ends the wait.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 
 use chrono::Utc;
@@ -159,9 +160,11 @@ where
             (conversation.session_id, conversation.created)
         }
     };
-    let session_id: SessionId = session
-        .parse()
-        .map_err(|_| CommandError::internal(anyhow::anyhow!("malformed session id {session}")))?;
+    let session_id: SessionId = session.parse().map_err(|e| {
+        CommandError::internal(
+            anyhow::Error::new(e).context(format!("malformed session id {session}")),
+        )
+    })?;
 
     before_send(session_id).await?;
 
@@ -285,7 +288,7 @@ impl TurnEvents {
                     {
                         Ok(events) => self.events.insert(events),
                         Err(error) => {
-                            tracing::warn!(%error, "A2A: could not follow a parked turn");
+                            tracing::warn!(error = %error.with_causes(), "A2A: could not follow a parked turn");
                             return None;
                         }
                     }

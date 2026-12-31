@@ -178,6 +178,16 @@ pub trait Tool: Send + Sync {
     /// generate valid tool calls.
     fn parameters_schema(&self) -> Value;
 
+    /// JSON schema of a successful result, when the tool knows it.
+    ///
+    /// Only code mode shows it (`tools <tool> --help`, Python's `tools()`), so
+    /// a script can pick fields without a trial call. It is not part of
+    /// [`to_definition`](Self::to_definition)'s parameters: providers take no
+    /// output schema, and it would only add tokens to every request.
+    fn output_schema(&self) -> Option<Value> {
+        None
+    }
+
     /// Execute the tool with the given arguments.
     ///
     /// # Arguments

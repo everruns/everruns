@@ -288,6 +288,10 @@ fn write_file_parameters_schema(presentation: &FilePathPresentation) -> Value {
                 "enum": ["text", "base64"],
                 "default": "text",
                 "description": "Content encoding: 'text' for plain text, 'base64' for binary data"
+            },
+            "expected_hash": {
+                "type": "string",
+                "description": "Required to replace a file that already has content: its current content hash from read_file or write_file (format: 'sha256:...'). Omit it for a new file."
             }
         },
         "required": ["path", "content"],

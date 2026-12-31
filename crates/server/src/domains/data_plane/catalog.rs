@@ -21,6 +21,7 @@
 //!   starts it; its running sessions keep the revision they run.
 
 use everruns_contracts::dataplane as dp;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::{AgentId, HarnessId};
 
 use super::ControlPlane;
@@ -84,7 +85,7 @@ pub async fn sync(cp: &ControlPlane, org_id: i64) -> anyhow::Result<()> {
             .await?;
         for agent in &agents {
             if let Err(error) = agent_edited(cp, org_id, agent.id).await {
-                tracing::warn!(org_id, agent_id = %agent.id, %error, "agent not in the data plane's catalog");
+                tracing::warn!(org_id, agent_id = %agent.id, error = %error.with_causes(), "agent not in the data plane's catalog");
             }
         }
         if agents.len() < PAGE as usize {

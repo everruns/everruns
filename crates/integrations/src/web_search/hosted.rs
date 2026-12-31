@@ -13,6 +13,7 @@
 //! [`HostedSearchGate`]. A refusal is an ordinary failed attempt with the
 //! gate's reason, and the plan moves on to its next provider.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -287,7 +288,7 @@ impl SearchDriver for HostedSearchInvocation {
                 .complete(&HostedSearchCompletion::NotDispatched(failure.clone()))
                 .await
             {
-                tracing::warn!(%error, "hosted search start cleanup pending");
+                tracing::warn!(error = %error.with_causes(), "hosted search start cleanup pending");
             }
             return Err(failure);
         }
@@ -316,7 +317,7 @@ impl SearchDriver for HostedSearchInvocation {
         if let Err(error) = permit.complete(&completion).await {
             // Preserve an answer for the engine journal; retrying the supplier
             // would duplicate spend. The receipt lets the host repair this.
-            tracing::warn!(%error, "hosted search settlement pending");
+            tracing::warn!(error = %error.with_causes(), "hosted search settlement pending");
         }
         outcome
     }

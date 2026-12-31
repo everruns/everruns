@@ -10,6 +10,7 @@
 //! This is cleanup, not isolation from concurrent same-identity sandbox code;
 //! credential scope admission belongs to the integration before this boundary.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -61,7 +62,7 @@ pub fn install_sandbox_workspace(
         )))),
         Ok(None) => {}
         Err(error) => {
-            tracing::debug!(%error, "no sandbox workspace: invalid session_sandbox config")
+            tracing::debug!(error = %error.with_causes(), "no sandbox workspace: invalid session_sandbox config")
         }
     }
 }

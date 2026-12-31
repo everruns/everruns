@@ -139,7 +139,7 @@ pub(super) async fn deliver_account_email(
             tracing::debug!("account email not sent: email delivery is not configured");
         }
         Err(err) => {
-            tracing::warn!(error = %err, "account recovery email delivery failed");
+            tracing::warn!(error = %err.with_causes(), "account recovery email delivery failed");
         }
     }
 }
@@ -172,7 +172,9 @@ pub(super) async fn issue_password_reset_email(
         .await
     {
         Ok(()) => send_password_reset_email(state, email, &raw_token).await,
-        Err(e) => tracing::error!(error = %e, "failed to create password reset token"),
+        Err(e) => {
+            tracing::error!(error = %e.with_causes(), "failed to create password reset token")
+        }
     }
 }
 
@@ -232,14 +234,14 @@ pub async fn reset_password(
         .consume_password_reset_token(&token_hash)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "failed to consume password reset token");
+            tracing::error!(error = %e.with_causes(), "failed to consume password reset token");
             AuthError::internal("Password reset failed")
         })?
         // Invalid / expired / already-used: generic 400, no detail.
         .ok_or_else(|| AuthError::bad_request("Invalid or expired reset token"))?;
 
     let password_hash = hash_password(&req.password).map_err(|e| {
-        tracing::error!(error = %e, "password hashing error during reset");
+        tracing::error!(error = %e.with_causes(), "password hashing error during reset");
         AuthError::internal("Password reset failed")
     })?;
 
@@ -254,14 +256,14 @@ pub async fn reset_password(
         )
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "failed to update password during reset");
+            tracing::error!(error = %e.with_causes(), "failed to update password during reset");
             AuthError::internal("Password reset failed")
         })?;
 
     // Revoke all refresh tokens: a reset implies the account may be compromised,
     // so existing sessions must not survive it.
     if let Err(e) = state.db.delete_user_refresh_tokens(user_id).await {
-        tracing::warn!(error = %e, "failed to revoke refresh tokens after password reset");
+        tracing::warn!(error = %e.with_causes(), "failed to revoke refresh tokens after password reset");
     }
 
     Ok(OkResponse::ok())
@@ -278,7 +280,7 @@ pub async fn verify_email(
         .consume_email_verification_token(&token_hash)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "failed to consume email verification token");
+            tracing::error!(error = %e.with_causes(), "failed to consume email verification token");
             AuthError::internal("Email verification failed")
         })?
         .ok_or_else(|| AuthError::bad_request("Invalid or expired verification token"))?;
@@ -294,7 +296,7 @@ pub async fn verify_email(
         )
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "failed to mark email verified");
+            tracing::error!(error = %e.with_causes(), "failed to mark email verified");
             AuthError::internal("Email verification failed")
         })?;
 
@@ -350,6 +352,8 @@ pub(super) async fn issue_verification_email(
         .await
     {
         Ok(()) => send_verification_email(state, email, &raw_token).await,
-        Err(e) => tracing::error!(error = %e, "failed to create email verification token"),
+        Err(e) => {
+            tracing::error!(error = %e.with_causes(), "failed to create email verification token")
+        }
     }
 }

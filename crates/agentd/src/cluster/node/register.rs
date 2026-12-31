@@ -1,5 +1,6 @@
 //! Keeping the shard's entry in the directory's shard registry current.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -97,7 +98,9 @@ impl Node {
                     ?other,
                     "shard registration refused; finalize protocol4 for an empty new shard when quota is active"
                 ),
-                Err((_, error)) => tracing::debug!(%error, "shard registration failed"),
+                Err((_, error)) => {
+                    tracing::debug!(error = %error.with_causes(), "shard registration failed")
+                }
             }
         }
     }

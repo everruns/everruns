@@ -24,6 +24,7 @@ use axum::{
     extract::State,
     http::{HeaderMap, StatusCode},
 };
+use everruns_contracts::error_causes::WithCauses as _;
 
 use super::channel_webhooks::ChannelWebhookState;
 use super::github_webhooks::{
@@ -97,7 +98,7 @@ pub(super) async fn receive(
         return Ok(accepted());
     };
     let internal = |e: anyhow::Error| {
-        tracing::error!(error = %e, "Shared GitHub App delivery failed");
+        tracing::error!(error = %e.with_causes(), "Shared GitHub App delivery failed");
         error(StatusCode::INTERNAL_SERVER_ERROR, "Internal error")
     };
     let Some(link) = state
@@ -150,7 +151,7 @@ pub(super) async fn receive(
         GitHubDeliveryRecipients::everruns_app(&state.db, link.org_id, installation_id, app_slug)
             .await
             .map_err(|e| {
-                tracing::error!(error = %e, "Shared GitHub App routing failed");
+                tracing::error!(error = %e.with_causes(), "Shared GitHub App routing failed");
                 error(StatusCode::INTERNAL_SERVER_ERROR, "Internal error")
             })?;
     let results = dispatch_github_delivery(
@@ -171,7 +172,7 @@ pub(super) async fn receive(
     )
     .await
     .map_err(|e| {
-        tracing::error!(error = %e, "Shared GitHub App delivery routing failed");
+        tracing::error!(error = %e.with_causes(), "Shared GitHub App delivery routing failed");
         error(StatusCode::INTERNAL_SERVER_ERROR, "Internal error")
     })?;
     Ok((StatusCode::ACCEPTED, Json(tally(results))))

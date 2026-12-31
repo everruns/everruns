@@ -17,6 +17,7 @@
 
 use super::behavior::observe_session;
 use crate::storage::StorageBackend;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::events::{
     AGENT_PROBLEM_REPORTED, AgentProblemReportedData, EventData,
 };
@@ -106,7 +107,7 @@ impl everruns_core::event_listeners::EventListener for ProblemReportListener {
             return;
         };
         if let Err(error) = open_issue(&self.db, event, report).await {
-            tracing::warn!(session_id = %event.session_id, %error, "could not record an agent's problem report");
+            tracing::warn!(session_id = %event.session_id, error = %error.with_causes(), "could not record an agent's problem report");
         }
     }
 }

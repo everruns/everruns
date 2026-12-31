@@ -19,6 +19,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     routing::post,
 };
+use everruns_contracts::error_causes::WithCauses as _;
 use hmac::{Hmac, KeyInit, Mac};
 use serde::Serialize;
 use sha2::Sha256;
@@ -98,7 +99,7 @@ async fn receive(
         .get_github_app_unscoped(app_row_id)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to load GitHub App");
+            tracing::error!(error = %e.with_causes(), "Failed to load GitHub App");
             error(StatusCode::INTERNAL_SERVER_ERROR, "Internal error")
         })?
         .ok_or_else(not_found)?;
@@ -160,7 +161,7 @@ async fn receive(
     )
     .await
     .map_err(|e| {
-        tracing::error!(error = %e, "GitHub delivery routing failed");
+        tracing::error!(error = %e.with_causes(), "GitHub delivery routing failed");
         error(StatusCode::INTERNAL_SERVER_ERROR, "Internal error")
     })?;
 
@@ -203,7 +204,7 @@ async fn forget_installation(
             .delete_actor_connection(app.actor_id, "github")
             .await
     {
-        tracing::warn!(error = %e, "Failed to drop uninstalled GitHub connection");
+        tracing::warn!(error = %e.with_causes(), "Failed to drop uninstalled GitHub connection");
     }
 }
 
@@ -242,7 +243,7 @@ async fn refresh_installation_permissions(
         })
         .await;
     if let Err(e) = result {
-        tracing::warn!(error = %e, "Failed to refresh GitHub installation permissions");
+        tracing::warn!(error = %e.with_causes(), "Failed to refresh GitHub installation permissions");
     }
 }
 

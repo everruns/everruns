@@ -9,6 +9,7 @@ use crate::{
     channels::host::ServerChannels,
     storage::{EncryptionService, StorageBackend},
 };
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::channel::DeliveryTarget;
 use everruns_core::{ExternalActor, InputMessage};
 use serde_json::json;
@@ -30,7 +31,7 @@ impl Worker {
             loop {
                 interval.tick().await;
                 if let Err(error) = self.tick().await {
-                    tracing::warn!(%error,"Email intake sweep failed");
+                    tracing::warn!(error = %error.with_causes(),"Email intake sweep failed");
                 }
             }
         })
@@ -42,7 +43,7 @@ impl Worker {
             if let Err(error) =
                 provider::reconcile(&self.db, self.encryption.as_ref(), org, inbox).await
             {
-                tracing::warn!(%inbox,%error,"Email reconciliation deferred");
+                tracing::warn!(%inbox,error = %error.with_causes(),"Email reconciliation deferred");
             }
         }
         // Oldest-served first prevents a hot inbox monopolizing the scan. Claims
@@ -77,7 +78,7 @@ impl Worker {
             }
             .await;
             if let Err(error) = outcome {
-                tracing::warn!(%inbox,%error,"Email inbox work deferred");
+                tracing::warn!(%inbox,error = %error.with_causes(),"Email inbox work deferred");
             }
         }
         Ok(())
@@ -212,7 +213,7 @@ impl Worker {
             if let Err(error) =
                 super::outbox::send(&self.db, self.encryption.as_ref(), org, inbox, id).await
             {
-                tracing::warn!(%id,%error,"Email send deferred");
+                tracing::warn!(%id,error = %error.with_causes(),"Email send deferred");
             }
         }
         if !config.auto_reply {
@@ -246,7 +247,7 @@ impl Worker {
             if let Err(error) =
                 super::outbox::send(&self.db, self.encryption.as_ref(), org, inbox, id).await
             {
-                tracing::warn!(%id,%error,"Email send held");
+                tracing::warn!(%id,error = %error.with_causes(),"Email send held");
             }
         }
         Ok(())
@@ -298,7 +299,7 @@ impl Worker {
                     .bind(org).bind(inbox).bind(id).bind(lease).bind(session.uuid()).execute(self.db.pool()).await?;
             }
             Err(error) => {
-                tracing::warn!(%id,%error,"Email handoff deferred");
+                tracing::warn!(%id,error = %error.with_causes(),"Email handoff deferred");
                 // Keep the stable intake id: retries cannot create another turn.
                 sqlx::query("UPDATE email_intake SET state=CASE WHEN dispatch_attempts>=3 THEN 'held' ELSE 'ready' END,reason='handoff_failed',lease_id=NULL,lease_until=NULL,available_at=now()+interval '1 minute' WHERE org_id=$1 AND inbox_id=$2 AND id=$3 AND lease_id=$4")
                     .bind(org).bind(inbox).bind(id).bind(lease).execute(self.db.pool()).await?;

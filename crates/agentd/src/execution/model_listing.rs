@@ -11,6 +11,7 @@
 //! - The answer never carries credentials: a vendor's error is cut to a
 //!   line and the values the call was made with are blanked in it.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -262,7 +263,7 @@ impl Executor {
                 }
                 Ok(None) => {}
                 Err(error) => {
-                    tracing::debug!(%error, "model listings not polled");
+                    tracing::debug!(error = %error.with_causes(), "model listings not polled");
                     tokio::time::sleep(RETRY).await;
                 }
             }
@@ -292,7 +293,7 @@ impl Executor {
             )
             .await
         {
-            tracing::warn!(%error, "model listing not answered");
+            tracing::warn!(error = %error.with_causes(), "model listing not answered");
         }
     }
 

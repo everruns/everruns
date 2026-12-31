@@ -6,6 +6,7 @@
 //! commits them: a tail read sees every event the epoch emitted, and the
 //! lease is released or handed off only once the log holds them (a released
 //! lease refuses later commits).
+use everruns_contracts::error_causes::WithCauses as _;
 use std::time::Duration;
 
 use everruns_core::host::HostEventEmitter;
@@ -23,7 +24,7 @@ pub(super) struct SettledStore {
 impl SettledStore {
     async fn commit_events(&self) {
         if let Err(error) = self.emitter.flush().await {
-            tracing::debug!(%error, "events not committed before the lease was given up");
+            tracing::debug!(error = %error.with_causes(), "events not committed before the lease was given up");
         }
     }
 }

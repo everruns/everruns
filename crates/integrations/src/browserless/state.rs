@@ -3,6 +3,7 @@
 //! Decision: API token ONLY comes from user connection (Settings > Connections).
 //!   Never stored in session secrets. Session state only tracks the WS endpoint.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::tool_context::ToolContext;
 use everruns_contracts::runtime::tools::ToolExecutionResult;
 
@@ -31,7 +32,7 @@ pub async fn get_api_token(context: &ToolContext) -> Result<String, ToolExecutio
             Ok(Some(key)) => return Ok(key),
             Ok(None) => {} // fall through to error
             Err(e) => {
-                error!("Failed to resolve Browserless user connection: {e}");
+                error!(error = %e.with_causes(), "Failed to resolve Browserless user connection");
             }
         }
     }
@@ -396,7 +397,7 @@ pub async fn load_cookies(context: &ToolContext) -> Vec<Value> {
                 cookies
             }
             Err(e) => {
-                debug!("Failed to parse stored cookies: {e}; deleting corrupted entry");
+                debug!(error = %e.with_causes(), "Stored cookies are unreadable; deleting the entry");
                 let _ = storage
                     .delete_secret(context.session_id, COOKIES_SECRET_KEY)
                     .await;

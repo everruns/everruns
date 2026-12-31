@@ -2,6 +2,7 @@ mod background;
 mod channels;
 mod http_layers;
 mod integrations;
+use everruns_contracts::error_causes::WithCauses as _;
 use integrations::optional_connection_resolver;
 mod listeners;
 mod pat_scope;
@@ -377,8 +378,8 @@ impl ServerAppBuilder {
             }
             Err(e) => {
                 tracing::warn!(
-                    "Encryption service not configured (SECRETS_ENCRYPTION_KEY not set): {}. API key storage disabled.",
-                    e
+                    error = %e.with_causes(),
+                    "Encryption service not configured, so API keys cannot be stored; set SECRETS_ENCRYPTION_KEY"
                 );
                 None
             }
