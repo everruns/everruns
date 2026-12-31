@@ -416,7 +416,7 @@ const PLANE_LIMIT_FACTOR: u32 = 20;
 
 /// Whether `path` (below the API prefix) is one only data planes call.
 fn is_plane_path(path: &str) -> bool {
-    path.starts_with("/v1/injected/") || path.starts_with("/dp/v1/")
+    path.starts_with("/v1/injected/")
 }
 
 impl ApiRateLimiter {
@@ -1127,7 +1127,7 @@ mod tests {
         for _ in 0..2 * PLANE_LIMIT_FACTOR {
             assert!(limiter.check(ip, plane).await.is_ok());
         }
-        assert!(limiter.check(ip, "/dp/v1/feed").await.is_err());
+        assert!(limiter.check(ip, plane).await.is_err());
         // A client cannot name a file or a tool to reach the larger limit.
         assert!(!is_plane_path("/v1/files/v1/injected/x"));
     }

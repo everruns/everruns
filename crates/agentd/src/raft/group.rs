@@ -5,7 +5,7 @@
 //! same and a leader change loses nothing.
 //!
 //! Decisions:
-//! - Shards meter spend through allowances (`/dp/v1/tenants/{t}/allowances`
+//! - Shards meter spend through allowances (`/install/v1/tenants/{t}/allowances`
 //!   on the install's internal link): they ask for money, spend it locally
 //!   and settle what each grant used. A namespace has no spend limit on the
 //!   public API (money is the controller's, which closes a namespace to

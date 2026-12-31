@@ -1,4 +1,4 @@
-//! A fake control plane serving `/dp/v1` (feed, allowances) to the shards
+//! A fake install serving `/install/v1` (feed, allowances) to the shards
 //! and driving them through the namespace API (data plane v2 step
 //! 6, design.md "Levels", level 2): a ledger that grants spend allowances
 //! from each org's balance and takes settlements, a feed store, and knobs
@@ -161,9 +161,9 @@ impl FakeCp {
             signer: Arc::new(crate::signer::Signer::new("dpk_cp-key-1")?),
         };
         let app = Router::new()
-            .route("/dp/v1/tenants/{org}/allowances", post(allowance))
+            .route(everruns_agentd::dp::ALLOWANCES_ROUTE, post(allowance))
             .route("/v1/injected/{name}/mcp", post(injected::serve))
-            .route("/dp/v1/feed", post(feed))
+            .route(everruns_agentd::dp::FEED_PATH, post(feed))
             .route(
                 everruns_agentd::dp::MUTABLE_RECONCILE_PATH,
                 post(mutable_reconcile),

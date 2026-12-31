@@ -54,7 +54,7 @@ fn bad_request(error: impl std::fmt::Display) -> ApiError {
     (StatusCode::BAD_REQUEST, error.to_string())
 }
 
-/// Called only after the authenticated /dp/v1 route verifies session ownership.
+/// Called only after the authenticated namespace route verifies session ownership.
 pub(crate) async fn apply(
     gateway: &Gateway,
     session: SessionId,

@@ -156,18 +156,6 @@ pub async fn prepare_rename(cp: &ControlPlane, from: &str, to: &str) -> Result<(
     Ok(())
 }
 
-/// Old and new names are equivalent only through an explicit rename alias.
-pub async fn same_plane(cp: &ControlPlane, authenticated: &str, reported: &str) -> Result<bool> {
-    if authenticated == reported {
-        return Ok(true);
-    }
-    Ok(cp
-        .db
-        .dp_link_credentials(reported)
-        .await?
-        .is_some_and(|row| row.data_plane_id == authenticated))
-}
-
 /// The old environment link is only a single-plane bootstrap. Once any
 /// explicit credentials exist it cannot silently attach to another row.
 /// "Single" counts the planes holding live placements, so a renamed plane's

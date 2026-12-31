@@ -118,9 +118,9 @@ enum Mode {
         /// turns themselves).
         #[arg(long, env = "AGENTD_EXECUTOR_CAP", default_value = "0")]
         executor_cap: usize,
-        /// The control plane's `/dp/v1` base URL: the leader delivers the
-        /// feed there and asks it for spend allowances. Every mode trusts
-        /// its origin for injected capabilities and Memory (`run`).
+        /// The controller's API root, whose injected capabilities and
+        /// Memory turns call (`run`). Needs `--install`: the node delivers
+        /// its feed to its own install, which the controller reads.
         #[arg(long, env = "AGENTD_CONTROL_PLANE")]
         control_plane: Option<String>,
         /// Named MCP service root: `--service catalog=https://example.com`.
@@ -468,7 +468,7 @@ impl InstallOptions {
     }
 }
 
-/// A hosted shard must not expose `/dp/v1` or org routes with missing
+/// A hosted shard must not expose `/install/v1` or org routes with missing
 /// credentials. Standalone `serve` supplies its own link token and auth; an
 /// HA install uses its authenticated install gateway in place of a JWKS.
 // THREAT[TM-AUTH-042]: require the fleet link in both modes and a JWKS for
@@ -685,6 +685,15 @@ where
                     !url.trim().is_empty(),
                     "AGENTD_CONTROL_PLANE must not be empty"
                 );
+                // Decision: a node reports to its own install only. A
+                // controller reads the install's `/v1/stream`; no
+                // controller serves the node-report routes any more.
+                anyhow::ensure!(
+                    install,
+                    "AGENTD_CONTROL_PLANE needs --install (AGENTD_INSTALL=true): a node \
+                     delivers its feed to its own install, and the controller reads \
+                     /v1/stream"
+                );
                 require_hosted_security(
                     crate::node_control::link_token().as_deref(),
                     std::env::var("AGENTD_JWKS_URL").ok().as_deref(),
@@ -741,7 +750,7 @@ where
                     cp.controller = control_plane.clone();
                     Some(cp)
                 } else {
-                    control_plane.map(crate::node_control::ControlPlane::new)
+                    None
                 },
                 services: parse_services(&services)?,
             };

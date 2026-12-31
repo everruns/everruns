@@ -26,7 +26,7 @@ pub fn routes(state: ApiState) -> Router {
             get(list_platform_detections),
         )
         .with_state(state.clone())
-        // The control plane's /dp/v1 routes and org tokens ride along:
+        // The org token keys and exchange ride along:
         // app_builder sits at the file-size ratchet.
         .merge(super::data_plane::routes(state))
 }

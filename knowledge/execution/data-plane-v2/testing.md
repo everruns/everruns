@@ -560,11 +560,13 @@ resolver directly instead of asking the legacy DP storage reader.
 
 ## Multipart Health and scoped monitoring
 
-The real-PostgreSQL `domains::data_plane::tests::feed_health` regressions drive
-actual part admission/finalization and the recovery worker: lost replies,
-completed-body retry, unfinished cursor barriers, org moves after acceptance,
-empty populations and capacity refusal preserve durable custody and count each
-logical contribution once. Independent registered planes sharing a local shard
+Nodes send Health parts to their own install, which assembles them
+(`install/stream/health_custody.rs`); `install::capabilities` testkit cases
+drive part admission, finalization against the durable archive and refusal
+of mismatched digests. The control plane reads the finished Health record
+from `/v1/stream` like any other record; its own multipart intake and
+recovery worker were removed with the `/dp/v1` routes (2026-12-31).
+Independent registered planes sharing a local shard
 label retain distinct report/counter keys. Producer upload tests reconstruct the
 unchanged original Health array across fixed part boundaries. Detail-query tests
 keep plane selectors and registered rename aliases exact.

@@ -14,12 +14,11 @@ use everruns_core::mcp::session_token::{SessionTokenRequest, SessionTokenSigner}
 use everruns_server::domains::data_plane::{ControlPlane, Link, credentials, org_public};
 use everruns_server::injected::routes;
 use everruns_server::storage::{CreateOrganizationRow, EncryptionService, StorageBackend};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::sync::Arc;
 use tower::ServiceExt;
 
 struct Fixture {
-    api: axum::Router,
     cp: ControlPlane,
     keys: [seal::Key; 2],
     tokens: [String; 2],
@@ -30,7 +29,7 @@ async fn fixture() -> Fixture {
     let encryption = Arc::new(
         EncryptionService::new("kek-v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", &[]).unwrap(),
     );
-    let cp = ControlPlane::new(db.clone(), Some(encryption.clone()), Link::default());
+    let cp = ControlPlane::new(db, Some(encryption), Link::default());
     let keys = [seal::random_key(), seal::random_key()];
     let tokens = [
         format!("plane-a-{}", uuid::Uuid::new_v4()),
@@ -76,48 +75,7 @@ async fn fixture() -> Fixture {
             .await
             .unwrap();
     }
-    let ctx = everruns_server::domains::common::Ctx::minimal(
-        everruns_core::Caller::internal(2),
-        db.clone(),
-        Some(encryption),
-        Arc::new(everruns_core::DefaultPermissionResolver),
-    );
-    let api = everruns_server::api::data_plane::routes(everruns_server::api::state::ApiState::new(
-        ctx,
-        everruns_server::auth::AuthState::builtin(everruns_server::auth::AuthConfig::default(), db),
-    ));
-    Fixture {
-        api,
-        cp,
-        keys,
-        tokens,
-    }
-}
-
-async fn post(
-    app: &axum::Router,
-    path: &str,
-    authorization: &str,
-    body: Value,
-) -> (StatusCode, Value) {
-    let response = app
-        .clone()
-        .oneshot(
-            Request::post(path)
-                .header("authorization", authorization)
-                .header("content-type", "application/json")
-                .body(Body::from(serde_json::to_vec(&body).unwrap()))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    let status = response.status();
-    let body = axum::body::to_bytes(response.into_body(), 1 << 20)
-        .await
-        .unwrap();
-    let body = serde_json::from_slice(&body)
-        .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&body).into_owned()));
-    (status, body)
+    Fixture { cp, keys, tokens }
 }
 
 fn signer(key: &seal::Key) -> SessionTokenSigner {
@@ -215,31 +173,6 @@ async fn hosted_endpoint_verifies_the_organization_owners_key_even_without_a_kid
 }
 
 #[tokio::test]
-async fn link_tokens_cannot_spoof_a_feed_plane_or_an_allowance_organization() {
-    let f = fixture().await;
-    for (token_index, plane, expected) in [
-        (0, "plane-a", StatusCode::OK),
-        (1, "plane-b", StatusCode::OK),
-        (0, "plane-b", StatusCode::UNAUTHORIZED),
-        (1, "plane-a", StatusCode::UNAUTHORIZED),
-    ] {
-        let authorization = format!("Bearer {}", f.tokens[token_index]);
-        let (status, reply) = post(&f.api, "/dp/v1/feed", &authorization,
-            json!({"data_plane":plane,"source":format!("{plane}-source"),"incarnation":1,"records":[]})).await;
-        assert_eq!(status, expected, "{reply}");
-    }
-    let authorization = format!("Bearer {}", f.tokens[0]);
-    let (status, reply) = post(
-        &f.api,
-        &format!("/dp/v1/tenants/{}/allowances", org_public(3)),
-        &authorization,
-        json!({"request_id":"forged","shard":"a","incarnation":1,"want_micros":1,"settlements":[]}),
-    )
-    .await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "{reply}");
-}
-
-#[tokio::test]
 async fn credentials_are_encrypted_unique_and_follow_a_plane_rename() {
     let f = fixture().await;
     let row =
@@ -314,28 +247,6 @@ async fn credentials_are_encrypted_unique_and_follow_a_plane_rename() {
     let link = credentials::link_for(&f.cp, "renamed-a").await.unwrap();
     assert_eq!(link.dp_key, Some(f.keys[0]));
     assert_eq!(link.token, Some(f.tokens[0].clone()));
-    assert!(
-        credentials::same_plane(&f.cp, "renamed-a", "plane-a")
-            .await
-            .unwrap()
-    );
-    assert!(
-        !credentials::same_plane(&f.cp, "renamed-a", "plane-b")
-            .await
-            .unwrap()
-    );
-    let (status, reply) = post(
-        &f.api,
-        "/dp/v1/feed",
-        &format!("Bearer {}", f.tokens[0]),
-        json!({"data_plane":"plane-a","source":"rename-source","incarnation":1,"records":[]}),
-    )
-    .await;
-    assert_eq!(
-        status,
-        StatusCode::OK,
-        "old-name reports stay authenticated during rename: {reply}"
-    );
     f.cp.db
         .dp_rename_data_plane("plane-a", "renamed-a")
         .await
@@ -522,126 +433,6 @@ async fn a_legacy_link_is_usable_for_one_plane_and_fails_closed_when_ambiguous()
 }
 
 #[tokio::test]
-async fn feed_isolates_usage_and_cursors_but_keeps_valid_siblings_progressing() {
-    use everruns_contracts::dataplane::{FeedBatch, FeedRecord, Record};
-    let f = fixture().await;
-    let usage = |org: i64, index: u64| FeedRecord {
-        labels: Default::default(),
-        index,
-        ordinal: 0,
-        org_id: org_public(org),
-        at_unix_ms: 1_800_000_000_000,
-        record: Record::Usage {
-            session_id: "s1".into(),
-            turn_id: "t1".into(),
-            attempt_id: format!("attempt-{index}"),
-            unresolved: false,
-            agent_id: "ak_1".into(),
-            agent_hash: String::new(),
-            provider: "openrouter".into(),
-            model: "muse-1.3-contributor".into(),
-            input_tokens: 10,
-            output_tokens: 5,
-            cached_tokens: 0,
-            cost_micros: 1000,
-            kind: "model".into(),
-        },
-    };
-    let batch = FeedBatch {
-        data_plane: "plane-a".into(),
-        source: "shared-source".into(),
-        incarnation: 1,
-        records: vec![usage(3, 1), usage(2, 2)],
-    };
-    for _ in 0..2 {
-        let (status, reply) = post(
-            &f.api,
-            "/dp/v1/feed",
-            &format!("Bearer {}", f.tokens[0]),
-            serde_json::to_value(&batch).unwrap(),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{reply}");
-        assert_eq!(reply["stored_through"], json!([2, 0]), "{reply}");
-    }
-    drain_feed_core(&f.cp).await;
-    for (org, cost, count) in [(2_i64, 1000_i64, 1_i64), (3, 0, 0)] {
-        let stored: i64 =
-            sqlx::query_scalar("SELECT feed_cost_micros FROM dp_orgs WHERE org_id = $1")
-                .bind(org)
-                .fetch_one(f.cp.db.pool())
-                .await
-                .unwrap();
-        assert_eq!(stored, cost);
-        let journal: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM usage_journal WHERE org_id = $1 AND source_type = 'data_plane'",
-        )
-        .bind(org)
-        .fetch_one(f.cp.db.pool())
-        .await
-        .unwrap();
-        assert_eq!(journal, count);
-    }
-    let (status, reply) = post(
-        &f.api,
-        "/dp/v1/feed",
-        &format!("Bearer {}", f.tokens[1]),
-        json!({"data_plane":"plane-b","source":"shared-source","incarnation":1,"records":[]}),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{reply}");
-    assert_eq!(
-        reply["stored_through"],
-        json!([0, 0]),
-        "the other plane has an independent cursor: {reply}"
-    );
-    // Identical attempt ids in different organizations must each be metered.
-    let other = FeedBatch {
-        data_plane: "plane-b".into(),
-        source: "shared-source".into(),
-        incarnation: 1,
-        records: vec![usage(3, 2)],
-    };
-    let (status, reply) = post(
-        &f.api,
-        "/dp/v1/feed",
-        &format!("Bearer {}", f.tokens[1]),
-        serde_json::to_value(other).unwrap(),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{reply}");
-    drain_feed_core(&f.cp).await;
-    let cost: i64 = sqlx::query_scalar("SELECT feed_cost_micros FROM dp_orgs WHERE org_id = 3")
-        .fetch_one(f.cp.db.pool())
-        .await
-        .unwrap();
-    assert_eq!(cost, 1000);
-    // Old unscoped journal entries still suppress replay within their own org.
-    sqlx::query("INSERT INTO usage_journal (org_id, kind, source_type, source_id) VALUES (2, 'llm_generation', 'data_plane', 'attempt-3')")
-        .execute(f.cp.db.pool()).await.unwrap();
-    let legacy = FeedBatch {
-        data_plane: "plane-a".into(),
-        source: "shared-source".into(),
-        incarnation: 1,
-        records: vec![usage(2, 3)],
-    };
-    let (status, reply) = post(
-        &f.api,
-        "/dp/v1/feed",
-        &format!("Bearer {}", f.tokens[0]),
-        serde_json::to_value(legacy).unwrap(),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{reply}");
-    drain_feed_core(&f.cp).await;
-    let cost: i64 = sqlx::query_scalar("SELECT feed_cost_micros FROM dp_orgs WHERE org_id = 2")
-        .fetch_one(f.cp.db.pool())
-        .await
-        .unwrap();
-    assert_eq!(cost, 1000);
-}
-
-#[tokio::test]
 async fn legacy_live_rename_materializes_credentials_and_keeps_old_reports_working() {
     let db = Arc::new(StorageBackend::test_database());
     let key = seal::random_key();
@@ -684,7 +475,6 @@ async fn legacy_live_rename_materializes_credentials_and_keeps_old_reports_worki
             .as_deref(),
         Some("new")
     );
-    assert!(credentials::same_plane(&cp, "new", "old").await.unwrap());
     assert_eq!(
         cp.db
             .dp_feed_cursor("existing-source", "new")
@@ -704,53 +494,6 @@ async fn legacy_live_rename_materializes_credentials_and_keeps_old_reports_worki
         .await
         .unwrap();
     cp.db.dp_rename_data_plane("old", "new").await.unwrap();
-}
-
-#[tokio::test]
-async fn feed_cannot_overwrite_another_organizations_existing_summary() {
-    use everruns_contracts::dataplane::{FeedBatch, FeedRecord, Record};
-    let f = fixture().await;
-    sqlx::query("INSERT INTO dp_session_summaries (session_id, org_id, data_plane_id, agent_id, session_version, title, status, created_at, last_activity_at)
-        VALUES ('existing-session', 3, 'plane-b', 'agent-b', 1, 'private title', 'idle', now(), now())")
-        .execute(f.cp.db.pool()).await.unwrap();
-    let batch = FeedBatch {
-        data_plane: "plane-a".into(),
-        source: "summary-source".into(),
-        incarnation: 1,
-        records: vec![FeedRecord {
-            labels: Default::default(),
-            index: 1,
-            ordinal: 0,
-            org_id: org_public(2),
-            at_unix_ms: 1_800_000_000_000,
-            record: Record::Session {
-                history_branch: None,
-                projection_only: false,
-                session_id: "existing-session".into(),
-                session_version: 999,
-                agent_id: "agent-a".into(),
-                title: "forged title".into(),
-                status: "failed".into(),
-                created_unix_ms: 1_800_000_000_000,
-                last_activity_unix_ms: 1_800_000_000_000,
-                turns: 1,
-                cost_micros: 0,
-                last_turn: "failed".into(),
-            },
-        }],
-    };
-    let (status, reply) = post(
-        &f.api,
-        "/dp/v1/feed",
-        &format!("Bearer {}", f.tokens[0]),
-        serde_json::to_value(batch).unwrap(),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{reply}");
-    drain_feed_core(&f.cp).await;
-    let stored: (i64, String, String, i64) = sqlx::query_as("SELECT org_id, data_plane_id, title, session_version FROM dp_session_summaries WHERE session_id = 'existing-session'")
-        .fetch_one(f.cp.db.pool()).await.unwrap();
-    assert_eq!(stored, (3, "plane-b".into(), "private title".into(), 1));
 }
 
 #[tokio::test]
@@ -798,76 +541,6 @@ async fn registered_credentials_rotate_without_the_previous_encryption_key() {
     }
 }
 
-#[tokio::test]
-async fn cached_allowance_ids_cannot_return_another_planes_grant_or_commit_settlements() {
-    let f = fixture().await;
-    let path = |org| format!("/dp/v1/tenants/{}/allowances", org_public(org));
-    let body = |id: &str, amount| {
-        json!({
-            "request_id": id, "shard": "shard-0", "incarnation": 1,
-            "want_micros": amount, "settlements": [],
-        })
-    };
-    let request_a = format!("shard-0/1/{}/0", org_public(2));
-    let request_b = format!("shard-0/1/{}/0", org_public(3));
-    let auth_a = format!("Bearer {}", f.tokens[0]);
-    let auth_b = format!("Bearer {}", f.tokens[1]);
-    let (status, a) = post(&f.api, &path(2), &auth_a, body(&request_a, 1000)).await;
-    assert_eq!(status, StatusCode::OK, "{a}");
-    assert_eq!(a["granted_micros"], 1000);
-    let (status, b) = post(&f.api, &path(3), &auth_b, body(&request_b, 2000)).await;
-    assert_eq!(status, StatusCode::OK, "{b}");
-    assert_eq!(b["granted_micros"], 2000);
-
-    // Both callers are correctly authenticated for their own placement. The
-    // attack is the opaque cached ID, not access to the other org's endpoint.
-    let mut attack = body(&request_a, 9000);
-    attack["settlements"] = json!([
-        { "grant_id": b["grant_id"], "used_micros": 1500, "reserved_micros": 0, "closed": true },
-        { "grant_id": a["grant_id"], "used_micros": 999, "reserved_micros": 0, "closed": true }
-    ]);
-    let (status, refused) = post(&f.api, &path(3), &auth_b, attack).await;
-    assert!(
-        !status.is_success(),
-        "a foreign legacy request-ID collision must fail closed: {refused}"
-    );
-    assert!(
-        refused.get("grant_id").is_none(),
-        "a foreign cached grant must never be returned"
-    );
-    for (org, grant, expected) in [(2_i64, &a, 1000_i64), (3, &b, 2000)] {
-        let totals: (i64, i64) = sqlx::query_as("SELECT count(*)::bigint, COALESCE(sum(granted_micros),0)::bigint FROM dp_grants WHERE org_id = $1")
-            .bind(org).fetch_one(f.cp.db.pool()).await.unwrap();
-        assert_eq!(
-            totals,
-            (1, expected),
-            "collision allocated no additional money"
-        );
-        let settled: (i64, bool) =
-            sqlx::query_as("SELECT used_micros, closed FROM dp_grants WHERE grant_id = $1")
-                .bind(grant["grant_id"].as_str().unwrap())
-                .fetch_one(f.cp.db.pool())
-                .await
-                .unwrap();
-        assert_eq!(
-            settled,
-            (0, false),
-            "collision rolled back both own and foreign settlement attempts"
-        );
-    }
-    // The old owner's receipt and each valid caller's normal idempotence
-    // remain unchanged after the rejected cross-plane request.
-    for (org, auth, id, original) in [(2, &auth_a, &request_a, &a), (3, &auth_b, &request_b, &b)] {
-        let (status, replay) = post(&f.api, &path(org), auth, body(id, 90_000)).await;
-        assert_eq!(status, StatusCode::OK, "{replay}");
-        assert_eq!(&replay, original);
-    }
-}
-
-/// The hosted plane was renamed (dp-live -> us-east-1) before link
-/// credentials existed; the rename keeps the former row. Upgrading must not
-/// read that row as a second plane: the environment link, session tokens and
-/// the existing feed position all stay with the renamed plane.
 #[tokio::test]
 async fn a_plane_renamed_before_credentials_keeps_the_environment_link() {
     let db = Arc::new(StorageBackend::test_database());
@@ -950,12 +623,4 @@ async fn a_plane_renamed_before_credentials_keeps_the_environment_link() {
         cp.db.dp_feed_position(&cursor, 1).await.unwrap(),
         Some((41, 0))
     );
-}
-
-async fn drain_feed_core(cp: &ControlPlane) {
-    for _ in 0..32 {
-        everruns_server::domains::data_plane::feed_worker::process_one(cp, &[], false)
-            .await
-            .unwrap();
-    }
 }

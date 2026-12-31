@@ -53,16 +53,6 @@ pub async fn ingest(
     enqueue(cp, batch, cursor).await
 }
 
-pub async fn ingest_authenticated(
-    cp: &ControlPlane,
-    _budgets: &BudgetService,
-    _listeners: &[Arc<dyn EventListener>],
-    batch: FeedBatch,
-    cursor: String,
-) -> anyhow::Result<FeedAck> {
-    enqueue(cp, batch, cursor).await
-}
-
 /// A batch read from the data plane's stream (`stream_pull.rs`), into the
 /// same inbox as a pushed one.
 pub async fn enqueue_pulled(

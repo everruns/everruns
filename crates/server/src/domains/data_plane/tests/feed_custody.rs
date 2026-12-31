@@ -187,16 +187,9 @@ async fn referenced_history_reads_use_the_original_plane_credentials_and_exact_f
         "raw-shard-not-the-cp-cursor",
         vec![record(77, pointer(session, true))],
     );
-    let budgets = BudgetService::new(cp.db.clone());
-    let ack = feed::ingest_authenticated(
-        &cp,
-        &budgets,
-        &[],
-        input.clone(),
-        "namespaced-cursor".into(),
-    )
-    .await
-    .unwrap();
+    let ack = feed::enqueue_pulled(&cp, input.clone(), "namespaced-cursor".into())
+        .await
+        .unwrap();
     assert_eq!(ack.stored_through, (77, 0));
     sqlx::query("UPDATE dp_orgs SET data_plane_id='dp-2' WHERE org_id=$1")
         .bind(ORG)

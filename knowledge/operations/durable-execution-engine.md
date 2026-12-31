@@ -600,7 +600,7 @@ Claim holders heartbeat every 5s. `WORKER_HEARTBEAT_TIMEOUT_SECS` (60s, in `crat
 authenticated gRPC link (`WORKER_GRPC_AUTH_TOKEN`, optional mTLS) and held no database
 credentials. That link, its listener on port 9001, its signed blob routes and the unactivated
 journal capability verifier and journal read path beside it are removed with data plane v1; the control plane's tasks run
-in process, and turns run on agentd behind `/dp/v1`. The only gRPC listener left serves
+in process, and turns run on agentd behind its namespace API. The only gRPC listener left serves
 customer-hosted custom workers (`CUSTOM_WORKER_GRPC_BIND_ADDR`), with TLS from `WORKER_GRPC_TLS_*`
 (`crates/server/src/worker_link/grpc.rs`).
 

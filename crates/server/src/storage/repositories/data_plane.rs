@@ -1,4 +1,4 @@
-// PostgreSQL repository: the control plane's side of /dp/v1 (data plane v2
+// PostgreSQL repository: the control plane's side of agentd (data plane v2
 // step 7). See `domains::data_plane` and the `data_plane_control` migration.
 
 use std::collections::HashSet;

@@ -47,17 +47,6 @@ impl Database {
         let stored: (i64, i64) = sqlx::query_as("SELECT stored_index, stored_ordinal FROM dp_feed_sources WHERE source = $1 AND incarnation = $2 FOR UPDATE")
             .bind(cursor).bind(incarnation).fetch_one(&mut *tx).await?;
         let mut through = (u64::try_from(stored.0)?, u32::try_from(stored.1)?);
-        let pending_health: Option<(i64,i64)> = sqlx::query_as("SELECT record_index,record_ordinal FROM dp_feed_health_assemblies WHERE source=$1 AND incarnation=$2")
-            .bind(cursor).bind(incarnation).fetch_optional(&mut *tx).await?;
-        if let Some(pending) = pending_health {
-            anyhow::ensure!(
-                !records
-                    .iter()
-                    .any(|(_, record)| (record.index, record.ordinal) > through
-                        && (record.index, record.ordinal) >= (pending.0 as u64, pending.1 as u32)),
-                "Health population is incomplete; finish multipart custody before advancing this source"
-            );
-        }
         // Pair with to-v1's FOR UPDATE lock: an org cannot leave while the
         // CP owns delayed pointers/projections, nor be enqueued after leaving.
         let ids: Vec<i64> = records
@@ -312,5 +301,21 @@ impl Database {
         );
         Ok(sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM dp_feed_inbox WHERE id = $1 AND NOT completed AND core_done = $2 AND post_step = $3 AND event_after IS NOT DISTINCT FROM $4)")
             .bind(claim.record.id).bind(claim.record.core_done).bind(claim.record.post_step).bind(claim.record.event_after).fetch_one(&self.pool).await?)
+    }
+    async fn dp_choose_health_owner(
+        &self,
+        cursor: &str,
+        inc: i64,
+        pos: (i64, i64),
+        at_ms: i64,
+        tx: &mut crate::storage::transaction::DbTx,
+    ) -> anyhow::Result<()> {
+        let minute = chrono::DateTime::from_timestamp_millis(at_ms)
+            .ok_or_else(|| anyhow::anyhow!("Health minute is outside timestamp range"))?;
+        let minute = super::timeline_minute(minute);
+        let report_id = format!("{}:{inc}:{}:{}:{cursor}", cursor.len(), pos.0, pos.1);
+        sqlx::query("INSERT INTO monitoring_shard_report_owners(shard,minute,report_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING")
+            .bind(cursor).bind(minute).bind(report_id).execute(&mut **tx).await?;
+        Ok(())
     }
 }
