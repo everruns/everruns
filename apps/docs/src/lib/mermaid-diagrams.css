@@ -1,0 +1,11 @@
+/* Square corners and edge/node stroke widths for rendered diagrams.
+   Mermaid 13 removed the initialize() themeCSS option these rules lived in. */
+.sl-markdown-content .er-mermaid svg :is(.node, .cluster) :is(rect, polygon) {
+  rx: 0;
+  ry: 0;
+  stroke-width: 1px;
+}
+
+.sl-markdown-content .er-mermaid svg .flowchart-link > path:not(.marker) {
+  stroke-width: 1.5px;
+}
