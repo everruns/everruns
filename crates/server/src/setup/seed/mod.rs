@@ -11,11 +11,11 @@ use crate::storage::{
     CreateModelRow, CreateOrganizationRow, CreateProviderRow, CreateUserRow, EncryptionService,
     ModelRow, StorageBackend, UpdateModel, UpdateProvider, password::hash_password,
 };
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::host::HostComposition;
 use everruns_core::{DEFAULT_ORG_ID, DEFAULT_ORG_PUBLIC_ID, DeploymentGrade};
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 mod anonymous;
@@ -909,7 +909,7 @@ pub fn spawn_seed_task_with_host_composition(
                                 }
                                 Ok(_) => {}
                                 Err(e) => tracing::warn!(
-                                    error = %e,
+                                    error = %e.with_causes(),
                                     "Failed to materialize DEFAULT_*_API_KEY env keys (non-fatal)"
                                 ),
                             }
@@ -930,7 +930,7 @@ pub fn spawn_seed_task_with_host_composition(
             }
             Err(e) => {
                 tracing::warn!(
-                    error = %e,
+                    error = %e.with_causes(),
                     "Seeding failed (non-fatal). Seed data may not be available."
                 );
             }
@@ -947,7 +947,7 @@ async fn reconcile_org_harnesses(db: &StorageBackend, harnesses: &[BuiltInHarnes
     let orgs = match db.list_organizations().await {
         Ok(orgs) => orgs,
         Err(e) => {
-            tracing::warn!(error = %e, "Harness reconciliation: failed to list orgs (non-fatal)");
+            tracing::warn!(error = %e.with_causes(), "Harness reconciliation: failed to list orgs (non-fatal)");
             return;
         }
     };
@@ -973,7 +973,7 @@ async fn reconcile_org_harnesses(db: &StorageBackend, harnesses: &[BuiltInHarnes
                 errors += 1;
                 tracing::warn!(
                     org_id = org.org_id,
-                    error = %e,
+                    error = %e.with_causes(),
                     "Harness reconciliation failed for org (non-fatal)"
                 );
             }

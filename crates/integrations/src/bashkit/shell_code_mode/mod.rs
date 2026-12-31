@@ -38,6 +38,7 @@ pub use preflight::preflight;
 pub use ratings::UnlabeledToolRatingsOff;
 pub use run::finish as finish_run;
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -558,7 +559,7 @@ pub fn ensure_cpython_warm() {
     static WARMED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
     WARMED.get_or_init(|| {
         if let Err(err) = bashkit::CPython::warm_up() {
-            tracing::warn!(error = %err, "cpython warm-up failed");
+            tracing::warn!(error = %err.with_causes(), "cpython warm-up failed");
         }
     });
 }

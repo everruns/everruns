@@ -19,6 +19,7 @@
 
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use url::Url;
 
@@ -192,7 +193,7 @@ impl UrlElicitationHandler for ConsentingUrlElicitations {
                 tracing::warn!(
                     server = %elicitation.server_name,
                     tool = %elicitation.tool_name,
-                    %error,
+                    error = %error.with_causes(),
                     "Could not read recorded elicitation consent; asking the user again"
                 );
                 None

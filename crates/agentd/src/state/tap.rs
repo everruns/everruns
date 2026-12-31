@@ -23,6 +23,7 @@
 //! - It taps committed changes, in the state machine, so every replica
 //!   decides the same and a turn's events reach the feed once each.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::{BTreeMap, BTreeSet};
 
 use everruns_contracts::dataplane::Record;
@@ -142,7 +143,7 @@ impl crate::node::Node {
             return;
         }
         if let Err(error) = self.propose(Command::Taps { taps }).await {
-            tracing::debug!(%error, "tapped event types not proposed");
+            tracing::debug!(error = %error.with_causes(), "tapped event types not proposed");
         }
     }
 }

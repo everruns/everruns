@@ -8,6 +8,7 @@
 //! Typed approval, egress, helper-model and web-search policy is read as a
 //! controller-owned RuntimePolicy, independently of credential records.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::{Arc, Once, Weak};
 
 use crate::security::credential_resolver::{McpConnections, call_secret};
@@ -180,7 +181,7 @@ async fn credential(
         )
         .await
         .map_err(|error| {
-            tracing::warn!(call = call.as_str(), %error, "credential lookup failed");
+            tracing::warn!(call = call.as_str(), error = %error.with_causes(), "credential lookup failed");
             AgentLoopError::store(format!(
                 "the credential service could not be reached for this lookup {}",
                 everruns_contracts::dependency_outage::OUTAGE_MARKER
@@ -211,7 +212,7 @@ impl OrgLookups {
             .upgrade()
             .ok_or_else(|| AgentLoopError::store("the executor is stopping"))?;
         material.runtime_policy(&self.org).await.map_err(|error| {
-            tracing::warn!(org=%self.org,%error,"runtime policy lookup failed");
+            tracing::warn!(org=%self.org,error = %error.with_causes(),"runtime policy lookup failed");
             AgentLoopError::store("the runtime policy could not be read")
         })
     }
@@ -228,7 +229,7 @@ impl OrgLookups {
         match material.open_secret(&self.org, id).await {
             Ok(opened) => opened.map(|opened| opened.plain),
             Err(error) => {
-                tracing::debug!(org = %self.org, secret = id, %error, "a pushed secret was not read");
+                tracing::debug!(org = %self.org, secret = id, error = %error.with_causes(), "a pushed secret was not read");
                 None
             }
         }

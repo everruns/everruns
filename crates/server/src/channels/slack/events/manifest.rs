@@ -8,6 +8,7 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
 };
+use everruns_contracts::error_causes::WithCauses as _;
 
 use crate::api::common::ErrorResponse;
 
@@ -202,7 +203,7 @@ pub(crate) async fn resolve_manifest_starters(
                 Ok(Some(agent)) => agent.starters,
                 Ok(None) => Vec::new(),
                 Err(error) => {
-                    tracing::warn!(%agent_id, %error, "Failed to load agent for Slack manifest starters");
+                    tracing::warn!(%agent_id, error = %error.with_causes(), "Failed to load agent for Slack manifest starters");
                     Vec::new()
                 }
             }

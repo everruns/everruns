@@ -3,6 +3,7 @@
 //! NULL means no limits. See knowledge/execution/tool-approval.md.
 use super::StorageBackend;
 use anyhow::Result;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::tool_approval_policy::OrgToolApprovalPolicy;
 
 impl StorageBackend {
@@ -20,7 +21,7 @@ impl StorageBackend {
         .await?;
         Ok(match stored.flatten() {
             Some(value) => serde_json::from_value(value).unwrap_or_else(|error| {
-                tracing::warn!(%error, org_id, "Stored tool approval policy does not parse; allowing protective only");
+                tracing::warn!(error = %error.with_causes(), org_id, "Stored tool approval policy does not parse; allowing protective only");
                 OrgToolApprovalPolicy {
                     allowed_modes: vec!["protective".to_string()],
                     ..Default::default()

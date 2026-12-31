@@ -42,6 +42,7 @@
 //!   for it explicitly ([`EventFeed::settled`]); nothing on the worker or API
 //!   path does.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -315,7 +316,7 @@ impl EventFeed {
         {
             Ok(target) => target,
             Err(error) => {
-                tracing::warn!(%error, "event feed: could not read the commit point");
+                tracing::warn!(error = %error.with_causes(), "event feed: could not read the commit point");
                 return false;
             }
         };
@@ -367,7 +368,7 @@ async fn keep_locks(inner: Arc<Inner>) {
         let mut conn = match sqlx::PgConnection::connect_with(&options).await {
             Ok(conn) => conn,
             Err(error) => {
-                tracing::warn!(%error, "event feed: lock connection failed");
+                tracing::warn!(error = %error.with_causes(), "event feed: lock connection failed");
                 if sleep_or_stop(&inner.stop, LOCK_RETRY).await {
                     return;
                 }
@@ -389,7 +390,7 @@ async fn keep_locks(inner: Arc<Inner>) {
                         }
                         Ok(false) => {}
                         Err(error) => {
-                            tracing::warn!(%error, "event feed: taking a partition failed");
+                            tracing::warn!(error = %error.with_causes(), "event feed: taking a partition failed");
                             failed = true;
                         }
                     }
@@ -451,7 +452,7 @@ async fn probe(inner: Arc<Inner>, consumer: usize) {
                 }
             }
             Err(error) => {
-                tracing::warn!(consumer = spec.name, %error, "event feed probe failed");
+                tracing::warn!(consumer = spec.name, error = %error.with_causes(), "event feed probe failed");
             }
         }
     }
@@ -482,7 +483,7 @@ async fn run_partition(inner: Arc<Inner>, consumer: usize, partition: u8) {
             // only the idle advance is due.
             Ok(Pass::Delivered { more: false } | Pass::Idle | Pass::NotHeld) => IDLE_ADVANCE,
             Err(error) => {
-                tracing::warn!(consumer = spec.name, partition, %error, "event feed pass failed");
+                tracing::warn!(consumer = spec.name, partition, error = %error.with_causes(), "event feed pass failed");
                 // Read the cursor again: a failed commit may have landed.
                 cursor = None;
                 known.store(UNKNOWN, Ordering::SeqCst);
@@ -580,7 +581,7 @@ async fn run_listener(listener: Arc<dyn EventListener>, event: Arc<Event>) {
     match tokio::time::timeout(LISTENER_TIMEOUT, handle).await {
         Ok(Ok(())) => {}
         Ok(Err(error)) => {
-            tracing::error!(listener = name, %error, "EventListener panicked or was cancelled");
+            tracing::error!(listener = name, error = %error.with_causes(), "EventListener panicked or was cancelled");
         }
         Err(_) => {
             tracing::error!(

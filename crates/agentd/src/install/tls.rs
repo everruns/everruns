@@ -10,6 +10,7 @@
 //!   as its caller (`install_auth::ClientCert`). Without it, TLS only
 //!   encrypts and requests authenticate with a key or token.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -94,7 +95,7 @@ pub async fn serve(
             {
                 Ok(Ok(tls)) => tls,
                 Ok(Err(error)) => {
-                    tracing::debug!(%peer, %error, "TLS handshake failed");
+                    tracing::debug!(%peer, error = %error.with_causes(), "TLS handshake failed");
                     return;
                 }
                 Err(_) => {
@@ -120,7 +121,7 @@ pub async fn serve(
                 .serve_connection_with_upgrades(TokioIo::new(tls), service)
                 .await
             {
-                tracing::debug!(%peer, %error, "connection ended");
+                tracing::debug!(%peer, error = %error.with_causes(), "connection ended");
             }
         });
     }

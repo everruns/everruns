@@ -18,6 +18,7 @@ mod slack_action_wire;
 
 // The published capability consumes the same neutral action identity as the wire.
 use chrono::{DateTime, TimeZone, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 pub use everruns_contracts::slack_action;
 use everruns_contracts::typed_id::{EventId, ExecId, MessageId, SessionId, TurnId};
 
@@ -139,7 +140,7 @@ fn deserialize_event_data(event_type: &str, data: serde_json::Value) -> everruns
 /// is infallible by design) but log the loss.
 fn event_data_serialize_fallback(err: serde_json::Error) -> serde_json::Value {
     tracing::error!(
-        error = %err,
+        error = %err.with_causes(),
         "internal-protocol: failed to serialize event data; emitting empty payload (data lost)"
     );
     serde_json::Value::Null

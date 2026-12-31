@@ -42,6 +42,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::Caller;
 use everruns_core::{FileStat, GrepResult, GrepSearchResult, SessionFile};
 
@@ -101,8 +102,8 @@ fn file_error(error: CommandError) -> (StatusCode, String) {
             kind: CommandErrorKind::Internal(inner),
             ..
         } => {
-            tracing::error!("Session files command failed: {inner}");
-            (status, "Internal server error".to_string())
+            tracing::error!(error = %inner.with_causes(), "Session files command failed");
+            (status, crate::middleware::internal_error_message())
         }
         other => (status, other.to_string()),
     }
@@ -207,7 +208,7 @@ pub(crate) async fn stream_file_response(
             Err(error) => match error.downcast_ref::<RangeNotSatisfiable>() {
                 Some(unsatisfiable) => Ok(Err(unsatisfiable.size)),
                 None => {
-                    tracing::error!(%path, %error, "Failed to open session file");
+                    tracing::error!(%path, error = %error.with_causes(), "Failed to open session file");
                     Err((
                         StatusCode::INTERNAL_SERVER_ERROR,
                         "Failed to read file".to_string(),
@@ -264,7 +265,7 @@ pub(crate) async fn stream_file_response(
 }
 
 fn build_error(error: axum::http::Error) -> (StatusCode, String) {
-    tracing::error!(%error, "Failed to build raw file response");
+    tracing::error!(error = %error.with_causes(), "Failed to build raw file response");
     (
         StatusCode::INTERNAL_SERVER_ERROR,
         "Failed to build file response".to_string(),
@@ -313,7 +314,7 @@ pub(crate) fn sandboxed_html_response(file: SessionFile) -> Result<Response, (St
         "File content missing".to_string(),
     ))?;
     let bytes = SessionFile::decode_content(content, &file.encoding).map_err(|error| {
-        tracing::error!(path = %file.path, %error, "Failed to decode HTML preview content");
+        tracing::error!(path = %file.path, error = %error.with_causes(), "Failed to decode HTML preview content");
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             "Failed to decode file content".to_string(),
@@ -327,7 +328,7 @@ pub(crate) fn sandboxed_html_response(file: SessionFile) -> Result<Response, (St
         .header(header::X_FRAME_OPTIONS, "SAMEORIGIN")
         .body(Body::from(bytes))
         .map_err(|error| {
-            tracing::error!(path = %file.path, %error, "Failed to build HTML preview response");
+            tracing::error!(path = %file.path, error = %error.with_causes(), "Failed to build HTML preview response");
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Failed to build file response".to_string(),

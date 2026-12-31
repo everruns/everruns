@@ -32,6 +32,7 @@ use everruns_capabilities::capabilities::threads::{
     THREAD_RESOLVED_DETAIL, ThreadTurn, settle_thread_assignment, settle_thread_turn,
 };
 use everruns_capabilities::{PlatformHostBackendsExt, PlatformMessage, PlatformStore};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::turn::TurnStopReason;
 use everruns_contracts::typed_id::{AgentId, HarnessId};
 use everruns_core::host::SessionBuilder;
@@ -257,7 +258,7 @@ impl SqliteHosting {
                 everruns_core::causal::task_causal_context(&claimed),
             );
             if let Err(error) = executor.start(&claimed, &context).await {
-                tracing::warn!(%session, task = %claimed.id, %error, "task re-attach failed");
+                tracing::warn!(%session, task = %claimed.id, error = %error.with_causes(), "task re-attach failed");
                 self.services
                     .registry
                     .update(
@@ -378,7 +379,7 @@ impl TaskTransitionObserver for HostedWaker {
             let session = task.session_id;
             everruns_contracts::rt::spawn(async move {
                 if let Err(error) = engine.activate(session).await {
-                    tracing::warn!(%session, %error, "task wake activation failed");
+                    tracing::warn!(%session, error = %error.with_causes(), "task wake activation failed");
                 }
             });
         }

@@ -8,6 +8,7 @@
 //! turn parked (see `tool_detach`); every other call awaits the same tail in
 //! place.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use uuid::Uuid;
@@ -95,7 +96,7 @@ impl CallTail {
             tracing::warn!(
                 session_id = %self.context.session_id,
                 tool_call_id = %self.tool_call.id,
-                error = %e,
+                error = %e.with_causes(),
                 "ActAtom: failed to emit tool.completed event"
             );
         }
@@ -164,7 +165,7 @@ impl CallTail {
                 {
                     tracing::warn!(
                         tool_call_id = %tool_call.id,
-                        error = %e,
+                        error = %e.with_causes(),
                         "ActAtom: failed to emit conversation.message"
                     );
                 }
@@ -227,7 +228,7 @@ impl CallTail {
                             tracing::warn!(
                                 session_id = %self.context.session_id,
                                 tool_call_id = %tool_call.id,
-                                error = %e,
+                                error = %e.with_causes(),
                                 "ActAtom: settle_tool_call failed"
                             );
                         }
@@ -283,7 +284,7 @@ impl CallTail {
                     session_id = %self.context.session_id,
                     tool_name = %tool_call.name,
                     tool_call_id = %tool_call.id,
-                    error = %e,
+                    error = %e.with_causes(),
                     "ActAtom: tool execution failed"
                 );
 

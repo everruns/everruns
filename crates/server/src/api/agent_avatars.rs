@@ -29,6 +29,7 @@ use axum::{
     routing::{get, put},
 };
 use axum_extra::extract::Multipart;
+use everruns_contracts::error_causes::{LogFault as _, WithCauses as _};
 use everruns_contracts::typed_id::AvatarId;
 use everruns_core::Caller;
 
@@ -270,6 +271,7 @@ pub async fn get_avatar_preset_selection(
         .db
         .get_agent_avatar_source(org.org_id, agent.id.uuid())
         .await
+        .log_fault("get agent avatar source")
         .map_err(|_| ErrorResponse::internal_error())?;
     Ok(Json(AvatarPresetSelection {
         preset_id: source.and_then(|s| s.strip_prefix("preset:").map(str::to_owned)),
@@ -335,7 +337,7 @@ pub async fn get_avatar_variant(
         Ok(Some(row)) => row,
         Ok(None) => return not_found(),
         Err(error) => {
-            tracing::error!(%error, "Failed to read agent avatar");
+            tracing::error!(error = %error.with_causes(), "Failed to read agent avatar");
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
     };

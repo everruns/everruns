@@ -1,4 +1,5 @@
 use super::*;
+use everruns_contracts::error_causes::WithCauses as _;
 
 // ============================================================================
 // DaytonaCreateSandboxTool
@@ -179,7 +180,7 @@ impl Tool for DaytonaCreateSandboxTool {
         // Wait for sandbox to reach "started" state
         debug!("Waiting for sandbox to start: {sandbox_id}");
         if let Err(e) = client.wait_for_ready(&sandbox_id).await {
-            warn!("Sandbox readiness check failed: {e}");
+            warn!(error = %e.with_causes(), "Sandbox readiness check failed");
             // Continue anyway — the sandbox was created, agent can retry later
         }
 
@@ -196,7 +197,7 @@ impl Tool for DaytonaCreateSandboxTool {
             )
             .await
         {
-            warn!("Failed to create workspace directory: {e}");
+            warn!(error = %e.with_causes(), "Failed to create workspace directory");
         }
 
         // Save state
@@ -242,7 +243,7 @@ impl Tool for DaytonaCreateSandboxTool {
                             .file_upload(&sandbox_id, sandbox_path, content.as_bytes())
                             .await
                         {
-                            warn!("Failed to upload {session_path} to sandbox: {e}");
+                            warn!(error = %e.with_causes(), "Failed to upload {session_path} to sandbox");
                         } else {
                             uploaded_count += 1;
                         }
@@ -251,7 +252,7 @@ impl Tool for DaytonaCreateSandboxTool {
                         warn!("File not found in session storage: {session_path}");
                     }
                     Err(e) => {
-                        warn!("Failed to read {session_path}: {e}");
+                        warn!(error = %e.with_causes(), "Failed to read {session_path}");
                     }
                 }
             }

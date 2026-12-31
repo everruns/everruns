@@ -7,6 +7,7 @@
 //! authorization still run. There is no production bypass or test HTTP endpoint.
 //! The coordinator strips provider credentials and uses a disposable database.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::time::Duration;
 
 use anyhow::Result;
@@ -69,7 +70,7 @@ async fn main() -> Result<()> {
         .channel_auth_verifier(verifier)
         .background_task(move |context| async move {
             if let Err(error) = seed_users(context, &credentials, users).await {
-                tracing::error!(error = %error, "capacity identity fixture failed");
+                tracing::error!(error = %error.with_causes(), "capacity identity fixture failed");
             }
         })
         .run()

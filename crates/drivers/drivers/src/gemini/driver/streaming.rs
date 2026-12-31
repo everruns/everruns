@@ -1,6 +1,7 @@
 //! Streaming conversion and bounded long-decode continuation.
 
 use super::*;
+use everruns_contracts::error_causes::WithCauses as _;
 
 pub(super) struct ContinuationRequest {
     pub(super) driver: GeminiChatDriver,
@@ -59,7 +60,7 @@ pub(super) fn convert_gemini_stream(
                         match serde_json::from_str::<GeminiStreamResponse>(&event.data) {
                             Ok(response) => state.response(response),
                             Err(error) => {
-                                tracing::debug!(%error, "GeminiDriver: failed to parse SSE event")
+                                tracing::debug!(error = %error.with_causes(), "GeminiDriver: failed to parse SSE event")
                             }
                         }
                         continue;

@@ -68,8 +68,10 @@ impl Command for ListOrgQualityMonitoringScores {
         let Some(observer) = ctx.db.system_compaction_observer(ctx.org_id()).await? else {
             return Ok(Vec::new());
         };
-        let public_id = observer.public_id.parse().map_err(|_| {
-            CommandError::internal(anyhow::anyhow!("Invalid managed observer identity"))
+        let public_id = observer.public_id.parse().map_err(|e| {
+            CommandError::internal(
+                anyhow::Error::new(e).context("invalid managed observer identity"),
+            )
         })?;
         ctx.db
             .list_trace_scores(

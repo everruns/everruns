@@ -1,6 +1,7 @@
 //! Key rotation over registered encrypted columns, preserving concurrent writes.
 use super::{ENCRYPTED_COLUMNS, EncryptedColumn, EncryptionService};
 use anyhow::{Context, Result};
+use everruns_contracts::error_causes::WithCauses as _;
 use sqlx::PgPool;
 
 /// Process a single table, re-encrypting any records with old keys
@@ -75,7 +76,7 @@ pub async fn process_table(
                                 }
                                 Err(e) => {
                                     tracing::error!(
-                                        error = %e,
+                                        error = %e.with_causes(),
                                         table = table.table,
                                         column = table.column,
                                         id = %id,
@@ -89,7 +90,7 @@ pub async fn process_table(
                     }
                     Err(e) => {
                         tracing::warn!(
-                            error = %e,
+                            error = %e.with_causes(),
                             table = table.table,
                             column = table.column,
                             id = %id,

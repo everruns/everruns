@@ -1,6 +1,7 @@
 //! Reason phase: prepare context, stream the model response, and emit lifecycle events.
 //! Provider failures are normal phase outcomes; execution remains cancellable.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -286,7 +287,7 @@ impl ReasonAtom {
                 {
                     tracing::warn!(
                         session_id = %session_id,
-                        error = %e,
+                        error = %e.with_causes(),
                         "ReasonAtom: failed to emit reason.item event"
                     );
                 }
@@ -316,7 +317,7 @@ impl ReasonAtom {
         {
             tracing::warn!(
                 session_id = %session_id,
-                error = %e,
+                error = %e.with_causes(),
                 "ReasonAtom: failed to emit guarded output.message.delta event"
             );
         }
@@ -350,7 +351,7 @@ impl ReasonAtom {
             {
                 tracing::warn!(
                     session_id = %session_id,
-                    error = %e,
+                    error = %e.with_causes(),
                     "ReasonAtom: failed to emit output.message.replaced event"
                 );
             }
@@ -458,7 +459,7 @@ impl ReasonAtom {
         {
             tracing::warn!(
                 session_id = %session_id,
-                error = %e,
+                error = %e.with_causes(),
                 "ReasonAtom: failed to emit llm.generation event"
             );
         }

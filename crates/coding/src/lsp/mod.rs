@@ -21,6 +21,7 @@ use crate::host::CodeHost;
 use crate::narration::stable_labeled;
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::narration::ToolNarrationPhase;
 use everruns_contracts::runtime::capabilities::{
     Capability, CapabilityStatus, SystemPromptContext,
@@ -253,7 +254,7 @@ impl Capability for LspCapability {
         let config = match self.validate_config(config) {
             Ok(()) => config.clone(),
             Err(err) => {
-                tracing::warn!(target: "everruns::lsp", "invalid lsp config, using defaults: {err}");
+                tracing::warn!(target: "everruns::lsp", error = %err.with_causes(), "invalid lsp config, using defaults");
                 Value::Null
             }
         };

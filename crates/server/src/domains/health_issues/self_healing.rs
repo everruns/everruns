@@ -28,6 +28,7 @@ use crate::domains::session_schedules::service::{ScheduleChange, SessionSchedule
 use crate::storage::finding_actions::FindingActionRow;
 use crate::storage::{SessionScheduleRow, StorageBackend};
 use chrono::{DateTime, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::session_schedule::stop_reason;
 use everruns_contracts::typed_id::ScheduleId;
 use serde::{Deserialize, Serialize};
@@ -89,12 +90,12 @@ impl SelfHealingPolicy {
 pub async fn policy(db: &StorageBackend, org_id: i64) -> SelfHealingPolicy {
     match db.org_self_healing(org_id).await {
         Ok(Some(value)) => serde_json::from_value(value).unwrap_or_else(|error| {
-            tracing::warn!(%error, org_id, "Stored self-healing policy does not parse; using defaults");
+            tracing::warn!(error = %error.with_causes(), org_id, "Stored self-healing policy does not parse; using defaults");
             SelfHealingPolicy::default()
         }),
         Ok(None) => SelfHealingPolicy::default(),
         Err(error) => {
-            tracing::warn!(%error, org_id, "Could not read the self-healing policy; using defaults");
+            tracing::warn!(error = %error.with_causes(), org_id, "Could not read the self-healing policy; using defaults");
             SelfHealingPolicy::default()
         }
     }
@@ -116,7 +117,7 @@ pub async fn pause_runaway(
         .stop(schedule.org_id, schedule.id, stop_reason::RUNAWAY)
         .await
     {
-        tracing::warn!(%error, schedule_id = %schedule.id, "Could not pause a repeating schedule");
+        tracing::warn!(error = %error.with_causes(), schedule_id = %schedule.id, "Could not pause a repeating schedule");
         return false;
     }
     tracing::info!(schedule_id = %schedule.id, runs, "Paused a repeating schedule under the org's self-healing policy");
@@ -132,7 +133,7 @@ pub async fn pause_runaway(
             )
             .await
     {
-        tracing::warn!(%error, schedule_id = %schedule.id, "Could not record the automatic pause");
+        tracing::warn!(error = %error.with_causes(), schedule_id = %schedule.id, "Could not record the automatic pause");
     }
     true
 }

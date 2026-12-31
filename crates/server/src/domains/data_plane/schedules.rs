@@ -36,6 +36,7 @@
 //!   limits, delete, run now) are shard commands (`change`), the same ones
 //!   the agent's tools make there.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::session_commands;
 use everruns_contracts::typed_id::{ScheduleId, SessionId};
 use everruns_core::session_schedule::SessionSchedule;
@@ -128,7 +129,7 @@ async fn tell_channel_sessions(cp: &ControlPlane) -> anyhow::Result<usize> {
             Err(error) => tracing::warn!(
                 org_id,
                 %session,
-                error = %format!("{error:#}"),
+                error = %error.with_causes(),
                 "the data plane was not told the session posts to Slack"
             ),
         }
@@ -202,7 +203,7 @@ async fn adopt(cp: &ControlPlane) -> anyhow::Result<usize> {
                     org_id,
                     %session,
                     %schedule_id,
-                    error = %format!("{error:#}"),
+                    error = %error.with_causes(),
                     "schedule not moved to the session's data plane; the control plane keeps firing it"
                 );
             }
@@ -211,7 +212,7 @@ async fn adopt(cp: &ControlPlane) -> anyhow::Result<usize> {
                     org_id,
                     %session,
                     %schedule_id,
-                    error = %format!("{error:#}"),
+                    error = %error.with_causes(),
                     "the data plane's answer to a schedule move was lost; held until the next sweep asks again"
                 );
             }

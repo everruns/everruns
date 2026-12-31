@@ -1,6 +1,7 @@
 //! Mutating a session: update, status, delete, and the pin/archive flags.
 
 use super::*;
+use everruns_contracts::error_causes::WithCauses as _;
 
 impl SessionService {
     async fn ensure_mutable_thread(&self, caller: &Caller, id: Uuid) -> Result<()> {
@@ -317,7 +318,7 @@ impl SessionService {
             Err(error) => {
                 tracing::warn!(
                     session_id = %session_id,
-                    ?error,
+                    error = %error.with_causes(),
                     "failed to resolve capabilities for session lifecycle hooks; skipping"
                 );
                 return;
@@ -416,7 +417,7 @@ impl SessionService {
         {
             Ok(capabilities) => capabilities,
             Err(error) => {
-                tracing::warn!(%error, "failed to hydrate session capabilities");
+                tracing::warn!(error = %error.with_causes(), "failed to hydrate session capabilities");
                 Vec::new()
             }
         }

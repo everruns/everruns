@@ -1,6 +1,7 @@
 //! Permission cards: what a paused turn waits for a person to allow, shown on
 //! a platform that can draw it (`ChannelApprovalPrompt::permission`).
 
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::channel::PermissionPrompt;
 use everruns_contracts::tool_types::ToolApprovalRequired;
 use serde_json::Value;
@@ -51,7 +52,7 @@ impl TurnDelivery {
                     self.effects_done.insert(key);
                 }
                 error => {
-                    warn!(session_id = %self.session_id, %error, "channel: could not show a permission request");
+                    warn!(session_id = %self.session_id, error = %error.with_causes(), "channel: could not show a permission request");
                 }
             }
         }

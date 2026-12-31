@@ -9,6 +9,7 @@ use axum::{
     http::StatusCode,
 };
 use chrono::{DateTime, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -100,7 +101,7 @@ pub async fn list_mcp_connections(
         .list_user_mcp_connections_page(org.org_id, auth.id, cursor, i64::from(limit) + 1)
         .await
         .map_err(|error| {
-            tracing::error!(%error, "failed to list user MCP connections");
+            tracing::error!(error = %error.with_causes(), "failed to list user MCP connections");
             ErrorResponse::internal_error()
         })?;
     let has_more = rows.len() > limit as usize;

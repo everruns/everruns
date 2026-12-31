@@ -23,6 +23,7 @@ use crate::storage::StorageBackend;
 use crate::storage::background_work::{ObservedIssue, ScheduleWatchRow, SubjectHealthIssue};
 use crate::storage::{HealthIssueRow, SessionScheduleRow};
 use chrono::{DateTime, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::session_schedule::stop_reason;
 use sha2::{Digest, Sha256};
@@ -150,7 +151,7 @@ pub async fn count_previous_outcome(db: &StorageBackend, schedule: &SessionSched
     };
     let result: anyhow::Result<i32> = counted.await;
     result.unwrap_or_else(|error| {
-        tracing::warn!(%error, schedule_id = %schedule.id, "Could not count the schedule's last outcome");
+        tracing::warn!(error = %error.with_causes(), schedule_id = %schedule.id, "Could not count the schedule's last outcome");
         0
     })
 }
@@ -312,7 +313,7 @@ async fn watch(db: &StorageBackend, public_id: &str) -> Option<ScheduleWatchRow>
     match db.schedule_watch(public_id).await {
         Ok(watch) => watch,
         Err(error) => {
-            tracing::warn!(%error, schedule = public_id, "Could not read the schedule for its health issue");
+            tracing::warn!(error = %error.with_causes(), schedule = public_id, "Could not read the schedule for its health issue");
             None
         }
     }
@@ -363,7 +364,7 @@ pub(super) async fn record(
         Ok(Some(observed)) => observed,
         Ok(None) => return None,
         Err(error) => {
-            tracing::warn!(%error, code, org_id, "Could not record a background-work health issue");
+            tracing::warn!(error = %error.with_causes(), code, org_id, "Could not record a background-work health issue");
             return None;
         }
     };
@@ -392,7 +393,7 @@ pub(super) async fn record(
         )
         .await
     {
-        tracing::warn!(%error, code, org_id, "Could not announce a background-work health issue");
+        tracing::warn!(error = %error.with_causes(), code, org_id, "Could not announce a background-work health issue");
     }
     Some(observed)
 }
@@ -864,29 +865,29 @@ async fn sweep_context_bloat(db: &StorageBackend) -> anyhow::Result<()> {
 /// One pass of every background-work detector.
 pub async fn sweep(db: &StorageBackend) {
     if let Err(error) = sweep_open_schedules(db).await {
-        tracing::warn!(%error, "Schedule health sweep failed");
+        tracing::warn!(error = %error.with_causes(), "Schedule health sweep failed");
     }
     if let Err(error) = sweep_org_budgets(db).await {
-        tracing::warn!(%error, "Unattended budget health sweep failed");
+        tracing::warn!(error = %error.with_causes(), "Unattended budget health sweep failed");
     }
     if let Err(error) = sweep_open_triggers(db).await {
-        tracing::warn!(%error, "Trigger limits health sweep failed");
+        tracing::warn!(error = %error.with_causes(), "Trigger limits health sweep failed");
     }
     if let Err(error) = sweep_spend_spikes(db).await {
-        tracing::warn!(%error, "Unattended spend health sweep failed");
+        tracing::warn!(error = %error.with_causes(), "Unattended spend health sweep failed");
     }
     if let Err(error) = sweep_context_bloat(db).await {
-        tracing::warn!(%error, "Context size health sweep failed");
+        tracing::warn!(error = %error.with_causes(), "Context size health sweep failed");
     }
     if let Err(error) = super::quality::sweep(db).await {
-        tracing::warn!(%error, "Live quality health sweep failed");
+        tracing::warn!(error = %error.with_causes(), "Live quality health sweep failed");
     }
     if let Err(error) = super::model_health::sweep(db).await {
-        tracing::warn!(%error, "Model health sweep failed");
+        tracing::warn!(error = %error.with_causes(), "Model health sweep failed");
     }
     let behavior = super::behavior::sweep(db).await;
     if let Err(error) = &behavior {
-        tracing::warn!(%error, "Session behavior health sweep failed");
+        tracing::warn!(error = %error.with_causes(), "Session behavior health sweep failed");
     }
     super::behavior::record_sweep(behavior.err().map(|error| error.to_string()));
 }

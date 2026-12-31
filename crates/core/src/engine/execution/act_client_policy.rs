@@ -5,6 +5,7 @@
 //! hooks have to run first, or a server policy that would block a call still
 //! emits `tool.call_requested`.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -353,7 +354,7 @@ where
         tracing::warn!(
             session_id = %context.session_id,
             tool_call_id = %tool_call.id,
-            error = %error,
+            error = %error.with_causes(),
             "ActAtom: failed to emit tool.completed event"
         );
     }

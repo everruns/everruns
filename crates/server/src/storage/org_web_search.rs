@@ -4,6 +4,7 @@
 //! knowledge/integrations/web-search.md.
 use super::StorageBackend;
 use anyhow::Result;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::web_search::WebSearchDefaults;
 
 impl StorageBackend {
@@ -19,7 +20,7 @@ impl StorageBackend {
         .await?;
         Ok(match stored.flatten() {
             Some(value) => serde_json::from_value(value).unwrap_or_else(|error| {
-                tracing::warn!(%error, org_id, "Stored web search defaults do not parse; using built-in defaults");
+                tracing::warn!(error = %error.with_causes(), org_id, "Stored web search defaults do not parse; using built-in defaults");
                 WebSearchDefaults::default()
             }),
             None => WebSearchDefaults::default(),

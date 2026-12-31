@@ -54108,6 +54108,14 @@
             "description": "Request URI for this occurrence.",
             "example": "/v1/platform/sessions/session_01933b5a000070008000000000000001"
           },
+          "request_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ID of the request that failed, the same as the `x-request-id` response\nheader. Server logs carry it, so quote it when reporting a problem.",
+            "example": "0b7e0f0c-6c1f-4e0a-9d8e-2f1f5a3c7b10"
+          },
           "retry_after_seconds": {
             "type": [
               "integer",

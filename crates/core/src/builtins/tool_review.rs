@@ -24,6 +24,7 @@
 // - **Pluggable.** `ToolReviewer` is a trait so an embedder (yolop, `serve`,
 //   a host with its own policy engine) can bring its own reviewer.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -218,7 +219,7 @@ impl ModelToolReviewer {
                 .and_then(|answer| answer.probability_yes()),
             Ok(_) => None,
             Err(error) => {
-                tracing::debug!(%error, tool = %request.tool, "auto review fast pass unavailable");
+                tracing::debug!(error = %error.with_causes(), tool = %request.tool, "auto review fast pass unavailable");
                 None
             }
         }
@@ -352,7 +353,7 @@ pub async fn build_review_request(
     let messages = match retriever.load_filtered(query).await {
         Ok(messages) => messages,
         Err(error) => {
-            tracing::debug!(%error, "auto review could not read the conversation");
+            tracing::debug!(error = %error.with_causes(), "auto review could not read the conversation");
             return request;
         }
     };

@@ -6,6 +6,7 @@ use crate::storage::StorageBackend;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use everruns_capabilities::capabilities::published_views::{PUBLISH_VIEW_TOOL, PUBLISHED_VIEWS_ID};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::{AgentId, SessionId};
 use everruns_core::{Event, EventListener, events::EventData, message::MessageOriginKind};
 use serde::{Deserialize, Serialize};
@@ -389,7 +390,7 @@ impl AgentViewPublication {
 impl EventListener for AgentViewPublication {
     async fn on_event(&self, event: &Event) {
         if let Err(error) = self.project(event).await {
-            tracing::warn!(%error, session_id = %event.session_id, "Could not project an Agent view");
+            tracing::warn!(error = %error.with_causes(), session_id = %event.session_id, "Could not project an Agent view");
         }
     }
 

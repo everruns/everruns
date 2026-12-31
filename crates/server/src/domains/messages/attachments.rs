@@ -8,6 +8,7 @@
 //! upload belongs to the org, which used to happen only when a turn resolved
 //! it. See knowledge/runtime-resources/session-attachments.md.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use anyhow::Result;
@@ -105,7 +106,7 @@ pub(crate) async fn stage_message_attachments(
             tracing::warn!(
                 %session_id,
                 path = %upload.path,
-                error = %error,
+                error = %error.with_causes(),
                 "attachment not copied to session file storage"
             );
             continue;
@@ -147,7 +148,7 @@ async fn unpack_into_session(
             tracing::warn!(
                 %session_id,
                 path = %zip_path,
-                error = %error,
+                error = %error.with_causes(),
                 "zip attachment only partly unpacked"
             );
             return;

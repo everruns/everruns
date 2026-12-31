@@ -15,6 +15,7 @@ use crate::records::FeatureFlags;
 use crate::storage::StorageBackend;
 use axum::Json;
 use axum::http::StatusCode;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::SessionId;
 #[cfg(test)]
 use everruns_core::DefaultPermissionResolver;
@@ -218,7 +219,7 @@ pub fn classify_anyhow(e: anyhow::Error) -> CommandError {
         return CommandError::not_found(nf.resource());
     }
     if crate::errors::is_database_pool_exhausted(&e) {
-        everruns_core::report_repeated_failure!(warn, error = ?e, "database request pool exhausted");
+        everruns_core::report_repeated_failure!(warn, error = %e.with_causes(), "database request pool exhausted");
         return CommandError::unavailable(crate::errors::DATABASE_POOL_EXHAUSTED_DETAIL)
             .with_code(crate::errors::DATABASE_POOL_EXHAUSTED_CODE)
             .with_retry_after(crate::errors::DATABASE_POOL_RETRY_AFTER_SECONDS);
@@ -229,7 +230,7 @@ pub fn classify_anyhow(e: anyhow::Error) -> CommandError {
 
     if crate::errors::is_database_unique_violation(&e) {
         // THREAT[TM-API-005]: Keep storage diagnostics in server logs only.
-        tracing::warn!(error = ?e, "database uniqueness conflict");
+        tracing::warn!(error = %e.with_causes(), "database uniqueness conflict");
         return CommandError::conflict(crate::errors::ALREADY_EXISTS_DETAIL)
             .with_code(crate::errors::ALREADY_EXISTS_CODE);
     }
@@ -302,7 +303,7 @@ impl From<CommandError> for (StatusCode, Json<ErrorResponse>) {
         } = e;
         let mut body = match kind {
             CommandErrorKind::Internal(inner) => {
-                tracing::error!("Command error: {inner}");
+                tracing::error!(error = %inner.with_causes(), "Command error");
                 ErrorResponse::new("Internal server error")
                     .with_code(code.unwrap_or_else(|| "internal_error".to_string()))
             }
@@ -836,10 +837,10 @@ pub trait Command: DeserializeOwned + Serialize + Send + 'static + CommandSchema
                         kind: CommandErrorKind::Internal(_),
                         ..
                     } => {
-                        tracing::error!(status, error = %err, "command failed");
+                        tracing::error!(status, error = %err.with_causes(), "command failed");
                     }
                     _ => {
-                        tracing::debug!(status, error = %err, "command failed");
+                        tracing::debug!(status, error = %err.with_causes(), "command failed");
                     }
                 }
             }
@@ -946,7 +947,7 @@ where
         Err(err) => {
             tracing::warn!(
                 schema_type = std::any::type_name::<T>(),
-                error = %err,
+                error = %err.with_causes(),
                 "failed to serialize command schema; falling back to open object schema"
             );
             return open_object_schema();
@@ -965,7 +966,7 @@ where
                 tracing::warn!(
                     schema_type = std::any::type_name::<T>(),
                     schema_name = %name,
-                    error = %err,
+                    error = %err.with_causes(),
                     "failed to serialize referenced schema; using open object schema in $defs"
                 );
                 open_object_schema()

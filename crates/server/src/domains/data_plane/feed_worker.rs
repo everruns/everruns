@@ -6,6 +6,7 @@
 //! Remote effects retain an at-least-once crash window; their own idempotency
 //! keys/durable queues remain necessary, as for the previous feed handler.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -106,7 +107,7 @@ pub async fn run(cp: ControlPlane, listeners: Vec<Arc<dyn EventListener>>, gate:
                     Ok(true) => idle.reset(),
                     Ok(false) => idle.wait().await,
                     Err(error) => {
-                        tracing::warn!(post, %error, "durable data plane feed retry failed");
+                        tracing::warn!(post, error = %error.with_causes(), "durable data plane feed retry failed");
                         tokio::time::sleep(Duration::from_secs(1)).await;
                     }
                 }
@@ -132,7 +133,7 @@ pub async fn process_one(
         return Ok(false);
     };
     if let Err(error) = attempt_until(claim.deadline, process(cp, listeners, &claim)).await {
-        tracing::warn!(source = %claim.record.source, id = claim.record.id, post, %error, "acknowledged feed record retained for retry");
+        tracing::warn!(source = %claim.record.source.with_causes(), id = claim.record.id, post, error = %error.with_causes(), "acknowledged feed record retained for retry");
         transaction::scope(
             &cp.db,
             async {

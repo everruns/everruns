@@ -10,6 +10,7 @@
 //! policy, like an agent's search, and needs an organization admin because it
 //! spends the account's quota. See knowledge/integrations/web-search.md.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use axum::{
@@ -190,7 +191,7 @@ pub struct SearchPlanPreview {
 
 fn internal(what: &'static str) -> impl FnOnce(anyhow::Error) -> ApiError {
     move |error| {
-        tracing::error!(%error, "{what}");
+        tracing::error!(error = %error.with_causes(), "{what}");
         ErrorResponse::new("Internal error").into_response(StatusCode::INTERNAL_SERVER_ERROR)
     }
 }

@@ -6,6 +6,7 @@
 // dev mode (in-memory, single process). It is woken immediately after enqueue
 // and also polls on an interval for catch-up.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::task::JoinHandle;
@@ -69,7 +70,7 @@ pub fn spawn_observer_worker(
         loop {
             if last_prune.elapsed() >= Duration::from_secs(300) {
                 if let Err(error) = deps.db.prune_monitoring_scores().await {
-                    warn!(error = %error, "Monitoring retention cleanup failed");
+                    warn!(error = %error.with_causes(), "Monitoring retention cleanup failed");
                 }
                 last_prune = std::time::Instant::now();
             }
@@ -122,7 +123,7 @@ async fn drain_once(
         if let Err(e) = process_score(deps, &score, config.user_observers_enabled).await {
             // Leave the row in `scoring`; a later claim retries it (or
             // finalizes it errored once attempts are exhausted).
-            warn!(score_id = %score.public_id, error = %e, "Failed to process trace score");
+            warn!(score_id = %score.public_id, error = %e.with_causes(), "Failed to process trace score");
         }
     }))
     .await;

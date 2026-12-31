@@ -2,6 +2,7 @@ use crate::services::EventService;
 use crate::storage::StorageBackend;
 use crate::storage::{UpsertSessionKeyValue, WaitingTurnResolutionClaim};
 use anyhow::Result;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::Event;
 use everruns_core::host::TurnBackend;
@@ -77,7 +78,7 @@ pub async fn execute_waiting_turn_resolution(
         tracing::warn!(
             session_id = %session_id,
             resolution_id = %claim.resolution_id,
-            error = %error,
+            error = %error.with_causes(),
             "Failed to abandon waiting-turn resolution lease"
         );
     }

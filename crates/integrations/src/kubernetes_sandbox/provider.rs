@@ -1,5 +1,6 @@
 //! The `kubernetes` managed Sandboxes provider.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -208,14 +209,14 @@ impl Backend {
             Ok(Some(pod)) => pod,
             Ok(None) => return,
             Err(err) => {
-                warn!(sandbox = %name, "cannot read the pod to settle its run: {err}");
+                warn!(sandbox = %name, error = %err.with_causes(), "cannot read the pod to settle its run");
                 return;
             }
         };
         if let Some((grant, run, ran)) = unsettled_run(&pod, chrono::Utc::now())
             && let Err(err) = gate.settle(&grant, &run, ran).await
         {
-            warn!(sandbox = %name, "settling the sandbox run failed: {err}");
+            warn!(sandbox = %name, error = %err.with_causes(), "settling the sandbox run failed");
         }
     }
 
@@ -747,13 +748,13 @@ impl KubernetesSandboxProvider {
     ) -> Result<SessionSandboxInstance, ToolExecutionResult> {
         let mut replacement = self.create_sandbox(backend, context, config).await?;
         if let Err(err) = backend.delete_all(&instance.external_id).await {
-            warn!(sandbox = %instance.external_id, "cleanup of a replaced sandbox failed: {err}");
+            warn!(sandbox = %instance.external_id, error = %err.with_causes(), "cleanup of a replaced sandbox failed");
         }
         if let Err(err) = context
             .release_lease(KUBERNETES_PROVIDER, &instance.external_id)
             .await
         {
-            warn!(sandbox = %instance.external_id, error = ?err, "lease release for a replaced sandbox failed");
+            warn!(sandbox = %instance.external_id, error = %err.with_causes(), "lease release for a replaced sandbox failed");
         }
         replacement.display_name = instance.display_name.clone();
         if let Some(metadata) = replacement.metadata.as_object_mut() {
@@ -1066,7 +1067,7 @@ impl SessionSandboxProvider for KubernetesSandboxProvider {
                 )
                 .await
                 {
-                    warn!(error = ?err, "isolated sandbox heartbeat failed");
+                    warn!(error = %err.with_causes(), "isolated sandbox heartbeat failed");
                 }
             }
         });

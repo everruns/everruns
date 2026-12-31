@@ -19,6 +19,7 @@
 //! there the session ACL travels as Browserless rejection patterns.
 
 use everruns_contracts::ToolResultImage;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::tool_context::ToolContext;
 use everruns_contracts::runtime::tools::{Tool, ToolExecutionResult};
 use everruns_contracts::runtime::truncation_info::{TruncationInfo, TruncationReason};
@@ -1040,7 +1041,7 @@ impl Tool for BrowserlessInteractTool {
                             if let Some(cookies) = data.get("__cookies").and_then(|v| v.as_array())
                                 && let Err(e) = save_cookies(context, cookies).await
                             {
-                                debug!("Failed to persist cookies: {e}");
+                                debug!(error = %e.with_causes(), "Failed to persist cookies");
                             }
                             if let Some(obj) = data.as_object_mut() {
                                 obj.remove("__cookies");

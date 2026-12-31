@@ -21,6 +21,7 @@ mod session_grants;
 #[path = "tests.rs"]
 mod tests;
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -213,7 +214,7 @@ impl PermissionsCapability {
 /// An unreadable config must not loosen anything: every permission then asks.
 fn config_or_ask(config: &Value) -> PermissionsConfig {
     PermissionsConfig::from_value(config).unwrap_or_else(|error| {
-        tracing::warn!(%error, "permissions: unreadable config; asking for everything");
+        tracing::warn!(error = %error.with_causes(), "permissions: unreadable config; asking for everything");
         PermissionsConfig {
             permissions: everruns_contracts::permissions::ask_for_everything(),
             notes: Vec::new(),

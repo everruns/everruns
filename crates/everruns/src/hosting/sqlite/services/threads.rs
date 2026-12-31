@@ -1,5 +1,6 @@
 //! Durable thread delivery and recovery in the existing SQLite authority.
 use super::*;
+use everruns_contracts::error_causes::WithCauses as _;
 
 impl SqliteHosting {
     /// Runs only while preparing this session's claimed epoch. Cleanup and the
@@ -412,7 +413,7 @@ impl HostedSessionRunner {
         let runner = self.clone();
         tokio::spawn(async move {
             if let Err(error) = runner.drain_thread(parent, thread).await {
-                tracing::warn!(%thread,%error,"hosted thread input remains pending");
+                tracing::warn!(%thread,error = %error.with_causes(),"hosted thread input remains pending");
             }
         });
         Ok(())

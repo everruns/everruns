@@ -30,6 +30,7 @@ use crate::storage::{
 };
 use anyhow::{Context, Result, bail};
 use everruns_contracts::error::AgentLoopError;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::{AgentId, EventId, PrincipalId, SessionId};
 use everruns_core::events::{EventData, INPUT_MESSAGE, OUTPUT_MESSAGE_COMPLETED};
 use everruns_core::{
@@ -358,7 +359,7 @@ impl EventService {
             Ok(Some(session)) => session.org_id,
             Ok(None) => return,
             Err(error) => {
-                tracing::warn!(session_id = %request.session_id, error = %error, "failed to load session for tool image offload; kept inline");
+                tracing::warn!(session_id = %request.session_id, error = %error.with_causes(), "failed to load session for tool image offload; kept inline");
                 return;
             }
         };

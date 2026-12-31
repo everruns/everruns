@@ -1,6 +1,7 @@
 //! Export deployment composition only to an authenticated plane operator.
 //! No tenant's credentials, actors, records or arbitrary tool calls are served.
 use super::*;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::capability_catalog::{CapabilityCatalog, CapabilityMapping};
 use serde_json::{Value, json};
 /// Hosted capabilities the server serves under their own ids.
@@ -156,7 +157,7 @@ pub(super) async fn download(
             Json(catalog).into_response()
         }
         Err(error) => {
-            tracing::warn!(%error,"runtime catalog is unavailable");
+            tracing::warn!(error = %error.with_causes(),"runtime catalog is unavailable");
             StatusCode::SERVICE_UNAVAILABLE.into_response()
         }
     }

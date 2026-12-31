@@ -49,6 +49,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::capabilities::injected::{
     InjectedCapabilityDefinition, injected_capability_id,
 };
@@ -136,7 +137,7 @@ impl InjectedCapabilities {
         self.registered_data_planes = match cp.db.dp_has_link_credentials().await {
             Ok(registered) => registered,
             Err(error) => {
-                tracing::error!(%error, "could not load data-plane trust");
+                tracing::error!(error = %error.with_causes(), "could not load data-plane trust");
                 false
             }
         };
@@ -207,7 +208,7 @@ fn trusted_from_env() -> Option<SessionTokenVerifier> {
         match linked_data_plane_verifier(&dp_key) {
             Ok(verifier) => trusted = Some(verifier),
             Err(error) => {
-                tracing::error!(error = %error, "injected capabilities: linked data plane key")
+                tracing::error!(error = %error.with_causes(), "injected capabilities: linked data plane key")
             }
         }
     }
@@ -218,7 +219,7 @@ fn trusted_from_env() -> Option<SessionTokenVerifier> {
         },
         Ok(None) => {}
         Err(error) => {
-            tracing::error!(error = %error, "injected capabilities: invalid trusted keys ignored");
+            tracing::error!(error = %error.with_causes(), "injected capabilities: invalid trusted keys ignored");
         }
     }
     trusted
@@ -522,7 +523,7 @@ async fn serve(
     let claims = match verified {
         Ok(claims) => claims,
         Err(error) => {
-            tracing::debug!(capability = %name, error = %error, "injected capability token refused");
+            tracing::debug!(capability = %name, error = %error.with_causes(), "injected capability token refused");
             return unauthorized();
         }
     };

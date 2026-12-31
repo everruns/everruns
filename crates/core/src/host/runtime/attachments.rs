@@ -2,6 +2,7 @@
 //! `crate::host::attachment_files`).
 
 use super::super::*;
+use everruns_contracts::error_causes::WithCauses as _;
 
 impl InProcessRuntime {
     /// Write a file into `session_id`'s files at `/attachments/<id>/<name>`,
@@ -21,7 +22,7 @@ impl InProcessRuntime {
             .resolved_execution_snapshot(session_id)
             .await
             .map_err(|error| {
-                tracing::warn!(%session_id, %error, "attachment: session not found");
+                tracing::warn!(%session_id, error = %error.with_causes(), "attachment: session not found");
                 "the session could not be found".to_string()
             })?;
         let files = everruns_contracts::runtime::mount_fs::scoped_prompt_file_store(

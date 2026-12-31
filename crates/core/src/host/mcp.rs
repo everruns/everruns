@@ -7,6 +7,7 @@
 //! when the crate is built with the `mcp-stdio` feature (off in hosted
 //! builds), and are otherwise skipped with a warning.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::{collections::HashMap, sync::Arc};
 
 use crate::capabilities::Capability;
@@ -277,7 +278,7 @@ async fn discover_once(
                     "server rejected credentials (HTTP {status}); reconnect to retry"
                 )))
             } else {
-                tracing::warn!(server = %name, %error,
+                tracing::warn!(server = %name, error = %error.with_causes(),
                     "scoped MCP discovery failed; retrying after a short cooldown");
                 Err(DiscoveryFailure::transient(error.to_string()))
             }
@@ -413,7 +414,7 @@ pub(crate) async fn discover_tool_definitions(
         Ok((catalog, _bytes)) => catalog,
         Err(error) => {
             tracing::error!(
-                %error,
+                error = %error.with_causes(),
                 max_tools = crate::mcp::MCP_SESSION_DISCOVERY_MAX_TOOLS,
                 max_bytes = crate::mcp::MCP_SESSION_DISCOVERY_MAX_BYTES,
                 "MCP session discovery exceeded aggregate bounds; exposing no MCP tools"
@@ -466,7 +467,7 @@ pub(crate) async fn discover_turn_tool_definitions(
     attach_server_search_metadata(&mut definitions, servers);
     if let Err(error) = validate_session_catalog(&definitions) {
         tracing::error!(
-            %error,
+            error = %error.with_causes(),
             tool_count = definitions.len(),
             max_tools = crate::mcp::MCP_SESSION_DISCOVERY_MAX_TOOLS,
             max_bytes = crate::mcp::MCP_SESSION_DISCOVERY_MAX_BYTES,

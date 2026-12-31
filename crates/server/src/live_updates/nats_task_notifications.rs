@@ -11,6 +11,7 @@
 // notifications to the broadcast channel (same as PG NOTIFY path).
 
 use anyhow::{Context, Result};
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::{RwLock, broadcast, mpsc};
@@ -148,7 +149,7 @@ impl NatsTaskNotificationBroadcaster {
             .await
         {
             warn!(
-                error = %e,
+                error = %e.with_causes(),
                 activity_type,
                 "Failed to publish task notification to NATS"
             );
@@ -180,7 +181,7 @@ impl NatsTaskNotificationBroadcaster {
             let mut subscription = match client.subscribe(subject.clone()).await {
                 Ok(sub) => sub,
                 Err(e) => {
-                    warn!(error = %e, "Failed to subscribe to NATS task notifications, retrying in 5s");
+                    warn!(error = %e.with_causes(), "Failed to subscribe to NATS task notifications, retrying in 5s");
                     tokio::select! {
                         _ = tokio::time::sleep(std::time::Duration::from_secs(5)) => continue,
                         _ = shutdown_rx.recv() => {

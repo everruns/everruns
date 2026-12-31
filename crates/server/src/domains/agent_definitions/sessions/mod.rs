@@ -19,6 +19,7 @@
 use everruns::hosting::SESSION_RUNTIME_VERSION;
 use everruns::hosting::spi::session_commands::SessionConfiguration;
 use everruns_contracts::CapabilityRef;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::model_spec::ModelSpec;
 use everruns_contracts::typed_id::SessionId;
 use serde_json::Value;
@@ -124,7 +125,7 @@ fn unresolved_agent(session_id: SessionId, error: anyhow::Error) -> anyhow::Resu
     if database_unavailable(&error) {
         return Err(error.context("resolve the session's Engine agent"));
     }
-    tracing::warn!(%error, %session_id, "session stays on the worker host");
+    tracing::warn!(error = %error.with_causes(), %session_id, "session stays on the worker host");
     Ok(EngineClaim::Legacy)
 }
 

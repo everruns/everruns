@@ -8,6 +8,7 @@ use crate::domains::agent_channels::record::{
 use crate::records::AgentChannelId;
 use crate::storage::StorageBackend;
 use crate::storage::encryption::EncryptionService;
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -54,7 +55,7 @@ pub fn decrypt_channel_config(
                 Ok(json) => json,
                 Err(err) => {
                     tracing::error!(
-                        error = %err,
+                        error = %err.with_causes(),
                         "Failed to decrypt channel_config; returning null instead of plaintext fallback"
                     );
                     return serde_json::Value::Null;
@@ -64,7 +65,7 @@ pub fn decrypt_channel_config(
                 Ok(val) => val,
                 Err(err) => {
                     tracing::error!(
-                        error = %err,
+                        error = %err.with_causes(),
                         "Failed to parse decrypted channel_config JSON; returning null"
                     );
                     serde_json::Value::Null
@@ -152,13 +153,13 @@ fn first_class_auth_value(
         let json = match encryption.decrypt_to_string(encrypted) {
             Ok(json) => json,
             Err(err) => {
-                tracing::error!(error = %err, "Failed to decrypt channel auth");
+                tracing::error!(error = %err.with_causes(), "Failed to decrypt channel auth");
                 return Some(serde_json::json!({"mode": "http_basic"}));
             }
         };
         return serde_json::from_str(&json)
             .map_err(|err| {
-                tracing::error!(error = %err, "Failed to parse decrypted channel auth JSON");
+                tracing::error!(error = %err.with_causes(), "Failed to parse decrypted channel auth JSON");
             })
             .ok()
             .or_else(|| Some(serde_json::json!({"mode": "http_basic"})));
@@ -172,7 +173,7 @@ pub fn decrypt_channel_auth(
 ) -> Option<ChannelAuthConfig> {
     first_class_auth_value(encryption, row).map(|value| {
         serde_json::from_value(value).unwrap_or_else(|err| {
-            tracing::error!(error = %err, "Failed to parse channel auth");
+            tracing::error!(error = %err.with_causes(), "Failed to parse channel auth");
             fail_closed_channel_auth()
         })
     })
@@ -185,7 +186,7 @@ fn fail_closed_channel_auth() -> ChannelAuthConfig {
 
 pub(crate) fn parse_legacy_channel_auth(value: serde_json::Value) -> ChannelAuthConfig {
     serde_json::from_value(value).unwrap_or_else(|err| {
-        tracing::error!(error = %err, "Failed to parse legacy channel auth");
+        tracing::error!(error = %err.with_causes(), "Failed to parse legacy channel auth");
         fail_closed_channel_auth()
     })
 }

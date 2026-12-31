@@ -1,4 +1,5 @@
 use super::*;
+use everruns_contracts::error_causes::WithCauses as _;
 
 // ============================================================================
 // DaytonaExecTool
@@ -128,7 +129,7 @@ impl Tool for DaytonaExecTool {
             loop {
                 debug!("Heartbeat: renewing Everruns sandbox lease during exec");
                 if let Err(e) = touch_sandbox_lease(&heartbeat_ctx, &heartbeat_state, None).await {
-                    warn!("Heartbeat lease renewal failed: {e:?}");
+                    warn!(error = %e.with_causes(), "Heartbeat lease renewal failed");
                 }
                 tokio::time::sleep(LEASE_HEARTBEAT_INTERVAL).await;
             }
@@ -512,10 +513,10 @@ impl DaytonaApiCallTool {
                 started_at: chrono::Utc::now().to_rfc3339(),
             };
             if let Err(e) = save_sandbox_state(context, &state).await {
-                warn!("Failed to save sandbox state from api_call: {e:?}");
+                warn!(error = %e.with_causes(), "Failed to save sandbox state from api_call");
             }
             if let Err(e) = touch_sandbox_lease(context, &state, display_name).await {
-                warn!("Failed to register sandbox lease from api_call: {e:?}");
+                warn!(error = %e.with_causes(), "Failed to register sandbox lease from api_call");
             }
             debug!(sandbox_id, "Tracked sandbox created via daytona_api_call");
         }
@@ -527,10 +528,10 @@ impl DaytonaApiCallTool {
                 .filter(|rest| !rest.contains('/'))
         {
             if let Err(e) = delete_sandbox_state(context, sandbox_id).await {
-                warn!("Failed to delete sandbox state from api_call: {e:?}");
+                warn!(error = %e.with_causes(), "Failed to delete sandbox state from api_call");
             }
             if let Err(e) = release_sandbox_lease(context, sandbox_id).await {
-                warn!("Failed to release sandbox lease from api_call: {e:?}");
+                warn!(error = %e.with_causes(), "Failed to release sandbox lease from api_call");
             }
             debug!(sandbox_id, "Tracked sandbox deletion via daytona_api_call");
         }

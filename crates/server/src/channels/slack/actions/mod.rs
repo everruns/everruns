@@ -11,6 +11,7 @@
 //! cannot grant access to a bot. Resolution checks the session organization,
 //! owning agent, channel type and liveness before decrypting credentials.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use crate::domains::agent_channels::record::{AgentChannel, ChannelType, SessionBinding};
@@ -382,7 +383,7 @@ impl SlackActionInvoker for DbSlackActionInvoker {
                             if let Err(storage_error) =
                                 self.db.observe_health_issue(observation).await
                             {
-                                tracing::warn!(%storage_error,"Could not persist Slack permission issue");
+                                tracing::warn!(error = %storage_error.with_causes(),"Could not persist Slack permission issue");
                             }
                         }
                         if error.code() == Some("missing_scope") {
@@ -516,7 +517,7 @@ pub async fn serve_rpc(
                 warn!(
                     session_id = %session_id,
                     org_id = req.org_id,
-                    error = %error,
+                    error = %error.with_causes(),
                     "Slack action failed"
                 );
             }

@@ -32,7 +32,7 @@ impl EventLog for PostgresWorkflowEventStore {
         .execute(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to create workflow");
+            error!(error = %e.with_causes(), "Failed to create workflow");
             StoreError::Database(e.to_string())
         })?;
 
@@ -51,7 +51,7 @@ impl EventLog for PostgresWorkflowEventStore {
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to get workflow status");
+            error!(error = %e.with_causes(), "Failed to get workflow status");
             StoreError::Database(e.to_string())
         })?
         .ok_or(StoreError::WorkflowNotFound(workflow_id))?;
@@ -73,7 +73,7 @@ impl EventLog for PostgresWorkflowEventStore {
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to get workflow info");
+            error!(error = %e.with_causes(), "Failed to get workflow info");
             StoreError::Database(e.to_string())
         })?
         .ok_or(StoreError::WorkflowNotFound(workflow_id))?;
@@ -167,7 +167,7 @@ impl EventLog for PostgresWorkflowEventStore {
         .fetch_all(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to load events");
+            error!(error = %e.with_causes(), "Failed to load events");
             StoreError::Database(e.to_string())
         })?;
 
@@ -203,7 +203,7 @@ impl EventLog for PostgresWorkflowEventStore {
         .fetch_one(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to count events");
+            error!(error = %e.with_causes(), "Failed to count events");
             StoreError::Database(e.to_string())
         })?;
 
@@ -232,7 +232,7 @@ impl EventLog for PostgresWorkflowEventStore {
         .fetch_one(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, after_sequence, "Failed to count events after sequence");
+            error!(error = %e.with_causes(), after_sequence, "Failed to count events after sequence");
             StoreError::Database(e.to_string())
         })?;
 
@@ -262,7 +262,7 @@ impl EventLog for PostgresWorkflowEventStore {
         .fetch_all(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, after_sequence, "Failed to load events after sequence");
+            error!(error = %e.with_causes(), after_sequence, "Failed to load events after sequence");
             StoreError::Database(e.to_string())
         })?;
 
@@ -299,7 +299,7 @@ impl EventLog for PostgresWorkflowEventStore {
         .execute(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to save snapshot");
+            error!(error = %e.with_causes(), "Failed to save snapshot");
             StoreError::Database(e.to_string())
         })?;
 
@@ -325,7 +325,7 @@ impl EventLog for PostgresWorkflowEventStore {
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to load latest snapshot");
+            error!(error = %e.with_causes(), "Failed to load latest snapshot");
             StoreError::Database(e.to_string())
         })?;
 
@@ -348,7 +348,7 @@ impl EventLog for PostgresWorkflowEventStore {
         .execute(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to delete snapshots");
+            error!(error = %e.with_causes(), "Failed to delete snapshots");
             StoreError::Database(e.to_string())
         })?;
 
@@ -400,7 +400,7 @@ impl EventLog for PostgresWorkflowEventStore {
             .execute(&self.pool)
             .await
             .map_err(|e| {
-                error!(error = %e, "Failed to update workflow status");
+                error!(error = %e.with_causes(), "Failed to update workflow status");
                 StoreError::Database(e.to_string())
             })?;
         } else {
@@ -424,7 +424,7 @@ impl EventLog for PostgresWorkflowEventStore {
             .execute(&self.pool)
             .await
             .map_err(|e| {
-                error!(error = %e, "Failed to update workflow status");
+                error!(error = %e.with_causes(), "Failed to update workflow status");
                 StoreError::Database(e.to_string())
             })?;
         }
@@ -466,7 +466,7 @@ impl EventLog for PostgresWorkflowEventStore {
         // Also cancels stale pending tasks in the same transaction.
         // Uses SELECT FOR UPDATE to prevent concurrent claims across replicas.
         let mut tx = begin_transaction(&self.pool).await.map_err(|e| {
-            error!(error = %e, "Failed to begin transaction");
+            error!(error = %e.with_causes(), "Failed to begin transaction");
             StoreError::Database(e.to_string())
         })?;
 
@@ -482,7 +482,7 @@ impl EventLog for PostgresWorkflowEventStore {
         .fetch_optional(&mut *tx)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to lock workflow for claim");
+            error!(error = %e.with_causes(), "Failed to lock workflow for claim");
             StoreError::Database(e.to_string())
         })?;
 
@@ -512,7 +512,7 @@ impl EventLog for PostgresWorkflowEventStore {
         .fetch_one(&mut *tx)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to check claimed workflow tasks");
+            error!(error = %e.with_causes(), "Failed to check claimed workflow tasks");
             StoreError::Database(e.to_string())
         })?;
 
@@ -537,7 +537,7 @@ impl EventLog for PostgresWorkflowEventStore {
         .execute(&mut *tx)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to update workflow to running");
+            error!(error = %e.with_causes(), "Failed to update workflow to running");
             StoreError::Database(e.to_string())
         })?;
 
@@ -553,12 +553,12 @@ impl EventLog for PostgresWorkflowEventStore {
         .execute(&mut *tx)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to cancel stale tasks during claim");
+            error!(error = %e.with_causes(), "Failed to cancel stale tasks during claim");
             StoreError::Database(e.to_string())
         })?;
 
         crate::commit_transaction(tx).await.map_err(|e| {
-            error!(error = %e, "Failed to commit workflow claim");
+            error!(error = %e.with_causes(), "Failed to commit workflow claim");
             StoreError::Database(e.to_string())
         })?;
 
@@ -581,7 +581,7 @@ impl EventLog for PostgresWorkflowEventStore {
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to cancel workflow");
+            error!(error = %e.with_causes(), "Failed to cancel workflow");
             StoreError::Database(e.to_string())
         })?;
 
@@ -601,7 +601,7 @@ impl EventLog for PostgresWorkflowEventStore {
         .execute(&self.pool)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to cancel workflow tasks");
+            error!(error = %e.with_causes(), "Failed to cancel workflow tasks");
             StoreError::Database(e.to_string())
         })?;
 
@@ -625,7 +625,7 @@ impl EventLog for PostgresWorkflowEventStore {
             .map_err(|e| StoreError::Serialization(e.to_string()))?;
 
         let mut tx = begin_transaction(&self.pool).await.map_err(|e| {
-            error!(error = %e, "Failed to begin transaction");
+            error!(error = %e.with_causes(), "Failed to begin transaction");
             StoreError::Database(e.to_string())
         })?;
 
@@ -645,7 +645,7 @@ impl EventLog for PostgresWorkflowEventStore {
         .fetch_optional(&mut *tx)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to mark workflow as continued");
+            error!(error = %e.with_causes(), "Failed to mark workflow as continued");
             StoreError::Database(e.to_string())
         })?;
 
@@ -659,7 +659,7 @@ impl EventLog for PostgresWorkflowEventStore {
             .execute(&mut *tx)
             .await
             .map_err(|e| {
-                error!(error = %e, "Failed to delete old events");
+                error!(error = %e.with_causes(), "Failed to delete old events");
                 StoreError::Database(e.to_string())
             })?;
 
@@ -669,7 +669,7 @@ impl EventLog for PostgresWorkflowEventStore {
             .execute(&mut *tx)
             .await
             .map_err(|e| {
-                error!(error = %e, "Failed to delete old snapshots");
+                error!(error = %e.with_causes(), "Failed to delete old snapshots");
                 StoreError::Database(e.to_string())
             })?;
 
@@ -686,7 +686,7 @@ impl EventLog for PostgresWorkflowEventStore {
         .execute(&mut *tx)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to create new workflow");
+            error!(error = %e.with_causes(), "Failed to create new workflow");
             StoreError::Database(e.to_string())
         })?;
 
@@ -702,7 +702,7 @@ impl EventLog for PostgresWorkflowEventStore {
         .execute(&mut *tx)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to write start event");
+            error!(error = %e.with_causes(), "Failed to write start event");
             StoreError::Database(e.to_string())
         })?;
 
@@ -718,12 +718,12 @@ impl EventLog for PostgresWorkflowEventStore {
         .execute(&mut *tx)
         .await
         .map_err(|e| {
-            error!(error = %e, "Failed to save snapshot");
+            error!(error = %e.with_causes(), "Failed to save snapshot");
             StoreError::Database(e.to_string())
         })?;
 
         crate::commit_transaction(tx).await.map_err(|e| {
-            error!(error = %e, "Failed to commit continue_as_new");
+            error!(error = %e.with_causes(), "Failed to commit continue_as_new");
             StoreError::Database(e.to_string())
         })?;
 

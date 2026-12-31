@@ -1,6 +1,7 @@
 //! Entity history in PostgreSQL. See `crate::storage::entity_changes`.
 
 use anyhow::Result;
+use everruns_contracts::error_causes::WithCauses as _;
 
 use super::Database;
 use crate::storage::entity_changes::{
@@ -158,7 +159,7 @@ impl Database {
             .enqueue_engine_agent_publish(row.org_id, agent, None, &row.entity_kind)
             .await
         {
-            tracing::warn!(%error, "engine agent publish not queued");
+            tracing::warn!(error = %error.with_causes(), "engine agent publish not queued");
         }
     }
 

@@ -3,6 +3,7 @@ use crate::domains::agent_channels::record::slack_channel::SlackChannelConfig;
 use crate::domains::agent_channels::record::slack_provisioning::SlackProvisioningError;
 use crate::domains::common::{CommandError, Ctx};
 use crate::storage::{UpdateAgentChannelRow, UpdateField};
+use everruns_contracts::error_causes::WithCauses as _;
 use uuid::Uuid;
 
 pub(crate) async fn remove_agent_apps(ctx: &Ctx, agent_id: Uuid) -> Result<(), CommandError> {
@@ -110,7 +111,7 @@ async fn remove_channel_app_locked(
             // Treat a previously removed app as success so retries can finish.
             Err(SlackProvisioningError::Rejected(code)) if code == "app_not_found" => {}
             Err(error) => {
-                tracing::warn!(channel_id, %error, "Could not remove managed Slack app");
+                tracing::warn!(channel_id, error = %error.with_causes(), "Could not remove managed Slack app");
                 return Err(CommandError::unavailable(
                     "Could not finish removing the agent from Slack. Some Slack apps may already be removed. Check the connected Slack workspace and retry.",
                 ));

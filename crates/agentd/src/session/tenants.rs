@@ -18,6 +18,7 @@
 //!   sessions, and the executor doesn't run one it was offered anyway (a
 //!   leader whose view is a poll older than the executor's).
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -142,7 +143,9 @@ impl Node {
                     self.tenants.heard_limits(tenants.limits);
                     self.sync_taps(tenants.taps).await;
                 }
-                Err(error) => tracing::debug!(shard = self.cfg.shard, %error, "tenants not read"),
+                Err(error) => {
+                    tracing::debug!(shard = self.cfg.shard, error = %error.with_causes(), "tenants not read")
+                }
             }
         }
     }

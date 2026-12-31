@@ -13,6 +13,7 @@
 //!   only when the org is active and not closed for spend, so neither
 //!   reopens what the other closed.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::time::Duration;
 
 use super::{ControlPlane, for_org, org_public};
@@ -23,7 +24,10 @@ const PASS: Duration = Duration::from_secs(15);
 pub async fn run(cp: ControlPlane) {
     loop {
         if let Err(error) = pass(&cp).await {
-            tracing::warn!(error = format!("{error:#}"), "spend gate pass failed");
+            tracing::warn!(
+                error = %error.with_causes(),
+                "spend gate pass failed"
+            );
         }
         tokio::time::sleep(PASS).await;
     }
@@ -36,7 +40,7 @@ pub async fn pass(cp: &ControlPlane) -> anyhow::Result<usize> {
         let exhausted = match super::allowances::cap_micros(cp, org_id).await {
             Ok(cap) => cap.is_some_and(|cap| cap <= 0),
             Err(error) => {
-                tracing::debug!(org_id, %error, "spend cap not read");
+                tracing::debug!(org_id, error = %error.with_causes(), "spend cap not read");
                 continue;
             }
         };

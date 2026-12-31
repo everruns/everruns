@@ -39,6 +39,7 @@
 //!   search driver) are pushed, so nothing else an org connection holds
 //!   reaches the data plane this way.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -73,7 +74,7 @@ pub async fn sync_owed(cp: &ControlPlane) -> anyhow::Result<usize> {
     let n = behind.len();
     for (org_id, _) in behind {
         if let Err(error) = settle(cp, org_id).await {
-            tracing::warn!(org_id, %error, "the data plane's org settings were not synced");
+            tracing::warn!(org_id, error = %error.with_causes(), "the data plane's org settings were not synced");
         }
     }
     Ok(n)
@@ -280,7 +281,7 @@ async fn setting(cp: &ControlPlane, org_id: i64, id: &str, value: Value) -> anyh
 pub async fn sync_logged(db: &Arc<StorageBackend>, org_id: i64) {
     let cp = ControlPlane::from_env(db.clone());
     if let Err(error) = sync(&cp, org_id).await {
-        tracing::warn!(org_id, %error, "the data plane's org settings were not synced");
+        tracing::warn!(org_id, error = %error.with_causes(), "the data plane's org settings were not synced");
     }
 }
 

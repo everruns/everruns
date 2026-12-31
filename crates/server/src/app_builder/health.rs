@@ -6,6 +6,7 @@ use crate::live_updates::event_delivery::EventDelivery;
 use crate::storage::{EncryptionService, StorageBackend};
 use axum::http::StatusCode;
 use axum::{Json, extract::State};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::host::HostComposition;
 use everruns_durable::WorkflowEventStore;
 use serde::Serialize;
@@ -136,7 +137,7 @@ pub(super) async fn start(
         Ok(0) => {}
         Ok(count) => tracing::info!(count, "Reaped interrupted agent health-check runs"),
         Err(error) => {
-            tracing::error!(%error, "Failed to reap interrupted agent health-check runs")
+            tracing::error!(error = %error.with_causes(), "Failed to reap interrupted agent health-check runs")
         }
     }
     // Every replica beats, so a doctor run on any of them sees all servers.

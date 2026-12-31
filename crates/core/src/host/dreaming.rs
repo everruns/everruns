@@ -11,6 +11,7 @@ use crate::{
     typed_id::SessionId,
 };
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::rt::utc_now;
 use std::sync::Arc;
 
@@ -489,7 +490,7 @@ async fn run_one<A: RuntimeHostAdapter>(
     let host = match RuntimeDreamingHost::new(adapter.clone(), org, session).await {
         Ok(h) => h,
         Err(e) => {
-            tracing::warn!(%e,"dreaming host unavailable");
+            tracing::warn!(error = %e.with_causes(),"dreaming host unavailable");
             postpone(store.as_ref(), org, session, false).await?;
             return Ok(false);
         }

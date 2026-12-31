@@ -144,7 +144,7 @@ pub async fn stream_durable_sse(
                         match $result {
                             Ok(v) => v,
                             Err(e) => {
-                                tracing::error!(error = %e, $msg);
+                                tracing::error!(error = %e.with_causes(), $msg);
                                 let new_state = StreamState {
                                     phase: StreamPhase::SendDisconnecting,
                                     disconnect_reason: DisconnectReason::Error,
@@ -404,7 +404,7 @@ pub async fn stream_workflow_sse(
         .get_workflow_extended(workflow_id)
         .await
         .map_err(|e| {
-            tracing::error!(workflow_id = %workflow_id, error = %e, "Failed to look up workflow");
+            tracing::error!(workflow_id = %workflow_id, error = %e.with_causes(), "Failed to look up workflow");
             StatusCode::INTERNAL_SERVER_ERROR
         })?
         .is_some();
@@ -501,7 +501,7 @@ pub async fn stream_workflow_sse(
                         match $result {
                             Ok(v) => v,
                             Err(e) => {
-                                tracing::error!(error = %e, $msg);
+                                tracing::error!(error = %e.with_causes(), $msg);
                                 let new_state = StreamState {
                                     phase: StreamPhase::SendDisconnecting,
                                     disconnect_reason: DisconnectReason::Error,

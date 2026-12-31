@@ -41,6 +41,7 @@ use crate::storage::{
     RoomMemoryEntryRow, RoomMemoryWrite, RoomMessageRow, RoomRow, StorageBackend,
 };
 use chrono::{DateTime, Duration, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -727,7 +728,7 @@ pub fn spawn_extraction(
     }
     tokio::spawn(async move {
         if let Err(error) = extract(&db, models.as_ref(), &room, &message).await {
-            tracing::info!(room_id = %room.id, message_id = %message.id, %error, "rooms: could not read a message for facts");
+            tracing::info!(room_id = %room.id, message_id = %message.id, error = %error.with_causes(), "rooms: could not read a message for facts");
         }
     });
 }

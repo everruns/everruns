@@ -2,6 +2,7 @@
 //! spawning model sees, and how one spawn's key is chosen.
 
 use super::subagents::SpawnSubagentAsAgentTool;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::ToolContext;
 use everruns_core::helper_models::{
     HelperModelPick, HelperModelPickedBy, HelperModelSettings, HelperModelTarget, SAME_HELPER_KEY,
@@ -142,7 +143,7 @@ pub(crate) async fn choose_helper_model(
             _ => None,
         },
         Err(error) => {
-            tracing::warn!(error = %error, "helper model auto pick failed; using same");
+            tracing::warn!(error = %error.with_causes(), "helper model auto pick failed; using same");
             None
         }
     };

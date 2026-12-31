@@ -18,6 +18,7 @@
 //!   a store recover each delivery once. A single-process store may ignore the
 //!   lease.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -263,12 +264,12 @@ pub(crate) async fn record_inbound(
         .record_input_target(channel, message, key, target)
         .await
     {
-        tracing::warn!(%session_id, %error, "channel: could not record an input's reply target");
+        tracing::warn!(%session_id, error = %error.with_causes(), "channel: could not record an input's reply target");
     }
     if let Some(key) = key
         && let Err(error) = store.link_message(channel, key, message).await
     {
-        tracing::warn!(%session_id, %error, "channel: could not link an inbound message");
+        tracing::warn!(%session_id, error = %error.with_causes(), "channel: could not link an inbound message");
     }
 }
 

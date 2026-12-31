@@ -5,6 +5,7 @@ use super::{LLM_PROVIDER_MANAGE, LLM_PROVIDER_VIEW};
 use crate::domains::common::*;
 use crate::domains::providers::record::Provider;
 use crate::kernel_imports::{contracts::provider::DriverId, contracts::provider::ProviderStatus};
+use everruns_contracts::error_causes::WithCauses as _;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -47,7 +48,7 @@ async fn provision_provider_models(ctx: &Ctx, provider: &Provider) {
             Ok(Ok(crate::domains::models::SyncResult::Failed { error })) => tracing::warn!(
                 org_id = ctx.org_id(),
                 provider_id = %provider.id,
-                %error,
+                error = %error.with_causes(),
                 "Provider rejected model discovery after a credential change (non-fatal)"
             ),
             Ok(Ok(result)) => tracing::info!(
@@ -59,7 +60,7 @@ async fn provision_provider_models(ctx: &Ctx, provider: &Provider) {
             Ok(Err(error)) => tracing::warn!(
                 org_id = ctx.org_id(),
                 provider_id = %provider.id,
-                %error,
+                error = %error.with_causes(),
                 "Model sync after provider credential change failed (non-fatal)"
             ),
             Err(_) => tracing::warn!(
@@ -86,7 +87,7 @@ async fn provision_provider_models(ctx: &Ctx, provider: &Provider) {
         tracing::warn!(
             org_id = ctx.org_id(),
             provider_id = %provider.id,
-            %error,
+            error = %error.with_causes(),
             "Intelligence bootstrap after provider credential change failed (non-fatal)"
         );
     }
@@ -434,7 +435,7 @@ impl Command for SyncProviderModels {
             tracing::warn!(
                 org_id = ctx.org_id(),
                 %provider_id,
-                %error,
+                error = %error.with_causes(),
                 "Intelligence bootstrap after model sync failed (non-fatal)"
             );
         }

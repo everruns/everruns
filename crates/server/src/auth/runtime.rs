@@ -6,6 +6,7 @@ use axum::{
     http::{header, request::Parts},
 };
 use base64::Engine;
+use everruns_contracts::error_causes::LogFault as _;
 use everruns_contracts::typed_id::ActorId;
 
 #[derive(Debug, Clone)]
@@ -32,6 +33,7 @@ impl RuntimeAccount {
         let user = db
             .get_actor(claims.org_id, id)
             .await
+            .log_fault("get actor")
             .map_err(|_| AuthError::internal("Runtime identity unavailable"))?
             .ok_or_else(|| AuthError::unauthorized("Runtime account unavailable"))?;
         if user.status != "active" || user.usage != "end_user" {
@@ -42,6 +44,7 @@ impl RuntimeAccount {
             if db
                 .application_participant_for_user(application.id, id)
                 .await
+                .log_fault("application participant for user")
                 .map_err(|_| AuthError::internal("Participant unavailable"))?
                 .is_some_and(|p| !p.active)
             {
@@ -50,6 +53,7 @@ impl RuntimeAccount {
             let row = db
                 .application(claims.org_id, application.id)
                 .await
+                .log_fault("get application")
                 .map_err(|_| AuthError::internal("Application unavailable"))?
                 .ok_or_else(|| AuthError::unauthorized("Application unavailable"))?;
             let config: crate::domains::applications::ApplicationConfig =
@@ -65,6 +69,7 @@ impl RuntimeAccount {
                     application.email.as_deref(),
                 )
                 .await
+                .log_fault("check application audience")
                 .map_err(|_| AuthError::internal("Application audience unavailable"))?
             {
                 return Err(AuthError::unauthorized("Application access revoked"));
@@ -72,6 +77,7 @@ impl RuntimeAccount {
             if !db
                 .list_actor_bindings(claims.org_id, id)
                 .await
+                .log_fault("list actor bindings")
                 .map_err(|_| AuthError::internal("Runtime identity unavailable"))?
                 .iter()
                 .any(|b| b.id == claims.binding_id)
@@ -89,6 +95,7 @@ impl RuntimeAccount {
         let channel = db
             .get_ingress_channel_by_public_id(&claims.channel_id)
             .await
+            .log_fault("get ingress channel by public id")
             .map_err(|_| AuthError::internal("Channel unavailable"))?
             .ok_or_else(|| AuthError::unauthorized("Runtime channel unavailable"))?;
         if channel.org_id != claims.org_id
@@ -103,6 +110,7 @@ impl RuntimeAccount {
         if db
             .application_for_channel(channel.channel_id)
             .await
+            .log_fault("application for channel")
             .map_err(|_| AuthError::internal("Application unavailable"))?
             .is_some()
         {
@@ -111,6 +119,7 @@ impl RuntimeAccount {
         if !db
             .list_actor_bindings(claims.org_id, id)
             .await
+            .log_fault("list actor bindings")
             .map_err(|_| AuthError::internal("Runtime identity unavailable"))?
             .iter()
             .any(|b| b.id == claims.binding_id)
@@ -294,6 +303,7 @@ where
         let user = db
             .default_actor(org.org_id, management.id)
             .await
+            .log_fault("default actor")
             .map_err(|_| AuthError::internal("Runtime identity unavailable"))?;
         Ok(Self {
             org_id: org.org_id,

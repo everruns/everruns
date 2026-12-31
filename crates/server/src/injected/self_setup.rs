@@ -8,6 +8,7 @@ use async_trait::async_trait;
 use everruns_capabilities::capabilities::self_setup::{
     Operation, SelfSetupCapability, SelfSetupExt, SelfSetupHost,
 };
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::{OrgId, SessionId};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -33,7 +34,7 @@ impl SelfSetupHost for Host {
             Ok(Answer::Value(value)) => Ok(value),
             Ok(Answer::Error { message, .. }) => Err(message),
             Err(error) => {
-                tracing::warn!(operation = operation.as_str(), %error, "self-setup failed");
+                tracing::warn!(operation = operation.as_str(), error = %error.with_causes(), "self-setup failed");
                 Err("Your setup is unavailable right now.".into())
             }
         }

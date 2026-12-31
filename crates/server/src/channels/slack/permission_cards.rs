@@ -14,6 +14,7 @@
 //! somebody is waiting on.
 
 use channelkit_slack::{SlackButton, SlackCard};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::execution_api::{ToolApprovalAnswer, ToolApprovalDecision};
 use everruns_contracts::permissions::{PermissionOption, PermissionScope};
 use everruns_contracts::runtime::channel::PermissionPrompt;
@@ -154,7 +155,7 @@ pub(crate) async fn answer(
     clicker: &str,
 ) -> Result<String, String> {
     let failed = |error: anyhow::Error| {
-        tracing::error!(%session, %error, "could not answer a permission request from Slack");
+        tracing::error!(%session, error = %error.with_causes(), "could not answer a permission request from Slack");
         "Something went wrong on our side. Try again, or answer in Everruns.".to_string()
     };
     let pool = state.db.pool();
@@ -245,7 +246,7 @@ fn refusal(error: ApprovalResolveError) -> String {
     match error {
         ApprovalResolveError::Invalid(reason) => reason,
         ApprovalResolveError::Internal(error) => {
-            tracing::error!(%error, "could not record a Slack permission answer");
+            tracing::error!(error = %error.with_causes(), "could not record a Slack permission answer");
             "Something went wrong on our side. Try again, or answer in Everruns.".into()
         }
         ApprovalResolveError::NotWaiting(_)

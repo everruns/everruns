@@ -17,6 +17,7 @@
 // intake commits the runnable mark with the input. A driven turn always holds
 // a lease, so a long turn is never a candidate however long it runs.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -57,7 +58,9 @@ pub fn sweep_job(db: Arc<StorageBackend>) -> ClusterJob {
                             );
                         }
                     }
-                    Err(error) => warn!(%error, "Stranded actor sweep failed"),
+                    Err(error) => {
+                        warn!(error = %error.with_causes(), "Stranded actor sweep failed")
+                    }
                 }
             })
         },

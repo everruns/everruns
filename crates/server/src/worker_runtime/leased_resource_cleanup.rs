@@ -10,6 +10,7 @@
 // lease refresh.
 
 use anyhow::Result;
+use everruns_contracts::error_causes::WithCauses as _;
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
@@ -142,7 +143,7 @@ pub async fn execute_cleanup_activity<A: WorkerAdapters>(
                         provider = %resource.provider,
                         resource_type = %resource.resource_type,
                         external_id = %resource.external_id,
-                        error = %error,
+                        error = %error.with_causes(),
                         "Leased resource cleanup failed; resource scheduled for retry"
                     );
                 } else {
@@ -151,7 +152,7 @@ pub async fn execute_cleanup_activity<A: WorkerAdapters>(
                         provider = %resource.provider,
                         resource_type = %resource.resource_type,
                         external_id = %resource.external_id,
-                        error = %error,
+                        error = %error.with_causes(),
                         "Leased resource cleanup skipped stale failure transition"
                     );
                 }

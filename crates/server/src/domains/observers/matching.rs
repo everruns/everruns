@@ -9,6 +9,7 @@
 //   it; the next idle pushes that out again (see enqueue_trace_scores).
 
 use chrono::{DateTime, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::{AgentId, HarnessId, TraceScoreId};
 use tracing::error;
 use uuid::Uuid;
@@ -94,7 +95,7 @@ pub fn plan_scores(
         ) {
             Ok(m) => m,
             Err(e) => {
-                error!(observer_id = %observer.public_id, error = %e, "Invalid observer match config");
+                error!(observer_id = %observer.public_id, error = %e.with_causes(), "Invalid observer match config");
                 continue;
             }
         };
@@ -110,7 +111,7 @@ pub fn plan_scores(
         ) {
             Ok(s) => s,
             Err(e) => {
-                error!(observer_id = %observer.public_id, error = %e, "Invalid observer scorers");
+                error!(observer_id = %observer.public_id, error = %e.with_causes(), "Invalid observer scorers");
                 continue;
             }
         };

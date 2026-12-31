@@ -21,6 +21,7 @@
 //! - The capability-rejection fallback's second provider call starts without
 //!   a prior stream: the recovery belongs to the step's first call.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 
 use crate::engine::durability::PartialStreamState;
@@ -98,7 +99,7 @@ impl ReasonAtom {
                 tracing::warn!(
                     session_id = %session_id,
                     turn_id = %context.turn_id,
-                    error = %error,
+                    error = %error.with_causes(),
                     "ReasonAtom: partial-stream store error; proceeding with normal execution"
                 );
                 return Ok(Recovery::Fresh);

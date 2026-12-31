@@ -40,6 +40,7 @@ use super::delegation_result::truncate_summary;
 use super::util::{get_subagent_delegate, require_str_nonblank};
 use super::{Capability, CapabilityLocalization, CapabilityStatus, RiskLevel};
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::tool_types::{ToolDefinition, ToolHints};
 use everruns_contracts::typed_id::{AgentId, SessionId};
 use everruns_core::background::{BackgroundProgress, ProgressStep, ProgressStepStatus};
@@ -666,7 +667,7 @@ async fn send_to_thread(
     let context = context.clone();
     tokio::spawn(async move {
         if let Err(error) = delegate.send_message(thread, &text).await {
-            tracing::warn!(%thread, %error, "coordination: message to thread failed");
+            tracing::warn!(%thread, error = %error.with_causes(), "coordination: message to thread failed");
             if let Some(registry) = context.session_task_registry.as_ref() {
                 let _ = registry
                     .update(

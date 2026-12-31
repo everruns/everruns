@@ -24,6 +24,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::{Extension, Json};
+use everruns_contracts::error_causes::WithCauses as _;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -258,14 +259,14 @@ async fn handle_slack_interactivity(
 
     let slack_config: SlackChannelConfig =
         serde_json::from_value(slack_channel.channel_config.clone()).map_err(|e| {
-            tracing::error!(ingress_id = %ingress_id, error = %e, "Invalid Slack channel config");
+            tracing::error!(ingress_id = %ingress_id, error = %e.with_causes(), "Invalid Slack channel config");
             ErrorResponse::new("Invalid Slack channel configuration")
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
         })?;
 
     // THREAT[TM-SLACK-001]: reject forged requests before parsing or provider discovery.
     verify_slack_signature(&headers, &body, &slack_config.signing_secret).map_err(|e| {
-        tracing::warn!(ingress_id = %ingress_id, error = %e, "Slack interactivity signature verification failed");
+        tracing::warn!(ingress_id = %ingress_id, error = %e.with_causes(), "Slack interactivity signature verification failed");
         ErrorResponse::new("Invalid signature").into_response(StatusCode::UNAUTHORIZED)
     })?;
 
@@ -377,7 +378,7 @@ pub(crate) async fn handle_socket_interaction(
     if let Err(error) =
         handle_block_action(state, ingress, slack_channel, slack_config, payload, None).await
     {
-        tracing::warn!(channel_id = %slack_channel.public_id, ?error, "Slack Socket Mode interaction failed");
+        tracing::warn!(channel_id = %slack_channel.public_id, status = %error.0, detail = ?error.1.detail, "Slack Socket Mode interaction failed");
     }
 }
 
@@ -488,7 +489,7 @@ async fn handle_block_action(
             return Ok(ack());
         }
         Err(error) => {
-            tracing::error!(ingress_id = %ingress_id, %error, "Failed to load session for Slack approval");
+            tracing::error!(ingress_id = %ingress_id, error = %error.with_causes(), "Failed to load session for Slack approval");
             return Err(ErrorResponse::new("Internal server error")
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR));
         }
@@ -549,7 +550,7 @@ async fn handle_block_action(
     )
         .await
         .map_err(|error| {
-            tracing::error!(ingress_id = %ingress_id, %session_id, %error, "Failed to claim Slack approval card");
+            tracing::error!(ingress_id = %ingress_id, %session_id, error = %error.with_causes(), "Failed to claim Slack approval card");
             ErrorResponse::new("Internal server error")
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
         })?;
@@ -576,7 +577,7 @@ async fn handle_block_action(
     )
     .await
     {
-        tracing::error!(ingress_id = %ingress_id, %session_id, %error, "Failed to record Slack approval decision");
+        tracing::error!(ingress_id = %ingress_id, %session_id, error = %error.with_causes(), "Failed to record Slack approval decision");
         return Err(ErrorResponse::new("Internal server error")
             .into_response(StatusCode::INTERNAL_SERVER_ERROR));
     }
@@ -596,7 +597,7 @@ async fn handle_block_action(
     )
     .await
     {
-        tracing::warn!(ingress_id = %ingress_id, %session_id, %error, "Failed to audit Slack approval click");
+        tracing::warn!(ingress_id = %ingress_id, %session_id, error = %error.with_causes(), "Failed to audit Slack approval click");
     }
 
     // Rewrite the card for clarity. Single-use enforcement is server-side, so
@@ -696,7 +697,7 @@ async fn handle_ui_action(
             return Ok(ack());
         }
         Err(error) => {
-            tracing::error!(ingress_id = %ingress_id, %error, "Failed to load session for Slack UI click");
+            tracing::error!(ingress_id = %ingress_id, error = %error.with_causes(), "Failed to load session for Slack UI click");
             return Err(ErrorResponse::new("Internal server error")
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR));
         }
@@ -736,7 +737,7 @@ async fn handle_ui_action(
     )
     .await
     {
-        tracing::error!(ingress_id = %ingress_id, %session_id, %error, "Failed to post Slack UI choice");
+        tracing::error!(ingress_id = %ingress_id, %session_id, error = %error.with_causes(), "Failed to post Slack UI choice");
         return Err(ErrorResponse::new("Internal server error")
             .into_response(StatusCode::INTERNAL_SERVER_ERROR));
     }

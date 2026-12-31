@@ -24,6 +24,7 @@
 //!   reputation, SSRF checks and per-org caps still apply meanwhile, and a
 //!   feed outage must not become an egress outage.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
@@ -177,11 +178,13 @@ impl DenyFeeds {
         let mut merged = HashSet::new();
         for source in &self.sources {
             match self.fetch(source, &mut merged).await {
-                Ok(count) => tracing::debug!(source = %source, count, "deny feed fetched"),
+                Ok(count) => {
+                    tracing::debug!(source = %source.with_causes(), count, "deny feed fetched")
+                }
                 Err(error) => {
                     tracing::warn!(
-                        source = %source,
-                        error = %error,
+                        source = %source.with_causes(),
+                        error = %error.with_causes(),
                         kept = self.len(),
                         "deny feed refresh failed; keeping the last list"
                     );
@@ -222,7 +225,7 @@ impl DenyFeeds {
         let before = into.len();
         for domain in text.lines().filter_map(parse_line) {
             if into.len() >= MAX_ENTRIES {
-                tracing::warn!(source = %source, max = MAX_ENTRIES, "deny feeds truncated at the entry cap");
+                tracing::warn!(source = %source.with_causes(), max = MAX_ENTRIES, "deny feeds truncated at the entry cap");
                 break;
             }
             into.insert(domain);

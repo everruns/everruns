@@ -2,6 +2,7 @@
 //!
 //! Manages concurrent task execution with backpressure and graceful shutdown.
 
+use crate::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -542,7 +543,7 @@ impl WorkerPool {
                                     if let Err(e) =
                                         store.fail_task_with_retry(task.id, &error, false).await
                                     {
-                                        error!(task_id = %task.id, "Failed to fail task: {}", e);
+                                        error!(task_id = %task.id, error = %e.with_causes(), "Failed to fail task");
                                     }
                                     continue;
                                 }
@@ -587,12 +588,12 @@ impl WorkerPool {
                                         if let Err(e) =
                                             store.complete_task(task_id, &worker_id, output).await
                                         {
-                                            error!(%task_id, "Failed to complete task: {}", e);
+                                            error!(%task_id, error = %e.with_causes(), "Failed to complete task");
                                         }
                                     }
                                     Err(error) => {
                                         if let Err(e) = store.fail_task(task_id, &error).await {
-                                            error!(%task_id, "Failed to fail task: {}", e);
+                                            error!(%task_id, error = %e.with_causes(), "Failed to fail task");
                                         }
                                     }
                                 }
@@ -657,7 +658,7 @@ impl WorkerPool {
                         // reflected. A failure is non-fatal: keep the prior value.
                         match store.get_capacity_snapshot().await {
                             Ok(snap) => *capacity_snapshot.write() = snap,
-                            Err(e) => debug!("Capacity snapshot refresh failed: {}", e),
+                            Err(e) => debug!(error = %e.with_causes(), "Capacity snapshot refresh failed"),
                         }
                     }
                     _ = shutdown_rx.changed() => {
@@ -776,7 +777,7 @@ async fn run_with_task_heartbeat(
             }
             _ = ticker.tick() => {
                 if let Err(e) = store.heartbeat_task(task_id, worker_id, None).await {
-                    debug!(%task_id, "Task heartbeat failed: {}", e);
+                    debug!(%task_id, error = %e.with_causes(), "Task heartbeat failed");
                 }
             }
         }

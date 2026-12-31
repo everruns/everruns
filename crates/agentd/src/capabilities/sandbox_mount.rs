@@ -26,6 +26,7 @@
 //! - The token is a file in the sandbox that `fsdmount` reads on every
 //!   request, never in a command's text; it is replaced before it expires.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::time::Duration;
 
 use everruns_capabilities::session_sandbox::{
@@ -365,7 +366,7 @@ impl Call<'_> {
                 tracing::warn!(
                     session = %self.context.session_id,
                     sandbox = %sandbox,
-                    ?error,
+                    error = %error.with_causes(),
                     "could not mount the session's files again"
                 );
                 Err(ToolExecutionResult::tool_error(

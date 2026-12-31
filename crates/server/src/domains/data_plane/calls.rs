@@ -31,6 +31,7 @@
 //! - Each call is counted by name and outcome
 //!   (`everruns_injected_calls_total`).
 
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::{MessageId, SessionId};
 
 use super::ControlPlane;
@@ -193,7 +194,7 @@ fn dispatch_after_recording<T>(
     dispatch: impl FnOnce() -> T,
 ) -> std::result::Result<T, Answer> {
     if let Err(error) = recorded {
-        tracing::warn!(call = call.name, %error, "could not record the turn's invocation");
+        tracing::warn!(call = call.name, error = %error.with_causes(), "could not record the turn's invocation");
         if call.name == ROLES || call.name == PERMISSIONS {
             return Err(Answer::Error {
                 kind: everruns_internal_protocol::proto::command_error::Kind::Unavailable as i32,

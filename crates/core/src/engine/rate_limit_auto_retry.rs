@@ -21,6 +21,7 @@ use crate::engine::llm_error_hook::{LlmErrorContext, LlmErrorHook, LlmErrorHookO
 use crate::engine::user_facing_error_codes;
 use crate::session_schedule::SessionSchedule;
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use rand::RngExt;
 
 /// Message injected by the retry continuation. Also the marker that tells the
@@ -67,7 +68,7 @@ impl LlmErrorHook for RateLimitAutoRetryHook {
             Err(error) => {
                 tracing::warn!(
                     session_id = %ctx.session_id,
-                    error = %error,
+                    error = %error.with_causes(),
                     "rate_limit_auto_retry: could not list schedules; not retrying"
                 );
                 return LlmErrorHookOutcome::noop();

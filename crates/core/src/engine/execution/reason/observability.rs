@@ -1,3 +1,4 @@
+use everruns_contracts::error_causes::WithCauses as _;
 use serde_json::json;
 use std::collections::{BTreeSet, HashMap};
 
@@ -395,7 +396,7 @@ pub(crate) async fn emit_capability_usage_snapshot(
     {
         tracing::warn!(
             session_id = %session_id,
-            error = %error,
+            error = %error.with_causes(),
             "ReasonAtom: failed to emit capability.usage event"
         );
     }

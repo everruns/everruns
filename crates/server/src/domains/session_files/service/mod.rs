@@ -1073,7 +1073,7 @@ impl WorkspaceFileService {
                         session_id = %session_id,
                         mount_path = %mount.path,
                         capability_id = %mount.capability_id,
-                        error = %e,
+                        error = %everruns_contracts::error_causes::WithCauses::with_causes(&e),
                         "Failed to apply capability mount"
                     );
                     result.errors.push(MountError {

@@ -9,6 +9,7 @@ use axum::{
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
 };
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::channel_driver::ChannelRequest;
 use everruns_core::channel::{InboundAttachment, InboundChannelEvent};
 
@@ -123,7 +124,7 @@ pub(crate) async fn resolve_slack_channel(
         )
         .await
         .map_err(|error| {
-            tracing::error!(channel_id, %error, "Failed to lookup Slack endpoint");
+            tracing::error!(channel_id, error = %error.with_causes(), "Failed to lookup Slack endpoint");
             ErrorResponse::new("Internal server error")
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
         })?
@@ -180,13 +181,13 @@ pub(crate) async fn handle_slack_event(
     };
     let slack_config: SlackChannelConfig =
         serde_json::from_value(slack_channel.channel_config.clone()).map_err(|e| {
-            tracing::error!(ingress_id = %ingress_id, error = %e, "Invalid Slack channel config");
+            tracing::error!(ingress_id = %ingress_id, error = %e.with_causes(), "Invalid Slack channel config");
             internal_error()
         })?;
     // THREAT[TM-SLACK-001]: verified here too, so a forged request is refused
     // with a 401 rather than acknowledged; the driver verifies again.
     verify_slack_signature(&headers, &body, &slack_config.signing_secret).map_err(|e| {
-        tracing::warn!(ingress_id = %ingress_id, error = %e, "Slack signature verification failed");
+        tracing::warn!(ingress_id = %ingress_id, error = %e.with_causes(), "Slack signature verification failed");
         ErrorResponse::new("Invalid signature").into_response(StatusCode::UNAUTHORIZED)
     })?;
     let envelope_type = serde_json::from_slice::<serde_json::Value>(&body)
@@ -226,7 +227,7 @@ pub(crate) async fn handle_slack_event(
             .try_handle(&resolved, &request)
             .await
             .map_err(|error| {
-                tracing::warn!(ingress_id = %ingress_id, %error, "Slack request failed");
+                tracing::warn!(ingress_id = %ingress_id, error = %error.with_causes(), "Slack request failed");
                 <(StatusCode, Json<ErrorResponse>)>::from(
                     crate::channels::host::channel_command_error(error),
                 )
@@ -250,7 +251,7 @@ pub(crate) async fn handle_slack_event(
             if !super::account_link::try_link_code(&state, org, &slack_config, &parsed).await
                 && let Err(error) = channels.host.try_handle(&resolved, &request).await
             {
-                tracing::warn!(ingress_id = %ingress_id, %error, "Failed to handle Slack event");
+                tracing::warn!(ingress_id = %ingress_id, error = %error.with_causes(), "Failed to handle Slack event");
             }
         });
         return Ok((StatusCode::OK, Json(ack_json())));
@@ -261,7 +262,7 @@ pub(crate) async fn handle_slack_event(
     // a non-200 would bring a redelivery storm for nothing a retry fixes.
     tokio::spawn(async move {
         if let Err(error) = channels.host.try_handle(&resolved, &request).await {
-            tracing::warn!(ingress_id = %ingress_id, %error, "Failed to handle Slack event");
+            tracing::warn!(ingress_id = %ingress_id, error = %error.with_causes(), "Failed to handle Slack event");
         }
     });
     Ok((StatusCode::OK, Json(ack_json())))

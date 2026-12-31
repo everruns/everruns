@@ -17,6 +17,7 @@
 pub mod reactions;
 pub(crate) mod work_chat;
 
+use everruns_contracts::error_causes::WithCauses as _;
 use reactions::{agent_api_add_reaction, agent_api_list_reactions, agent_api_remove_reaction};
 
 use axum::{
@@ -671,7 +672,9 @@ async fn get_session(state: &ChannelApiState, auth: Authorized, session_id: &str
         {
             Ok(sign_ins) if !sign_ins.is_empty() => view.sign_in_needed = Some(sign_ins),
             Ok(_) => {}
-            Err(err) => tracing::warn!(error = %err, "could not read the turn's sign-ins"),
+            Err(err) => {
+                tracing::warn!(error = %err.with_causes(), "could not read the turn's sign-ins")
+            }
         }
     }
     view.work = work.map(|report| match auth.caller.config.visibility {
@@ -1182,7 +1185,7 @@ pub async fn agent_api_answer_secret(
     };
     if let Err(err) = crate::domains::common::Command::execute(stored, &ctx).await {
         // The value is in the error's blast radius, so say nothing about it.
-        tracing::error!(error = %err, "Failed to store a Work Chat secret answer");
+        tracing::error!(error = %err.with_causes(), "Failed to store a Work Chat secret answer");
         return error(err.status(), "The secret could not be stored. Try again.");
     }
     let resolver = QuestionResolver {
@@ -1370,6 +1373,6 @@ fn not_found() -> Response {
 }
 
 fn internal_error(err: anyhow::Error) -> Response {
-    tracing::error!(error = %err, "Failed to handle agent execution API request");
+    tracing::error!(error = %err.with_causes(), "Failed to handle agent execution API request");
     error(StatusCode::INTERNAL_SERVER_ERROR, "Internal server error")
 }

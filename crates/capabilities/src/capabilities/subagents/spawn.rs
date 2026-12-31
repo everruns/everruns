@@ -1,4 +1,5 @@
 use super::*;
+use everruns_contracts::error_causes::WithCauses as _;
 
 // =============================================================================
 /// Unified delegation wrapper for the subagent target of `spawn_agent`.
@@ -698,7 +699,7 @@ async fn spawn_create_and_wait(
         {
             tracing::warn!(
                 tool_call_id,
-                error = %e,
+                error = %e.with_causes(),
                 "Failed to register child session in spawn handle; proceeding without durable reattach"
             );
         }
@@ -868,7 +869,7 @@ pub(super) async fn settle_subagent_outcome(
         // Best-effort: log but don't fail the tool execution.
         tracing::warn!(
             tool_call_id,
-            error = %e,
+            error = %e.with_causes(),
             "Failed to settle subagent spawn handle"
         );
     }
@@ -1035,7 +1036,7 @@ pub(super) fn spawn_background_watcher(
                         tracing::warn!(
                             subagent_name = name,
                             child_session_id = %child_id,
-                            ?error,
+                            error = %error.with_causes(),
                             "Background subagent settle failed; marking task failed"
                         );
                         finish_subagent_task(

@@ -87,7 +87,7 @@ impl ReasonAtom {
         {
             tracing::warn!(
                 session_id = %context.session_id,
-                error = %e,
+                error = %e.with_causes(),
                 "ReasonAtom: failed to emit reason.started event"
             );
         }
@@ -259,7 +259,7 @@ impl ReasonAtom {
                 {
                     tracing::warn!(
                         session_id = %context.session_id,
-                        error = %e,
+                        error = %e.with_causes(),
                         "ReasonAtom: failed to emit reason.completed event"
                     );
                 }
@@ -273,7 +273,7 @@ impl ReasonAtom {
                 tracing::warn!(
                     session_id = %context.session_id,
                     turn_id = %context.turn_id,
-                    error = %e,
+                    error = %e.with_causes(),
                     "ReasonAtom: LLM call failed"
                 );
 
@@ -356,7 +356,7 @@ impl ReasonAtom {
                     {
                         tracing::warn!(
                             session_id = %context.session_id,
-                            error = %emit_err,
+                            error = %emit_err.with_causes(),
                             "ReasonAtom: failed to emit output.message.completed event for error"
                         );
                     }
@@ -385,7 +385,7 @@ impl ReasonAtom {
                 {
                     tracing::warn!(
                         session_id = %context.session_id,
-                        error = %emit_err,
+                        error = %emit_err.with_causes(),
                         "ReasonAtom: failed to emit reason.completed event"
                     );
                 }

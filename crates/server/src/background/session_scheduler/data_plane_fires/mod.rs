@@ -14,6 +14,7 @@
 //! - An uncertain admission is retried under the same message id. Attempts
 //!   remain diagnostic: a lost reply must not retire a possibly admitted input.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use everruns_contracts::typed_id::{MessageId, SessionId};
@@ -37,7 +38,7 @@ pub(super) async fn sweep(db: &Arc<StorageBackend>) {
         ),
         Err(error) => everruns_core::report_repeated_failure!(
             error,
-            error = %format!("{error:#}"),
+            error = %error.with_causes(),
             "v2 schedule sweep failed"
         ),
     }
@@ -51,7 +52,7 @@ pub(super) async fn send(db: &Arc<StorageBackend>, channels: Option<&SchedulerCh
         Err(error) => {
             everruns_core::report_repeated_failure!(
                 error,
-                error = %format!("{error:#}"),
+                error = %error.with_causes(),
                 "v2 schedule fires not claimed"
             );
             return;
@@ -65,7 +66,7 @@ pub(super) async fn send(db: &Arc<StorageBackend>, channels: Option<&SchedulerCh
                     message_id = %fire.message_id,
                     session_id = %fire.session_id,
                     attempts = fire.attempts,
-                    error = %format!("{error:#}"),
+                    error = %error.with_causes(),
                     "v2 schedule fire not handed off; retained for retry"
                 );
                 continue;
@@ -74,7 +75,7 @@ pub(super) async fn send(db: &Arc<StorageBackend>, channels: Option<&SchedulerCh
         // A reply-bearing channel fire has already committed this marker
         // together with its pending delivery. Other paths owe no channel task.
         if let Err(error) = schedules::fire_sent(&cp, &fire.message_id, via).await {
-            tracing::warn!(message_id = %fire.message_id, %error, "v2 schedule fire not marked sent");
+            tracing::warn!(message_id = %fire.message_id, error = %error.with_causes(), "v2 schedule fire not marked sent");
         }
     }
 }

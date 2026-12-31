@@ -2,6 +2,7 @@ use crate::engine::capabilities::CapabilityRegistry;
 use crate::engine::error::AgentLoopError;
 use crate::engine::message::{RuntimeMessage, RuntimeMessageRole};
 use crate::engine::{ErrorDisclosure, user_facing_error_codes};
+use everruns_contracts::error_causes::WithCauses as _;
 
 use super::ExecutionContext;
 
@@ -37,7 +38,7 @@ pub(super) fn returned_to_turn_driver(error: &AgentLoopError, context: &Executio
             tracing::warn!(
                 session_id = %context.session_id,
                 turn_id = %context.turn_id,
-                error = %error,
+                error = %error.with_causes(),
                 "ReasonAtom: control-plane failure; the turn will be retried"
             );
             true

@@ -3,6 +3,7 @@ use crate::engine::event_emitter::EventEmitter;
 use crate::engine::events::EventRequest;
 use crate::engine::llm_retry::{RetryMetadata, is_transient_stream_error};
 use crate::engine::output_guardrail::{ArmedGuardrail, TrippedGuardrail, evaluate_guardrails};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::reasoning::ReasoningContentPart;
 use web_time::Instant;
 
@@ -14,7 +15,7 @@ pub(super) async fn restart(emitter: &dyn EventEmitter, started: &EventRequest, 
         return;
     }
     if let Err(error) = emitter.emit(started.clone()).await {
-        tracing::warn!(%error, "ReasonAtom: failed to announce a restarted stream");
+        tracing::warn!(error = %error.with_causes(), "ReasonAtom: failed to announce a restarted stream");
     }
 }
 

@@ -25,6 +25,7 @@ use crate::storage::connection_resolver::grant_health::{EXPIRY_WARNING, reason};
 use crate::storage::encryption::EncryptionService;
 use crate::storage::{DbConnectionResolver, GrantHealth, HealthIssueRow, StorageBackend};
 use chrono::Utc;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::ActorId;
 use std::sync::Arc;
 use std::time::Duration;
@@ -126,7 +127,7 @@ pub async fn sweep(db: &StorageBackend, encryption: &EncryptionService) -> anyho
         {
             Ok(health) => health,
             Err(error) => {
-                tracing::warn!(%error, connection_id = %row.id, "Could not read an MCP grant's health");
+                tracing::warn!(error = %error.with_causes(), connection_id = %row.id, "Could not read an MCP grant's health");
                 continue;
             }
         };
@@ -188,7 +189,7 @@ pub fn spawn_sweep(
     tokio::spawn(async move {
         loop {
             if let Err(error) = sweep(&db, &encryption).await {
-                tracing::warn!(%error, "MCP sign-in health sweep failed");
+                tracing::warn!(error = %error.with_causes(), "MCP sign-in health sweep failed");
             }
             let jitter = Uuid::new_v4().as_u128() % 61;
             tokio::time::sleep(SWEEP_INTERVAL + Duration::from_secs(jitter as u64)).await;

@@ -10,6 +10,7 @@ use axum::{
     routing::{delete, get},
 };
 use chrono::{Duration, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -111,7 +112,7 @@ async fn list_personal_access_tokens(
         .list_personal_access_tokens_for_user(user.id)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to list personal access tokens");
+            tracing::error!(error = %e.with_causes(), "Failed to list personal access tokens");
             AuthError::internal("Failed to list personal access tokens")
         })?;
 
@@ -185,9 +186,9 @@ async fn create_personal_access_token(
         .await
         .map_err(|e| {
             tracing::error!(
-                "Failed to count personal access tokens for user {}: {}",
-                user.id,
-                e
+                user_id = %user.id,
+                error = %e.with_causes(),
+                "Failed to count personal access tokens"
             );
             AuthError::internal("Failed to create personal access token")
         })?;
@@ -246,7 +247,7 @@ async fn create_personal_access_token(
         })
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to create personal access token");
+            tracing::error!(error = %e.with_causes(), "Failed to create personal access token");
             AuthError::internal("Failed to create personal access token")
         })?;
 
@@ -299,7 +300,7 @@ async fn delete_personal_access_token(
         .delete_personal_access_token(token_id, user.id)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to delete personal access token");
+            tracing::error!(error = %e.with_causes(), "Failed to delete personal access token");
             AuthError::internal("Failed to delete personal access token")
         })?;
 

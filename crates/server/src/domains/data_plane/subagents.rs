@@ -35,6 +35,7 @@
 //!   known foreign ownership is skipped, and durable dependencies retry.
 
 use everruns_contracts::dataplane::SubagentOrigin;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::{AgentId, HarnessId, SessionId};
 
 use super::ControlPlane;
@@ -170,7 +171,7 @@ pub async fn record(
     // resolved (no account for its provider) must not stall the feed: the
     // child then runs without one, as the shard started it.
     if let Err(error) = pin(cp, org_id, child, harness_id, agent_id, &parent_row).await {
-        tracing::warn!(org_id, session_id, %error, "a subagent's sandbox was not pinned");
+        tracing::warn!(org_id, session_id, error = %error.with_causes(), "a subagent's sandbox was not pinned");
     }
     Ok(())
 }
@@ -361,7 +362,7 @@ pub async fn authorize_creation(
         Err(error) => {
             // THREAT[TM-API-005]: a server-side diagnostic; the shard only
             // needs the decision.
-            tracing::error!(%error, org_id, %session, "Failed to resolve session owner");
+            tracing::error!(error = %error.with_causes(), org_id, %session, "Failed to resolve session owner");
             return Ok(refused(Kind::Forbidden, "Failed to resolve session owner"));
         }
     };

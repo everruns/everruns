@@ -14,6 +14,7 @@
 // for an unsupported operation. See `knowledge/integrations/a2a-channel.md`.
 
 use crate::domains::common::CommandErrorKind;
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use axum::{
@@ -1008,7 +1009,7 @@ async fn bound_task_session(
         Ok(Some(session)) if session_belongs_to_a2a_channel(&session, auth) => Ok(session),
         Ok(_) => Err(RpcRejection(-32001, "Task not found")),
         Err(err) => {
-            tracing::error!(error = %err, "A2A task lookup failed");
+            tracing::error!(error = %err.with_causes(), "A2A task lookup failed");
             Err(RpcRejection(-32603, "Internal error"))
         }
     }
@@ -1107,7 +1108,7 @@ async fn cancel_a2a_session_turn(
         Ok(true) => return Ok(()),
         Ok(false) => {}
         Err(err) => {
-            tracing::warn!(session_id = %session_id, error = %err, "A2A tasks/cancel: cancel failed");
+            tracing::warn!(session_id = %session_id, error = %err.with_causes(), "A2A tasks/cancel: cancel failed");
             return Err(err.into());
         }
     }
@@ -1144,7 +1145,7 @@ async fn cancel_a2a_session_turn(
         },
     );
     if let Err(err) = event_service.emit(cancelled_event).await {
-        tracing::warn!(session_id = %session_id, error = %err, "A2A tasks/cancel: emit turn.cancelled failed");
+        tracing::warn!(session_id = %session_id, error = %err.with_causes(), "A2A tasks/cancel: emit turn.cancelled failed");
     }
 
     let user_message_event = EventRequest::new(
@@ -1159,7 +1160,7 @@ async fn cancel_a2a_session_turn(
         }),
     );
     if let Err(err) = event_service.emit(user_message_event).await {
-        tracing::warn!(session_id = %session_id, error = %err, "A2A tasks/cancel: emit user message failed");
+        tracing::warn!(session_id = %session_id, error = %err.with_causes(), "A2A tasks/cancel: emit user message failed");
     }
 
     Ok(())
@@ -1353,7 +1354,7 @@ fn too_many_requests(message: &str) -> (StatusCode, Json<ErrorResponse>) {
 }
 
 fn internal_error(error: anyhow::Error) -> (StatusCode, Json<ErrorResponse>) {
-    tracing::error!(error = %error, "Failed to invoke ingress A2A");
+    tracing::error!(error = %error.with_causes(), "Failed to invoke ingress A2A");
     ErrorResponse::new("Internal server error".to_string())
         .into_response(StatusCode::INTERNAL_SERVER_ERROR)
 }

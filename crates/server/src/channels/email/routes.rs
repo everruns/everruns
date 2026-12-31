@@ -7,6 +7,7 @@ use super::{
 use crate::api::common::ErrorResponse;
 use crate::auth::middleware::{AuthState, ResolvedOrg};
 use axum::extract::{FromRef, FromRequestParts};
+use everruns_contracts::error_causes::WithCauses;
 struct EmailAdmin(ResolvedOrg);
 impl<S> FromRequestParts<S> for EmailAdmin
 where
@@ -54,8 +55,8 @@ fn bad(message: &str) -> ApiError {
 fn missing() -> ApiError {
     ErrorResponse::new("Inbox or message not found").into_response(StatusCode::NOT_FOUND)
 }
-fn internal(error: impl std::fmt::Display) -> ApiError {
-    tracing::error!(%error,"Email operation failed");
+fn internal<Kind>(error: impl WithCauses<Kind>) -> ApiError {
+    tracing::error!(error = %error.with_causes(),"Email operation failed");
     ErrorResponse::new("Email operation failed").into_response(StatusCode::INTERNAL_SERVER_ERROR)
 }
 fn queue(state: &AppState) -> EmailQueue {
@@ -374,7 +375,7 @@ async fn webhook(
             .ingest(org, inbox, &event)
             .await
             .map_err(|error| {
-                tracing::warn!(%inbox,%error,"Email intake refused");
+                tracing::warn!(%inbox,error = %error.with_causes(),"Email intake refused");
                 ErrorResponse::new("Email intake temporarily unavailable")
                     .into_response(StatusCode::SERVICE_UNAVAILABLE)
             })?;

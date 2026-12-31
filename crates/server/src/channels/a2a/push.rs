@@ -24,6 +24,7 @@
 //   retry drops that notification; a client can always fall back to
 //   `GetTask`.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -405,7 +406,7 @@ impl A2aPushListener {
             match self.request(config, &task) {
                 Ok(request) => self.deliver(config, request).await,
                 Err(err) => {
-                    tracing::warn!(error = %err, config_id = %config.config_id, "A2A push skipped");
+                    tracing::warn!(error = %err.with_causes(), config_id = %config.config_id, "A2A push skipped");
                 }
             }
         }
@@ -497,7 +498,7 @@ impl EventListener for A2aPushListener {
         let session_id = event.session_id;
         tokio::spawn(async move {
             if let Err(err) = listener.dispatch(session_id).await {
-                tracing::warn!(error = %err, session_id = %session_id, "A2A push dispatch failed");
+                tracing::warn!(error = %err.with_causes(), session_id = %session_id, "A2A push dispatch failed");
             }
         });
     }

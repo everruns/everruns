@@ -15,6 +15,7 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use everruns_contracts::error_causes::WithCauses as _;
 
 use crate::domains::evals::record::*;
 
@@ -174,10 +175,10 @@ async fn public_eval_run(
             StatusCode::NOT_FOUND,
             Json(ErrorResponse::new("Shared run not found")),
         )),
-        Err(_) => Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse::new("internal_error")),
-        )),
+        Err(error) => {
+            tracing::error!(error = %error.with_causes(), "Failed to resolve a shared eval run");
+            Err(ErrorResponse::internal_error())
+        }
     }
 }
 

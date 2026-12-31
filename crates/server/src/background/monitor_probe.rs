@@ -19,6 +19,7 @@ use crate::domains::common::Ctx;
 use crate::domains::session_tasks::queries::tool_context_for_ctx;
 use crate::storage::StorageBackend;
 use chrono::Utc;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::capabilities::Capability;
 use everruns_contracts::runtime::egress::{EgressScope, ScopedEgressService};
 use everruns_contracts::runtime::monitor_probe::{
@@ -176,7 +177,7 @@ pub(crate) async fn run_probe(
         .set_monitor_probe_state(session_id.uuid(), &task.id, serde_json::json!(state))
         .await
     {
-        tracing::warn!(task_id = %task.id, error = %error, "Failed to keep a monitor probe's state");
+        tracing::warn!(task_id = %task.id, error = %error.with_causes(), "Failed to keep a monitor probe's state");
     }
 
     let seen = truncate(&value.to_string(), 200);

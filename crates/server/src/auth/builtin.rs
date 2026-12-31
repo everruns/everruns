@@ -8,6 +8,7 @@
 use crate::domains::organizations::record::OrgMembership;
 use async_trait::async_trait;
 use axum::Router;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::OrgRole;
 use everruns_core::host::HostComposition;
 use moka::future::Cache;
@@ -208,7 +209,7 @@ impl BuiltinAuthBackend {
             .get_personal_access_token_by_hash(token_hash)
             .await
             .map_err(|e| {
-                tracing::error!(error = %e, "Failed to fetch personal access token");
+                tracing::error!(error = %e.with_causes(), "Failed to fetch personal access token");
                 AuthError::unavailable("Failed to validate personal access token")
             })?
             .ok_or_else(|| AuthError::unauthorized("Invalid personal access token"))?;
@@ -246,7 +247,7 @@ impl BuiltinAuthBackend {
             .get_user(token_row.user_id)
             .await
             .map_err(|e| {
-                tracing::error!(error = %e, "Failed to fetch user for personal access token");
+                tracing::error!(error = %e.with_causes(), "Failed to fetch user for personal access token");
                 AuthError::unavailable("Failed to validate personal access token")
             })?
             .ok_or_else(|| AuthError::unauthorized("User not found for personal access token"))?;
@@ -259,7 +260,7 @@ impl BuiltinAuthBackend {
             .list_user_organizations(user.id)
             .await
             .map_err(|e| {
-                tracing::error!(error = %e, "Failed to fetch orgs for personal access token user");
+                tracing::error!(error = %e.with_causes(), "Failed to fetch orgs for personal access token user");
                 AuthError::unavailable("Failed to validate personal access token")
             })?;
 
@@ -345,7 +346,7 @@ impl BuiltinAuthBackend {
         // Enforce subject user still exists. Deleted users must not remain authenticated
         // with previously issued JWTs until token expiry.
         let user = self.db.get_user(user_id).await.map_err(|e| {
-            tracing::error!(error = %e, "Failed to fetch JWT user");
+            tracing::error!(error = %e.with_causes(), "Failed to fetch JWT user");
             AuthError::unavailable("Failed to validate token user")
         })?;
         let Some(user) = user else {
@@ -358,7 +359,7 @@ impl BuiltinAuthBackend {
         let organizations = fetch_user_organizations(&self.db, user_id).await?;
 
         let roles: Vec<String> = serde_json::from_value(user.roles).map_err(|e| {
-            tracing::error!(user_id = %user_id, error = %e, "Failed to decode JWT user roles");
+            tracing::error!(user_id = %user_id, error = %e.with_causes(), "Failed to decode JWT user roles");
             AuthError::unauthorized("Failed to validate token user")
         })?;
         let is_platform_user = platform_user_from_roles(&roles);
@@ -388,7 +389,7 @@ impl AuthBackend for BuiltinAuthBackend {
         // `validate_access_token` rejects `mcp_access` tokens, so an MCP-scoped
         // token cannot authenticate the general `/api/*` surface (TM-MCP-006).
         let claims = self.jwt_service.validate_access_token(token).map_err(|e| {
-            tracing::debug!("JWT validation failed: {}", e);
+            tracing::debug!(error = %e.with_causes(), "JWT validation failed");
             AuthError::unauthorized("Invalid or expired token")
         })?;
 
@@ -409,7 +410,7 @@ impl AuthBackend for BuiltinAuthBackend {
             .jwt_service
             .validate_mcp_access_token(token, expected_resource)
             .map_err(|e| {
-                tracing::debug!("MCP JWT validation failed: {}", e);
+                tracing::debug!(error = %e.with_causes(), "MCP JWT validation failed");
                 AuthError::unauthorized("Invalid or expired MCP token")
             })?;
         // A token minted under a grant stops working once the user revokes
@@ -550,7 +551,7 @@ pub(super) async fn fetch_user_organizations(
     user_id: Uuid,
 ) -> Result<Vec<OrgMembership>, AuthError> {
     let org_rows = db.list_user_organizations(user_id).await.map_err(|e| {
-        tracing::error!(error = %e, "Failed to fetch user organizations");
+        tracing::error!(error = %e.with_causes(), "Failed to fetch user organizations");
         AuthError::unavailable("Failed to fetch organizations")
     })?;
 

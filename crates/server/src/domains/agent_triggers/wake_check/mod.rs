@@ -19,6 +19,7 @@
 //!   session was stopped) is posted after [`HAND_OFF_PATIENCE_MINUTES`]: a
 //!   fault must not hide an event.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use everruns_contracts::runtime::events::{EventData, WAKE_CHECKED, WakeCheckedData, WakeOutcome};
@@ -140,7 +141,7 @@ impl everruns_core::event_listeners::EventListener for WakeCheckListener {
 
     async fn on_event(&self, event: &Event) {
         if let Err(error) = record(&self.db, event).await {
-            tracing::warn!(session_id = %event.session_id, %error, "could not record a wake check");
+            tracing::warn!(session_id = %event.session_id, error = %error.with_causes(), "could not record a wake check");
         }
     }
 }
@@ -156,7 +157,7 @@ pub async fn hand_off(db: &Arc<StorageBackend>, host: ChannelHost<'_>) {
         Err(error) => {
             everruns_core::report_repeated_failure!(
                 error,
-                error = %format!("{error:#}"),
+                error = %error.with_causes(),
                 "checked trigger events not claimed"
             );
             return;
@@ -167,7 +168,7 @@ pub async fn hand_off(db: &Arc<StorageBackend>, host: ChannelHost<'_>) {
             let late = chrono::Utc::now() - row.created_at
                 > chrono::Duration::minutes(HAND_OFF_RETRY_MINUTES);
             if matches!(error.kind, CommandErrorKind::Internal(_)) && !late {
-                tracing::warn!(delivery_id = %row.id, %error, "checked trigger event not posted; retrying");
+                tracing::warn!(delivery_id = %row.id, error = %error.with_causes(), "checked trigger event not posted; retrying");
                 continue;
             }
             let reason = failure_reason(&error, row.trigger_id);
@@ -181,12 +182,12 @@ pub async fn hand_off(db: &Arc<StorageBackend>, host: ChannelHost<'_>) {
                 )
                 .await
             {
-                tracing::warn!(delivery_id = %row.id, %error, "failed hand-off not recorded");
+                tracing::warn!(delivery_id = %row.id, error = %error.with_causes(), "failed hand-off not recorded");
                 continue;
             }
         }
         if let Err(error) = db.end_trigger_hand_off(row.id).await {
-            tracing::warn!(delivery_id = %row.id, %error, "hand-off not closed");
+            tracing::warn!(delivery_id = %row.id, error = %error.with_causes(), "hand-off not closed");
         }
     }
 }

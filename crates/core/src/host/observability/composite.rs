@@ -6,6 +6,7 @@
 // event/listener contracts while the runtime fan-out behavior (task spawning,
 // failure containment, ordering) lives with the observability implementations.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use crate::EventListener;
@@ -109,7 +110,7 @@ impl EventListener for CompositeEventListener {
             if let Err(e) = handle.await {
                 tracing::error!(
                     listener = listener_name,
-                    error = %e,
+                    error = %e.with_causes(),
                     "EventListener panicked or was cancelled"
                 );
             }

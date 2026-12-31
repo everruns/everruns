@@ -71,8 +71,8 @@ use everruns_capabilities::capabilities::threads::{
 };
 use everruns_capabilities::{PlatformCreateSessionRequest, PlatformMessage};
 use everruns_contracts::error::{AgentLoopError, Result};
-use everruns_contracts::turn::TurnStopReason;
 use everruns_contracts::typed_id::{AgentId, HarnessId, SessionId};
+use everruns_contracts::{error_causes::WithCauses as _, turn::TurnStopReason};
 use everruns_core::conversation;
 use everruns_core::host::{
     EventHistory, EventHistoryReadLimit, EventHistoryReadRequest, EventReadLimit, EventReadRequest,
@@ -376,7 +376,7 @@ impl EngineHub {
                         break;
                     }
                     if let Err(error) = runner.recover_parent(parent).await {
-                        tracing::warn!(%parent,%error,"thread recovery failed");
+                        tracing::warn!(%parent,error = %error.with_causes(),"thread recovery failed");
                     }
                     everruns_contracts::rt::sleep(std::time::Duration::from_secs(2)).await;
                 }
@@ -459,7 +459,7 @@ impl TaskTransitionObserver for CoordinatorWaker {
             let session = match engine.resume(coordinator).await {
                 Ok(session) => session,
                 Err(error) => {
-                    tracing::warn!(%coordinator, %error, "threads: wake failed");
+                    tracing::warn!(%coordinator, error = %error.with_causes(), "threads: wake failed");
                     return;
                 }
             };
@@ -472,7 +472,7 @@ impl TaskTransitionObserver for CoordinatorWaker {
                 Ok(sent) => {
                     let _ = sent.wait().await;
                 }
-                Err(error) => tracing::warn!(%coordinator, %error, "threads: wake failed"),
+                Err(e) => tracing::warn!(%coordinator, error = %e.with_causes(), "wake failed"),
             }
         });
         Ok(())
@@ -744,7 +744,7 @@ impl EngineSessionRunner {
         let runner = self.clone();
         tokio::spawn(async move {
             if let Err(error) = runner.drain(thread).await {
-                tracing::warn!(%thread,%error,"thread input remains pending");
+                tracing::warn!(%thread,error = %error.with_causes(),"thread input remains pending");
             }
         });
     }
@@ -1053,7 +1053,7 @@ impl EngineSessionRunner {
         if let Err(error) =
             settle_thread_turn(self.registry.as_ref(), coordinator, thread, turn).await
         {
-            tracing::debug!(%thread, %error, "threads: thread turn settle failed");
+            tracing::debug!(%thread, error = %error.with_causes(), "threads: thread turn settle failed");
         }
     }
 

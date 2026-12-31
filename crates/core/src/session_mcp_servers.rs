@@ -14,6 +14,7 @@
 //! same key. The key prefix is reserved from the user-facing `kv_store` tool:
 //! a session actor that could write here would add any server it liked.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use serde::{Deserialize, Serialize};
 
 use crate::mcp_server::ScopedMcpServer;
@@ -111,7 +112,7 @@ pub async fn load_session_mcp_servers(
     let keys = match storage.list_keys(session_id).await {
         Ok(keys) => keys,
         Err(e) => {
-            tracing::warn!("failed to list session keys for session MCP servers: {e}");
+            tracing::warn!(error = %e.with_causes(), "failed to list session keys for session MCP servers");
             return Vec::new();
         }
     };
@@ -124,11 +125,13 @@ pub async fn load_session_mcp_servers(
             Ok(Some(raw)) => match serde_json::from_str::<SessionMcpServer>(&raw) {
                 Ok(record) => records.push(record),
                 Err(e) => {
-                    tracing::warn!(key = %info.key, "skipping malformed session MCP server: {e}")
+                    tracing::warn!(key = %info.key, error = %e.with_causes(), "skipping malformed session MCP server")
                 }
             },
             Ok(None) => {}
-            Err(e) => tracing::warn!(key = %info.key, "failed to read session MCP server: {e}"),
+            Err(e) => {
+                tracing::warn!(key = %info.key, error = %e.with_causes(), "failed to read session MCP server")
+            }
         }
     }
     records

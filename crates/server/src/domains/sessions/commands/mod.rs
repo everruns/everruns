@@ -14,6 +14,7 @@ use crate::domains::users::PrincipalService;
 use crate::storage::backend::MAX_SESSION_PARTICIPANT_HISTORY;
 use chrono::{DateTime, Utc};
 use everruns_capabilities::capabilities::session_title_updated_event;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::provider::DriverId;
 use everruns_contracts::typed_id::{AgentId, MessageId, SessionParticipantId, TurnId};
 use everruns_core::RuntimeMessage;
@@ -990,7 +991,7 @@ impl Command for CancelSession {
         let recorded_by_worker = match q::runner(ctx)?.cancel(session_id).await {
             Ok(recorded_by_worker) => recorded_by_worker,
             Err(error) => {
-                tracing::error!(session_id = %session_id, error = %error, "Failed to cancel the session's turn");
+                tracing::error!(session_id = %session_id, error = %error.with_causes(), "Failed to cancel the session's turn");
                 // An unacknowledged request does not transfer terminal-event
                 // ownership: the worker may still complete the turn.
                 return Err(CommandError::internal(anyhow::anyhow!(
@@ -1023,7 +1024,7 @@ impl Command for CancelSession {
             .update_status(&ctx.caller, session_id.uuid(), "idle".to_string())
             .await
         {
-            tracing::warn!(session_id = %session_id, error = %error, "Failed to set session idle after cancel");
+            tracing::warn!(session_id = %session_id, error = %error.with_causes(), "Failed to set session idle after cancel");
         }
 
         Ok(CancelTurnResponse {
@@ -1051,7 +1052,7 @@ pub(crate) async fn record_cancel_without_turn(
     let open_turn = match db.find_open_turn_started(session_id).await {
         Ok(data) => data.and_then(|data| serde_json::from_value::<TurnStartedData>(data).ok()),
         Err(error) => {
-            tracing::warn!(session_id = %session_id, error = %error, "Failed to read the running turn");
+            tracing::warn!(session_id = %session_id, error = %error.with_causes(), "Failed to read the running turn");
             None
         }
     };
@@ -1070,7 +1071,7 @@ pub(crate) async fn record_cancel_without_turn(
         },
     );
     if let Err(error) = event_service.emit(cancelled_event).await {
-        tracing::warn!(session_id = %session_id, error = %error, "Failed to emit turn.cancelled event");
+        tracing::warn!(session_id = %session_id, error = %error.with_causes(), "Failed to emit turn.cancelled event");
     }
 
     let user_message_event = EventRequest::new(
@@ -1087,7 +1088,7 @@ pub(crate) async fn record_cancel_without_turn(
         }),
     );
     if let Err(error) = event_service.emit(user_message_event).await {
-        tracing::warn!(session_id = %session_id, error = %error, "Failed to emit user cancellation message");
+        tracing::warn!(session_id = %session_id, error = %error.with_causes(), "Failed to emit user cancellation message");
     }
 
     // EVE-708: emit the `session.idled` lifecycle event for parity with the
@@ -1102,6 +1103,6 @@ pub(crate) async fn record_cancel_without_turn(
         },
     );
     if let Err(error) = event_service.emit(idled_event).await {
-        tracing::warn!(session_id = %session_id, error = %error, "Failed to emit session.idled event");
+        tracing::warn!(session_id = %session_id, error = %error.with_causes(), "Failed to emit session.idled event");
     }
 }

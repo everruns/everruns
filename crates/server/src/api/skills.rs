@@ -18,6 +18,7 @@ use axum::{
     routing::{get, post},
 };
 use axum_extra::extract::Multipart;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::{
     Caller, ResourceConfigResponse, SkillValidationResult, evaluate_policies_with,
     validate_skill_md,
@@ -178,7 +179,7 @@ pub async fn upload_skill(
                 {
                     ErrorResponse::new(msg).into_response(StatusCode::UNPROCESSABLE_ENTITY)
                 } else {
-                    tracing::error!(error = %e, "Failed to upload skill");
+                    tracing::error!(error = %e.with_causes(), "Failed to upload skill");
                     ErrorResponse::internal_error()
                 }
             })?;

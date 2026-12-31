@@ -13,6 +13,7 @@ use super::braintrust_delivery::{
 };
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use rand::RngExt;
 use reqwest::Client;
 use serde::Serialize;
@@ -214,7 +215,7 @@ impl BraintrustListener {
             Ok(listener) => Some(listener),
             Err(err) => {
                 warn!(
-                    error = %err,
+                    error = %err.with_causes(),
                     "Failed to build Braintrust HTTP client; Braintrust integration disabled"
                 );
                 None
@@ -411,7 +412,7 @@ impl BraintrustListener {
             self.state.dropped_events.fetch_add(1, Ordering::Relaxed);
             warn!(
                 dropped_events = self.state.dropped_events.load(Ordering::Relaxed),
-                error = %error,
+                error = %error.with_causes(),
                 "Dropping Braintrust event because the delivery queue is full"
             );
         }

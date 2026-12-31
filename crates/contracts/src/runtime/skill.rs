@@ -3,6 +3,7 @@
 //! Skills contain instructions with optional scripts, references, and assets.
 //! Persisted skill records and their lifecycle live in the server.
 
+use crate::error_causes::WithCauses as _;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -162,7 +163,7 @@ pub fn parse_skill_md(content: &str) -> Result<ParsedSkillMd, Vec<String>> {
         Err(strict_err) => match try_lenient_yaml_parse(&frontmatter_str) {
             Ok(fm) => {
                 warn!(
-                    strict_error = %strict_err,
+                    strict_error = %strict_err.with_causes(),
                     "SKILL.md YAML frontmatter required lenient parsing; skill authors should fix their YAML."
                 );
                 fm

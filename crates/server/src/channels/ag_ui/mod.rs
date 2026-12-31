@@ -11,6 +11,7 @@
 // instead of bypassing the durable runtime. This keeps ingress-channel behavior
 // aligned with normal sessions and preserves streaming parity.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::sync::Arc;
@@ -1104,7 +1105,7 @@ fn translate_event(
                 );
             }
             Err(err) => {
-                tracing::warn!(error = %err, "AG-UI: unreadable tool.call_requested data");
+                tracing::warn!(error = %err.with_causes(), "AG-UI: unreadable tool.call_requested data");
                 projector.fail(public_run_error_event(PublicError::fallback()));
             }
         }
@@ -1165,7 +1166,7 @@ fn resume_error_response(error: ResumeError) -> Response {
 }
 
 fn internal_error(err: anyhow::Error) -> Response {
-    tracing::error!(error = %err, "AG-UI route failed");
+    tracing::error!(error = %err.with_causes(), "AG-UI route failed");
     ErrorResponse::new("Internal server error".to_string())
         .into_response(StatusCode::INTERNAL_SERVER_ERROR)
         .into_response()

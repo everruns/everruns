@@ -21,6 +21,7 @@
 
 use crate::background::cluster_jobs::{ClusterTask, FallibleFuture};
 use crate::worker_link::direct_worker_adapters::DirectWorkerAdapters;
+use everruns_contracts::error_causes::WithCauses as _;
 
 /// One fallible cluster task per control plane activity
 /// (`crate::worker_runtime::activities::CONTROL_PLANE`).
@@ -39,7 +40,7 @@ pub fn tasks(adapters: DirectWorkerAdapters) -> Vec<ClusterTask> {
                                 task_id = %task.id,
                                 activity_type = %task.activity_type,
                                 attempt = task.attempt,
-                                error = %format!("{error:#}"),
+                                error = %error.with_causes(),
                                 "Control plane activity failed"
                             );
                             format!(

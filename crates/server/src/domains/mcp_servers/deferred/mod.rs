@@ -17,6 +17,7 @@
 // The record lives in session storage, not process memory, so every worker
 // sees it. Design of record: knowledge/execution/cache-stable-tool-changes.md.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -202,7 +203,7 @@ async fn build_turn_mcp_tool_definitions_inner(
                     .set_value(session_id, DISCOVERY_STATUS_KV_KEY, &value)
                     .await
             {
-                tracing::warn!(%error, "Failed to record MCP discovery readiness");
+                tracing::warn!(error = %error.with_causes(), "Failed to record MCP discovery readiness");
             }
         } else if let Err(error) = storage
             .delete_value(session_id, DISCOVERY_STATUS_KV_KEY)
@@ -210,7 +211,7 @@ async fn build_turn_mcp_tool_definitions_inner(
         {
             // A blocking turn supersedes snapshots from a previously enabled
             // readiness budget; otherwise old pending/failed badges persist.
-            tracing::warn!(%error, "Failed to clear disabled MCP discovery readiness");
+            tracing::warn!(error = %error.with_causes(), "Failed to clear disabled MCP discovery readiness");
         }
     }
     let mut metadata_servers = servers.clone();
@@ -319,7 +320,7 @@ async fn keep_last_listed_tools(
                 }
                 Ok(None) => continue,
                 Err(error) => {
-                    tracing::warn!(server_name = %name, %error, "Failed to read last listed MCP tools");
+                    tracing::warn!(server_name = %name, error = %error.with_causes(), "Failed to read last listed MCP tools");
                     continue;
                 }
             };
@@ -360,7 +361,7 @@ async fn keep_last_listed_tools(
                 written.insert(memo_key, hash);
             }
             Err(error) => {
-                tracing::warn!(server_name = %name, %error, "Failed to record listed MCP tools");
+                tracing::warn!(server_name = %name, error = %error.with_causes(), "Failed to record listed MCP tools");
             }
         }
     }

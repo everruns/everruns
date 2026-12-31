@@ -1,6 +1,7 @@
 //! Private tools for the GitHub Scout blueprint.
 
 use async_trait::async_trait;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::tool_context::ToolContext;
 use everruns_contracts::runtime::tool_output_sanitizer::{
     READ_FILE_DEFAULT_LIMIT, build_text_read_file_result, parse_read_file_window_args,
@@ -45,7 +46,7 @@ pub(crate) async fn get_github_token(
             // Saying "connect GitHub" here sent agents working around a
             // platform outage on 2026-12-22; report the outage instead.
             Err(e) => {
-                debug!("GitHub connection resolver failed: {e}");
+                debug!(error = %e.with_causes(), "GitHub connection resolver failed");
                 return Err(ToolExecutionResult::service_unreachable("GitHub"));
             }
         }
@@ -60,7 +61,7 @@ pub(crate) async fn get_github_token(
             Ok(_) => {}
             Err(e) => {
                 error!(
-                    "Failed to read {GITHUB_TOKEN_SECRET} session secret for {}: {e}",
+                    error = %e.with_causes(), "Failed to read {GITHUB_TOKEN_SECRET} session secret for {}",
                     context.session_id
                 );
                 return Err(ToolExecutionResult::internal_error_msg(

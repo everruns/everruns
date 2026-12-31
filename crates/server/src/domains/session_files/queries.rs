@@ -1,5 +1,6 @@
 use crate::domains::common::{CommandError, Ctx};
 use crate::domains::session_files::WorkspaceFileService;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::SessionId;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -279,7 +280,7 @@ pub fn classify_storage(error: anyhow::Error) -> CommandError {
     if let Some(too_large) = error.downcast_ref::<crate::storage::FileTooLargeToLoad>() {
         return CommandError::unprocessable(too_large.to_string());
     }
-    tracing::error!("Session file domain error: {error}");
+    tracing::error!(error = %error.with_causes(), "Session file domain error");
     CommandError::internal(error)
 }
 

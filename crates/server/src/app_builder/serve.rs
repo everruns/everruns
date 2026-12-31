@@ -26,6 +26,7 @@
 
 use anyhow::{Context, Result};
 use axum::Router;
+use everruns_contracts::error_causes::WithCauses as _;
 use std::net::SocketAddr;
 use std::sync::Mutex;
 
@@ -146,7 +147,7 @@ async fn serve_on(
                     && !msg.contains("reset by peer")
                     && !msg.contains("broken pipe")
                 {
-                    tracing::debug!(error = %err, "HTTP connection error");
+                    tracing::debug!(error = %err.with_causes(), "HTTP connection error");
                 }
             }
         });

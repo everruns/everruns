@@ -18,6 +18,7 @@
 use crate::domains::sessions::limits::OrgCaps;
 use crate::storage::StorageBackend;
 use chrono::Utc;
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -48,7 +49,7 @@ pub fn copy(status: &str) -> (String, String) {
 pub fn record_limit_reached(db: Arc<StorageBackend>, org_id: i64) {
     tokio::spawn(async move {
         if let Err(error) = observe(&db, org_id, "open").await {
-            tracing::warn!(%error, org_id, "failed to record the active-turn limit health issue");
+            tracing::warn!(error = %error.with_causes(), org_id, "failed to record the active-turn limit health issue");
         }
     });
 }
@@ -86,11 +87,13 @@ pub fn spawn_sweep(db: Arc<StorageBackend>) -> tokio::task::JoinHandle<()> {
                     let caps = OrgCaps::from_env();
                     for org_id in orgs {
                         if let Err(error) = recheck(&db, org_id, caps).await {
-                            tracing::warn!(%error, org_id, "active-turn limit recheck failed");
+                            tracing::warn!(error = %error.with_causes(), org_id, "active-turn limit recheck failed");
                         }
                     }
                 }
-                Err(error) => tracing::warn!(%error, "active-turn limit sweep failed"),
+                Err(error) => {
+                    tracing::warn!(error = %error.with_causes(), "active-turn limit sweep failed")
+                }
             }
             tokio::time::sleep(SWEEP_INTERVAL).await;
         }

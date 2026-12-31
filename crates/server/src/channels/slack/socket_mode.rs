@@ -18,6 +18,7 @@
 //! channels set to Socket Mode, so publishing, pausing, deleting a channel or
 //! changing its token starts or stops its socket without a restart.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::time::Duration;
@@ -63,7 +64,9 @@ async fn supervise(state: SlackState) {
     loop {
         match wanted(&state).await {
             Ok(wanted) => reconcile(&state, &mut running, wanted),
-            Err(error) => tracing::warn!(%error, "Slack Socket Mode: listing channels failed"),
+            Err(error) => {
+                tracing::warn!(error = %error.with_causes(), "Slack Socket Mode: listing channels failed")
+            }
         }
         tokio::time::sleep(RECONCILE_EVERY).await;
     }
@@ -174,7 +177,7 @@ async fn hold(state: SlackState, channel_id: String, token: String) {
                 tokio::time::sleep(BACKOFF_AUTH).await;
             }
             Err(error) => {
-                tracing::warn!(channel_id, %error, "Slack Socket Mode: connection failed; retrying");
+                tracing::warn!(channel_id, error = %error.with_causes(), "Slack Socket Mode: connection failed; retrying");
                 tokio::time::sleep(backoff).await;
                 backoff = (backoff * 2).min(BACKOFF_MAX);
             }
@@ -327,7 +330,7 @@ async fn record_connected(state: SlackState, channel_id: String) {
     )
     .await
     {
-        tracing::warn!(channel_id = %channel.public_id, %error, "Failed to record Slack Socket Mode connection");
+        tracing::warn!(channel_id = %channel.public_id, error = %error.with_causes(), "Failed to record Slack Socket Mode connection");
     }
 }
 
@@ -374,7 +377,7 @@ async fn dispatch(state: SlackState, channel_id: String, envelope: Envelope) {
                 body: json!({"type": envelope.kind, "envelope_id": envelope.envelope_id, "payload": envelope.payload}).to_string().into_bytes(),
             };
             if let Err(error) = channels.host.try_handle(&resolved, &request).await {
-                tracing::warn!(channel_id, %error, "Failed to handle Slack Socket Mode event");
+                tracing::warn!(channel_id, error = %error.with_causes(), "Failed to handle Slack Socket Mode event");
             }
         }
         "interactive" => {

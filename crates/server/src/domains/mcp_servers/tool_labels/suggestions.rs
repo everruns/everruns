@@ -11,6 +11,7 @@
 // here, so personal providers fail closed and usage goes to the structured
 // log (THREAT[TM-LLM-049]). Every other org uses the deployment's service.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -65,7 +66,7 @@ pub(super) async fn rate(
             })
         }
         Err(error) => {
-            tracing::debug!(%error, tool = %tool.name, "MCP tool label suggestion unavailable");
+            tracing::debug!(error = %error.with_causes(), tool = %tool.name, "MCP tool label suggestion unavailable");
             None
         }
     }

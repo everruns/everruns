@@ -75,6 +75,7 @@
 // not run the call when that store fails. Safe calls (pure, idempotent) keep
 // the queued start: resume runs them again either way.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -278,11 +279,11 @@ impl WriteBehind {
                     Err(error) => error,
                 };
                 if !retryable(&error) || tokio::time::Instant::now() + backoff > deadline {
-                    tracing::warn!(count = batch.len(), error = %error, "queued event store failed; the turn stops");
+                    tracing::warn!(count = batch.len(), error = %error.with_causes(), "queued event store failed; the turn stops");
                     queue.fail(&error);
                     return;
                 }
-                tracing::warn!(count = batch.len(), error = %error, "queued event store failed; retrying");
+                tracing::warn!(count = batch.len(), error = %error.with_causes(), "queued event store failed; retrying");
                 tokio::time::sleep(backoff).await;
                 backoff = (backoff * 2).min(STORE_RETRY_MAX_BACKOFF);
             }

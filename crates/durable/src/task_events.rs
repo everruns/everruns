@@ -7,6 +7,7 @@
 //! Used by both DEV_MODE (in-process worker) and production mode (gRPC handlers)
 //! to ensure consistent event recording.
 
+use crate::error_causes::WithCauses as _;
 use crate::{ActivityError, StoreError, WorkflowError, WorkflowEvent, WorkflowEventStore};
 use tracing::{debug, warn};
 use uuid::Uuid;
@@ -43,7 +44,7 @@ pub async fn append_event<S: WorkflowEventStore + ?Sized>(
                 continue;
             }
             Err(e) => {
-                warn!(%workflow_id, error = %e, "Failed to count events for workflow");
+                warn!(%workflow_id, error = %e.with_causes(), "Failed to count events for workflow");
                 return Err(e);
             }
         };
@@ -71,7 +72,7 @@ pub async fn append_event<S: WorkflowEventStore + ?Sized>(
                 continue;
             }
             Err(e) => {
-                warn!(%workflow_id, error = %e, "Failed to append workflow event");
+                warn!(%workflow_id, error = %e.with_causes(), "Failed to append workflow event");
                 return Err(e);
             }
         }
@@ -112,7 +113,7 @@ pub async fn record_activity_started<S: WorkflowEventStore>(
     if let Err(e) = append_event(store, wf_id, event).await {
         warn!(
             workflow_id = %wf_id,
-            error = %e,
+            error = %e.with_causes(),
             "Failed to record ActivityStarted event"
         );
     }
@@ -140,7 +141,7 @@ pub async fn record_activity_completed<S: WorkflowEventStore>(
     if let Err(e) = append_event(store, wf_id, event).await {
         warn!(
             workflow_id = %wf_id,
-            error = %e,
+            error = %e.with_causes(),
             "Failed to record ActivityCompleted event"
         );
     }
@@ -176,7 +177,7 @@ pub async fn record_activity_failed<S: WorkflowEventStore + ?Sized>(
     if let Err(e) = append_event(store, wf_id, event).await {
         warn!(
             workflow_id = %wf_id,
-            error = %e,
+            error = %e.with_causes(),
             "Failed to record ActivityFailed event"
         );
     }
@@ -195,7 +196,7 @@ pub async fn record_workflow_completed<S: WorkflowEventStore>(
     if let Err(e) = append_event(store, workflow_id, event).await {
         warn!(
             %workflow_id,
-            error = %e,
+            error = %e.with_causes(),
             "Failed to record WorkflowCompleted event"
         );
     }
@@ -216,7 +217,7 @@ pub async fn record_workflow_failed<S: WorkflowEventStore + ?Sized>(
     if let Err(e) = append_event(store, workflow_id, event).await {
         warn!(
             %workflow_id,
-            error = %e,
+            error = %e.with_causes(),
             "Failed to record WorkflowFailed event"
         );
     }
@@ -237,7 +238,7 @@ pub async fn record_workflow_cancelled<S: WorkflowEventStore>(
     if let Err(e) = append_event(store, workflow_id, event).await {
         warn!(
             %workflow_id,
-            error = %e,
+            error = %e.with_causes(),
             "Failed to record WorkflowCancelled event"
         );
     }

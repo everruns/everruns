@@ -5,6 +5,7 @@
 //! neutral snapshot, already-filtered messages, a credential-free model spec,
 //! and an opaque ready driver.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -316,7 +317,7 @@ pub fn resolve_snapshot_capabilities(
         resolve_capability_configs(&effective_overlay.capabilities, capability_registry)
             .unwrap_or_else(|error| {
                 tracing::warn!(
-                    error = ?error,
+                    error = %error.with_causes(),
                     "failed to resolve capability configs; falling back to snapshot capabilities"
                 );
                 effective_overlay.capabilities.clone()
@@ -343,12 +344,14 @@ pub fn resolve_runtime_capabilities(
     );
     imply_mcp_connect_tool(&mut effective_overlay, capability_registry);
     crate::capabilities::without_turned_off_builtins(&mut effective_overlay.capabilities);
-    let resolved_capability_configs =
-        resolve_capability_configs(&effective_overlay.capabilities, capability_registry)
-            .unwrap_or_else(|error| {
-                tracing::warn!(error = ?error, "failed to resolve capability configs");
-                effective_overlay.capabilities.clone()
-            });
+    let resolved_capability_configs = resolve_capability_configs(
+        &effective_overlay.capabilities,
+        capability_registry,
+    )
+    .unwrap_or_else(|error| {
+        tracing::warn!(error = %error.with_causes(), "failed to resolve capability configs");
+        effective_overlay.capabilities.clone()
+    });
     ResolvedRuntimeCapabilities {
         effective_overlay,
         resolved_capability_configs,

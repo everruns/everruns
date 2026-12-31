@@ -1,5 +1,6 @@
 //! GitHub tokens for git inside a Daytona sandbox.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::mcp_server::McpServerActsAs;
 use everruns_contracts::runtime::{GitHubAccess, ToolContext};
 use tracing::debug;
@@ -32,7 +33,7 @@ pub(super) async fn get_github_token(
         {
             Ok(Some(credential)) if !credential.token.is_empty() => return Some(credential.token),
             Ok(_) => {}
-            Err(e) => debug!("Connection resolver failed: {e}"),
+            Err(e) => debug!(error = %e.with_causes(), "Connection resolver failed"),
         }
     }
 
@@ -41,7 +42,7 @@ pub(super) async fn get_github_token(
         match storage.get_secret(context.session_id, "GITHUB_TOKEN").await {
             Ok(Some(token)) if !token.is_empty() => return Some(token),
             Ok(_) => {}
-            Err(e) => debug!("No GITHUB_TOKEN session secret: {e}"),
+            Err(e) => debug!(error = %e.with_causes(), "No GITHUB_TOKEN session secret"),
         }
     }
 

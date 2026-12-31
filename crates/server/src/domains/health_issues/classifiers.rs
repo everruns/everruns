@@ -27,6 +27,7 @@ use super::behavior::{self, observe_session};
 use crate::domains::evals::graders::{DecisionResolver, GradeError};
 use crate::storage::StorageBackend;
 use chrono::{DateTime, Utc};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::{DecisionOutcome, DecisionQuestion, DecisionRequest};
 use serde_json::json;
@@ -376,7 +377,7 @@ pub fn spawn_sweep(
                     }
                 }
                 Err(error) => {
-                    tracing::warn!(%error, "Session classifier sweep failed");
+                    tracing::warn!(error = %error.with_causes(), "Session classifier sweep failed");
                     if let Ok(mut last) = LAST_SWEEP.lock() {
                         *last = Some(ClassifierSweep {
                             at: Some(Utc::now()),

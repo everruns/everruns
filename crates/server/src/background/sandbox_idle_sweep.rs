@@ -37,6 +37,7 @@
 // state is on their shard, so the v1 path finds nothing to act on, while
 // their never-mirrored activity sorted them first in every v1 batch.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
@@ -137,7 +138,7 @@ async fn delete_expired(pool: &PgPool, service: &SessionSandboxService) {
     let sessions = match expired_paused_sandbox_sessions(pool, SWEEP_BATCH).await {
         Ok(sessions) => sessions,
         Err(e) => {
-            warn!(error = %e, "Sandbox retention sweep query failed");
+            warn!(error = %e.with_causes(), "Sandbox retention sweep query failed");
             return;
         }
     };
@@ -150,7 +151,7 @@ async fn delete_expired(pool: &PgPool, service: &SessionSandboxService) {
                 }
                 Ok(Ok(false)) => {}
                 Ok(Err(e)) => {
-                    warn!(session_id = %session_id, error = %e, "Sandbox retention delete failed")
+                    warn!(session_id = %session_id, error = %e.with_causes(), "Sandbox retention delete failed")
                 }
                 Err(why) => {
                     warn!(session_id = %session_id, %why, "Sandbox retention delete did not finish")
@@ -167,7 +168,7 @@ async fn pause_idle_on_data_planes(pool: &PgPool, service: &SessionSandboxServic
     let idle = match plane::idle_on_data_planes(pool, SWEEP_PERIOD, SWEEP_BATCH).await {
         Ok(idle) => idle,
         Err(e) => {
-            warn!(error = %e, "Data plane sandbox idle sweep query failed");
+            warn!(error = %e.with_causes(), "Data plane sandbox idle sweep query failed");
             return;
         }
     };
@@ -182,11 +183,11 @@ async fn pause_idle_on_data_planes(pool: &PgPool, service: &SessionSandboxServic
                         info!(session_id = %session_id, "Paused idle Sandbox on a data plane");
                     }
                     if let Err(e) = plane::idle_handled(pool, session, activity).await {
-                        warn!(session_id = %session_id, error = %e, "Sandbox idle mark failed");
+                        warn!(session_id = %session_id, error = %e.with_causes(), "Sandbox idle mark failed");
                     }
                 }
                 Err(e) => {
-                    warn!(session_id = %session_id, error = %e, "Data plane Sandbox idle pause failed")
+                    warn!(session_id = %session_id, error = %e.with_causes(), "Data plane Sandbox idle pause failed")
                 }
             }
         })
@@ -197,7 +198,7 @@ async fn pause_overdue(pool: &PgPool, service: &SessionSandboxService) {
     let sessions = match overdue_idle_sandbox_sessions(pool, SWEEP_PERIOD, SWEEP_BATCH).await {
         Ok(sessions) => sessions,
         Err(e) => {
-            warn!(error = %e, "Sandbox idle sweep query failed");
+            warn!(error = %e.with_causes(), "Sandbox idle sweep query failed");
             return;
         }
     };
@@ -210,7 +211,7 @@ async fn pause_overdue(pool: &PgPool, service: &SessionSandboxService) {
                 }
                 Ok(Ok(false)) => {}
                 Ok(Err(e)) => {
-                    warn!(session_id = %session_id, error = %e, "Sandbox idle sweep pause failed")
+                    warn!(session_id = %session_id, error = %e.with_causes(), "Sandbox idle sweep pause failed")
                 }
                 Err(why) => {
                     warn!(session_id = %session_id, %why, "Sandbox idle sweep pause did not finish");

@@ -15,6 +15,7 @@
 //! an admin's edit or a revoked grant takes effect within that window. Lookup
 //! failures are not cached and count as "no extension" (fail closed).
 
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::runtime::org_egress_allowlist::{OrgEgressAllowlist, OrgEgressGrant};
 use everruns_contracts::typed_id::OrgId;
 use std::collections::HashMap;
@@ -77,7 +78,7 @@ impl OrgAllowlistCache {
             Err(error) => {
                 tracing::warn!(
                     org_id = %org_id,
-                    error = %error,
+                    error = %error.with_causes(),
                     "org egress grant lookup failed; enforcing without it"
                 );
                 None

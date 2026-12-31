@@ -1,3 +1,4 @@
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 
 use axum::{
@@ -131,7 +132,7 @@ pub(crate) async fn cancel_session_turn_for(
         Ok(true) => return Ok(()),
         Ok(false) => {}
         Err(err) => {
-            tracing::warn!(session_id = %session_id, error = %err, "{reason}: cancel failed");
+            tracing::warn!(session_id = %session_id, error = %err.with_causes(), "{reason}: cancel failed");
             return Err(err.into());
         }
     }
@@ -159,7 +160,7 @@ pub(crate) async fn cancel_session_turn_for(
         },
     );
     if let Err(err) = event_service.emit(cancelled_event).await {
-        tracing::warn!(session_id = %session_id, error = %err, "{reason}: emit turn.cancelled failed");
+        tracing::warn!(session_id = %session_id, error = %err.with_causes(), "{reason}: emit turn.cancelled failed");
     }
     Ok(())
 }
@@ -232,7 +233,7 @@ pub(crate) fn command_error_response(
             kind: CommandErrorKind::Internal(error),
             ..
         } => {
-            tracing::error!(error = %error, "Failed to handle channel session request");
+            tracing::error!(error = %error.with_causes(), "Failed to handle channel session request");
             ErrorResponse::new("Internal server error")
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
         }

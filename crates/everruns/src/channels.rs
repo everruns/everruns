@@ -43,6 +43,7 @@
 //!   process restarted on a durable backend) is reattached with that agent
 //!   before it is resumed.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -656,7 +657,7 @@ pub async fn session_events(
                 }
                 // A lagging reader loses deltas only: the completed
                 // message carries the whole text.
-                Err(error) => debug!(%error, "channels: event stream lagged"),
+                Err(error) => debug!(error = %error.with_causes(), "channels: event stream lagged"),
                 Ok(None) => return None,
             }
         }

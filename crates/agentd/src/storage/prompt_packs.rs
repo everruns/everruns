@@ -17,6 +17,7 @@
 //!   tail finds the index, so a pack can always be read without its event.
 //! - Every part is checked against its digest when read.
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 
 use bytes::Bytes;
@@ -308,7 +309,7 @@ impl Store {
             {
                 Ok(bytes) => bytes,
                 Err(error) => {
-                    tracing::debug!(%key, %error, "prompt pack range not read");
+                    tracing::debug!(%key, error = %error.with_causes(), "prompt pack range not read");
                     continue;
                 }
             };
@@ -364,7 +365,7 @@ impl Store {
             return found;
         }
         let packs = self.sorted_prompts(session).await.unwrap_or_else(|error| {
-            tracing::warn!(%session, %error, "sorted prompt packs not listed");
+            tracing::warn!(%session, error = %error.with_causes(), "sorted prompt packs not listed");
             Vec::new()
         });
         let covering = packs.into_iter().filter_map(|pack| {
@@ -380,7 +381,7 @@ impl Store {
                 let entries = match self.sorted_index(&pack).await {
                     Ok(entries) => entries,
                     Err(error) => {
-                        tracing::warn!(key = %pack.key, %error, "sorted prompt pack not read");
+                        tracing::warn!(key = %pack.key, error = %error.with_causes(), "sorted prompt pack not read");
                         return Vec::new();
                     }
                 };

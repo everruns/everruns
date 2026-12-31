@@ -35,6 +35,7 @@ use axum::{
 use axum_extra::extract::CookieJar;
 use chrono::{Duration, Utc};
 use cimd::ClientDocumentFetcher;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::mcp::oauth::ClientMetadataAuthMethod;
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
@@ -517,7 +518,7 @@ async fn oauth_register(
         })
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to create OAuth client");
+            tracing::error!(error = %e.with_causes(), "Failed to create OAuth client");
             OAuthErrorResponse {
                 error: "server_error".to_string(),
                 error_description: Some("Failed to register client".to_string()),
@@ -529,7 +530,7 @@ async fn oauth_register(
             .set_oauth_client_display(&client_id, &display)
             .await
             .map_err(|e| {
-                tracing::error!(error = %e, "Failed to store OAuth client links");
+                tracing::error!(error = %e.with_causes(), "Failed to store OAuth client links");
                 OAuthErrorResponse {
                     error: "server_error".to_string(),
                     error_description: Some("Failed to register client".to_string()),
@@ -672,7 +673,7 @@ async fn oauth_authorize(
         .jwt_service
         .generate_oauth_consent_token_for_resource(user.id, query.resource.clone())
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to mint OAuth consent token");
+            tracing::error!(error = %e.with_causes(), "Failed to mint OAuth consent token");
             AuthError::unauthorized("Failed to start authorization")
         })?;
 
@@ -878,7 +879,7 @@ async fn issue_authorization_code(
         })
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to create authorization code");
+            tracing::error!(error = %e.with_causes(), "Failed to create authorization code");
             AuthError::unauthorized("Failed to create authorization code")
         })?;
 
@@ -955,7 +956,7 @@ async fn oauth_token(
 
     let req: OAuthTokenRequest = if content_type.contains("application/json") {
         serde_json::from_slice(&body).map_err(|e| {
-            tracing::warn!(%e, "Failed to parse JSON token request");
+            tracing::warn!(error = %e.with_causes(), "Failed to parse JSON token request");
             OAuthErrorResponse {
                 error: "invalid_request".to_string(),
                 error_description: Some(format!("Invalid JSON body: {e}")),
@@ -963,7 +964,7 @@ async fn oauth_token(
         })?
     } else {
         serde_urlencoded::from_bytes(&body).map_err(|e| {
-            tracing::warn!(%e, "Failed to parse form token request");
+            tracing::warn!(error = %e.with_causes(), "Failed to parse form token request");
             OAuthErrorResponse {
                 error: "invalid_request".to_string(),
                 error_description: Some(format!("Invalid form body: {e}")),
@@ -985,7 +986,7 @@ async fn oauth_token(
     match &result {
         Ok(_) => tracing::info!(grant_type = %req.grant_type, "MCP OAuth: token grant succeeded"),
         Err(e) => {
-            tracing::warn!(grant_type = %req.grant_type, error = %e.error, desc = ?e.error_description, "MCP OAuth: token grant failed")
+            tracing::warn!(grant_type = %req.grant_type, error = %e.error.with_causes(), desc = ?e.error_description, "MCP OAuth: token grant failed")
         }
     }
     result

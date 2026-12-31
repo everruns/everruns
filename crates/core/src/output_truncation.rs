@@ -16,6 +16,7 @@
 //! just ends); calls with complete arguments still run under every policy.
 
 use everruns_contracts::CapabilityRef;
+use everruns_contracts::error_causes::WithCauses as _;
 use serde::{Deserialize, Serialize};
 
 /// Capability id whose config selects the policy.
@@ -120,7 +121,7 @@ impl OutputTruncationConfig {
             .find(|capability| capability.capability_id() == OUTPUT_TRUNCATION_CAPABILITY_ID)
             .map(|capability| {
                 Self::from_capability_config(capability.config_value()).unwrap_or_else(|error| {
-                    tracing::warn!(%error, "output_truncation: falling back to the default");
+                    tracing::warn!(error = %error.with_causes(), "output_truncation: falling back to the default");
                     Self::default()
                 })
             })

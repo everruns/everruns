@@ -1,5 +1,6 @@
 //! Fixed delegation decisions for executor authority hooks. The signed token,
 //! never body fields, supplies parent, organization, actor and input message.
+use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::BTreeMap;
 
 use anyhow::Result;
@@ -100,7 +101,7 @@ impl AuthorityTool {
                     ));
                 }
                 Err(error) => {
-                    tracing::warn!(%error,"detached child authority failed");
+                    tracing::warn!(error = %error.with_causes(),"detached child authority failed");
                     return ToolExecutionResult::tool_error(
                         "Runtime authority is unavailable right now.",
                     );
@@ -111,7 +112,7 @@ impl AuthorityTool {
             Ok(Answer::Value(value)) => match serde_json::from_value::<T>(value) {
                 Ok(value) => AuthorityReply::Ok { value },
                 Err(error) => {
-                    tracing::warn!(%error, "runtime authority produced an invalid answer");
+                    tracing::warn!(error = %error.with_causes(), "runtime authority produced an invalid answer");
                     return ToolExecutionResult::tool_error(
                         "Runtime authority is unavailable right now.",
                     );
@@ -119,7 +120,7 @@ impl AuthorityTool {
             },
             Ok(Answer::Error { message, .. }) => AuthorityReply::Refused { message },
             Err(error) => {
-                tracing::warn!(%error, "runtime authority failed");
+                tracing::warn!(error = %error.with_causes(), "runtime authority failed");
                 return ToolExecutionResult::tool_error(
                     "Runtime authority is unavailable right now.",
                 );

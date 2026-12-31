@@ -35,6 +35,7 @@ use chrono::{DateTime, Utc};
 use everruns_contracts::connector::{
     ConnectorFormSchema as CoreFormSchema, ConnectorRegistry, ConnectorType,
 };
+use everruns_contracts::error_causes::{LogFault as _, WithCauses as _};
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -121,6 +122,7 @@ where
         let user = db
             .default_actor(org.org_id, management.id)
             .await
+            .log_fault("default actor")
             .map_err(|_| Self::Rejection::internal("Runtime identity unavailable"))?;
         if user.status != "active" {
             return Err(Self::Rejection::forbidden("Runtime account is not active"));
@@ -410,7 +412,7 @@ pub async fn list_connections(
     auth: ConnectionUser,
 ) -> Result<Json<Vec<ConnectionResponse>>, StatusCode> {
     let rows = state.db.list_user_connections(auth.id).await.map_err(|e| {
-        tracing::error!(error = %e, "Failed to list user connections");
+        tracing::error!(error = %e.with_causes(), "Failed to list user connections");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
 
@@ -446,6 +448,7 @@ async fn list_runtime_connectors(
     let allowed = account
         .allowed_mcp_providers(&state.db)
         .await
+        .log_fault("allowed mcp providers")
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let Json(mut providers) = list_connectors_for_org(&state, account.org_id).await;
     if let Some(allowed) = allowed {
@@ -526,7 +529,7 @@ async fn list_connectors_for_org(state: &AppState, org_id: i64) -> Json<Vec<Prov
             })
             .collect::<HashMap<_, _>>(),
         Err(error) => {
-            tracing::error!(%error, org_id = org_id, "Failed to list plugin connection labels");
+            tracing::error!(error = %error.with_causes(), org_id = org_id, "Failed to list plugin connection labels");
             HashMap::new()
         }
     };
@@ -601,7 +604,7 @@ async fn list_connectors_for_org(state: &AppState, org_id: i64) -> Json<Vec<Prov
             }));
         }
         Err(error) => {
-            tracing::error!(%error, org_id = org_id, "Failed to list MCP OAuth providers");
+            tracing::error!(error = %error.with_causes(), org_id = org_id, "Failed to list MCP OAuth providers");
         }
     }
 
@@ -618,7 +621,7 @@ async fn org_feature_flags(state: &AppState, org_id: i64) -> crate::records::Fea
     )
     .await
     .unwrap_or_else(|error| {
-        tracing::error!(%error, org_id, "Failed to resolve connector feature flags");
+        tracing::error!(error = %error.with_causes(), org_id, "Failed to resolve connector feature flags");
         crate::records::FeatureFlags::default()
     })
 }
@@ -719,7 +722,7 @@ pub async fn create_api_key_connection(
 
     // Encrypt and store
     let access_token_encrypted = encryption.encrypt_string(&body.api_key).map_err(|e| {
-        tracing::error!(error = %e, "Failed to encrypt API key");
+        tracing::error!(error = %e.with_causes(), "Failed to encrypt API key");
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             "Failed to store connection".to_string(),
@@ -743,7 +746,7 @@ pub async fn create_api_key_connection(
         })
         .await
         .map_err(|e| {
-            tracing::error!(provider_id = %provider_id, error = %e, "Failed to store connection");
+            tracing::error!(provider_id = %provider_id, error = %e.with_causes(), "Failed to store connection");
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Failed to store connection".to_string(),
@@ -773,7 +776,7 @@ pub async fn delete_connection(
         .delete_user_connection(auth.id, &provider)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to delete connection");
+            tracing::error!(error = %e.with_causes(), "Failed to delete connection");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
 
@@ -808,7 +811,7 @@ pub async fn verify_connection(
         .get_user_connection(auth.id, &provider_id)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, "Failed to look up connection for verify");
+            tracing::error!(error = %e.with_causes(), "Failed to look up connection for verify");
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Failed to look up connection".to_string(),
@@ -844,7 +847,7 @@ pub async fn verify_connection(
         )
     })?;
     let credential = encryption.decrypt_to_string(&encrypted).map_err(|e| {
-        tracing::error!(error = %e, "Failed to decrypt credential for verify");
+        tracing::error!(error = %e.with_causes(), "Failed to decrypt credential for verify");
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             "Failed to decrypt credential".to_string(),
@@ -1273,7 +1276,7 @@ async fn list_signed_in_catalog_server(
             tracing::info!(%preset_id, reason, "signed-in catalog MCP server not listed");
         }
         Err(error) => {
-            tracing::warn!(%preset_id, %error, "failed to list a signed-in catalog MCP server");
+            tracing::warn!(%preset_id, error = %error.with_causes(), "failed to list a signed-in catalog MCP server");
         }
     }
 }

@@ -5,6 +5,7 @@
 
 pub use crate::services::command_catalog::catalog::CatalogContext;
 use crate::services::command_catalog::{catalog, cli_tree, positional};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_internal_protocol::proto::command_error::Kind as CommandErrorKind;
 use serde_json::{Value, json};
 
@@ -525,7 +526,7 @@ pub async fn data_plane_call(
         .get(&internal.caller, session_id.uuid(), None)
         .await
         .map_err(|error| {
-            tracing::error!(%error, %session_id, org_id, "Failed to load Platform command session");
+            tracing::error!(error = %error.with_causes(), %session_id, org_id, "Failed to load Platform command session");
             refused(
                 CommandErrorKind::Internal,
                 "Failed to load Platform command session",
@@ -540,7 +541,7 @@ pub async fn data_plane_call(
     )
     .await
     .map_err(|error| {
-        tracing::error!(%error, %session_id, org_id, "Failed to resolve Platform command capability");
+        tracing::error!(error = %error.with_causes(), %session_id, org_id, "Failed to resolve Platform command capability");
         refused(CommandErrorKind::Internal, "Failed to resolve the session's capabilities")
     })?;
     if !has_platform {
@@ -561,7 +562,7 @@ pub async fn data_plane_call(
     let caller = crate::auth::caller_resolution::caller_for_user(&db, org_id, user)
         .await
         .map_err(|error| {
-            tracing::warn!(%error, %session_id, org_id, %user, "Failed to resolve Platform command caller");
+            tracing::warn!(error = %error.with_causes(), %session_id, org_id, %user, "Failed to resolve Platform command caller");
             refused(
                 CommandErrorKind::Forbidden,
                 "Failed to resolve Platform command caller",

@@ -11,6 +11,7 @@
 // SSE streams subscribe here instead of polling PG.
 
 use anyhow::{Context, Result};
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::Event;
 use everruns_core::events::EventData;
 use std::sync::Arc;
@@ -205,7 +206,9 @@ impl EventSubscription {
                 let message = subscriber.next().await?;
                 match serde_json::from_slice(&message.payload) {
                     Ok(event) => return Some(event),
-                    Err(e) => warn!(error = %e, "Failed to deserialize NATS event, skipping"),
+                    Err(e) => {
+                        warn!(error = %e.with_causes(), "Failed to deserialize NATS event, skipping")
+                    }
                 }
             },
         }
@@ -355,7 +358,9 @@ async fn retire_replay_stream(client: async_nats::Client) {
     loop {
         match jetstream.delete_stream(RETIRED_STREAM_NAME).await {
             Ok(_) => info!("Removed the retired NATS JetStream event stream"),
-            Err(error) => debug!(error = %error, "No retired NATS event stream to remove"),
+            Err(error) => {
+                debug!(error = %error.with_causes(), "No retired NATS event stream to remove")
+            }
         }
         tokio::time::sleep(RETIRE_STREAM_EVERY).await;
     }

@@ -21,6 +21,7 @@ use crate::engine::{ReasonInput, ReasonResult};
 use crate::events::{BUDGET_EXHAUSTED, BUDGET_PAUSED, BUDGET_WARNING, BudgetEventData, EventData};
 use crate::events::{EventContext, EventRequest, OutputMessageCompletedData};
 use crate::message::RuntimeMessage;
+use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::typed_id::SessionId;
 use everruns_contracts::user_facing_error::{UserFacingError, codes};
 
@@ -70,7 +71,7 @@ async fn read_budgets(
     match checker.check_budgets(&session_id).await {
         Ok(response) => Some(response),
         Err(error) => {
-            tracing::warn!(%error, %session_id, "budget check failed; continuing");
+            tracing::warn!(error = %error.with_causes(), %session_id, "budget check failed; continuing");
             None
         }
     }

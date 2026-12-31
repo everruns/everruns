@@ -16,6 +16,7 @@
 // PNG for that). Removing an avatar leaves the last icon in place: Slack has
 // no "reset".
 
+use everruns_contracts::error_causes::WithCauses as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -65,7 +66,7 @@ pub async fn slack_icon_png(db: &StorageBackend, avatar_id: Uuid) -> Option<Vec<
     {
         Ok(row) => row.map(|row| row.data),
         Err(error) => {
-            tracing::warn!(%avatar_id, %error, "Could not load avatar for Slack icon");
+            tracing::warn!(%avatar_id, error = %error.with_causes(), "Could not load avatar for Slack icon");
             None
         }
     }
@@ -91,7 +92,7 @@ pub async fn push_agent_avatar_to_slack_app(
         Ok(Some(row)) => row.avatar_id,
         Ok(None) => None,
         Err(error) => {
-            tracing::warn!(%agent_id, %error, "Could not load agent for Slack icon");
+            tracing::warn!(%agent_id, error = %error.with_causes(), "Could not load agent for Slack icon");
             None
         }
     };
@@ -124,7 +125,7 @@ pub async fn push_avatar_to_agent_slack_apps(
     let channels = match db.list_agent_channels(org_id, agent_id).await {
         Ok(channels) => channels,
         Err(error) => {
-            tracing::warn!(%agent_id, %error, "Could not list endpoints for Slack icon sync");
+            tracing::warn!(%agent_id, error = %error.with_causes(), "Could not list endpoints for Slack icon sync");
             return 0;
         }
     };
@@ -188,7 +189,7 @@ async fn set_icon_with_retry(
                 tokio::time::sleep(retry_delay(&error)).await;
             }
             Err(error) => {
-                tracing::warn!(app_id, %error, "Could not set Slack app icon from agent avatar");
+                tracing::warn!(app_id, error = %error.with_causes(), "Could not set Slack app icon from agent avatar");
                 return false;
             }
         }
