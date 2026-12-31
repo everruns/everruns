@@ -38,6 +38,7 @@ pub const LISTENERS: &[&str] = &[
     "room_posts",
     crate::domains::health_issues::agent_reports::ProblemReportListener::NAME,
     crate::domains::agents::view_publication::LISTENER,
+    crate::domains::sessions::turn_watch::TurnWatchListener::NAME,
 ];
 
 /// The event types `org_id`'s data plane should copy onto the feed, under
@@ -62,6 +63,9 @@ pub async fn wanted(
         // (`agent_triggers::wake_check`); one per checked message.
         everruns_contracts::runtime::events::WAKE_CHECKED,
     ]);
+    // Which runs wait, stopped or went silent (`sessions::turn_watch`): a few
+    // small events a turn.
+    types.extend(crate::domains::sessions::turn_watch::EVENT_TYPES);
     // Uncached: called right after an observer changed.
     if db.count_active_observers(org_id).await? > 0 {
         types.extend(crate::domains::observers::OBSERVED_EVENT_TYPES);
@@ -115,6 +119,18 @@ pub async fn resync(db: &StorageBackend, org_id: i64) {
     if let Err(error) = sync(db, org_id).await {
         tracing::warn!(org_id, %error, "data plane event types not updated");
     }
+}
+
+/// Ask again for orgs whose policy predates an event type every org is tapped
+/// for: a policy is otherwise only set when something of the org's changes.
+pub async fn resync_outdated(db: &StorageBackend) -> anyhow::Result<()> {
+    for org_id in db
+        .dp_orgs_without_event(everruns_contracts::runtime::events::TURN_SEALED, 50)
+        .await?
+    {
+        resync(db, org_id).await;
+    }
+    Ok(())
 }
 
 /// One byte/row-bounded page of a pointer. The durable worker checkpoints

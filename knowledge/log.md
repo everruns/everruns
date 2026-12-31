@@ -6,6 +6,9 @@
   `/dp/v1` routes. Nodes deliver feed, Health and spend questions to their own install on
   cluster-internal `/install/v1` routes, and a node takes `AGENTD_CONTROL_PLANE` only with
   `AGENTD_INSTALL`. TM-API-034 retired; TM-DOS-062 and TM-AUTH-042 updated.
+- [Stuck agents](runtime-resources/stuck-agents.md): an agent that waits for a permission, stopped on
+  something only a person can fix, or recorded nothing for 30 minutes gets one message in the Slack
+  conversation its work came from, with buttons. TM-SLACK-018.
 
 ## 2026-12-30
 

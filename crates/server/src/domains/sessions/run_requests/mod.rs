@@ -23,6 +23,9 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use everruns_contracts::openai_hosted_tools::OPENAI_MCP_APPROVAL_TOOL;
+use everruns_contracts::runtime::events::{
+    TOOL_COMPLETED, TURN_CANCELLED, TURN_COMPLETED, TURN_FAILED, TURN_SEALED, TURN_STARTED,
+};
 use everruns_contracts::tool_types::{
     ASK_USER_TOOL_NAME, CONFIRM_URL_ELICITATION_TOOL, ToolApprovalRequired,
 };
@@ -136,7 +139,7 @@ pub(crate) async fn waiting_agents(
         .collect();
     let mut waiting = Vec::with_capacity(sessions.len());
     for session in sessions {
-        let Some(requested) = last_tool_call_requested(db, session.id).await? else {
+        let Some(requested) = open_request(db, session.id).await? else {
             continue;
         };
         let agent = session.agent_id.and_then(|id| agents.get(&id).cloned());
@@ -167,6 +170,51 @@ async fn last_tool_call_requested(
     .pop())
 }
 
+/// What `session_id` still waits on: its last `tool.call_requested` without
+/// the calls that were answered since. `None` when nothing is left.
+///
+/// Decision: a session on a data plane is known to wait from its events, and
+/// an answer's own event is not copied to the control plane, so the record
+/// that it waits outlives the answer for a while. Its history says which.
+pub(crate) async fn open_request(
+    db: &std::sync::Arc<StorageBackend>,
+    session_id: SessionId,
+) -> anyhow::Result<Option<EventRow>> {
+    let Some(mut requested) = last_tool_call_requested(db, session_id).await? else {
+        return Ok(None);
+    };
+    let since = crate::domains::sessions::events::list(
+        db,
+        session_id,
+        Some(requested.sequence),
+        None,
+        &[
+            TOOL_COMPLETED.to_string(),
+            TURN_STARTED.to_string(),
+            TURN_COMPLETED.to_string(),
+            TURN_FAILED.to_string(),
+            TURN_SEALED.to_string(),
+            TURN_CANCELLED.to_string(),
+        ],
+        &[],
+        None,
+        None,
+    )
+    .await?;
+    if since.iter().any(|event| event.event_type != TOOL_COMPLETED) {
+        return Ok(None);
+    }
+    let answered: Vec<&str> = since
+        .iter()
+        .filter_map(|event| event.data["tool_call_id"].as_str())
+        .collect();
+    let Some(calls) = requested.data["tool_calls"].as_array_mut() else {
+        return Ok(None);
+    };
+    calls.retain(|call| !call["id"].as_str().is_some_and(|id| answered.contains(&id)));
+    Ok((!calls.is_empty()).then_some(requested))
+}
+
 /// How many person-facing requests `sessions` wait on, each read from its last
 /// `tool.call_requested`. For the whole-run view, which counts the first
 /// session's own requests too.
@@ -176,7 +224,7 @@ pub(crate) async fn count_person_requests(
 ) -> anyhow::Result<usize> {
     let mut waiting = Vec::with_capacity(sessions.len());
     for session_id in sessions {
-        if let Some(requested) = last_tool_call_requested(db, *session_id).await? {
+        if let Some(requested) = open_request(db, *session_id).await? {
             waiting.push(WaitingAgent {
                 session_id: *session_id,
                 agent: None,

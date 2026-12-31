@@ -698,4 +698,7 @@ impl Database {
 
 mod session_command;
 
+mod stuck_agents;
+pub use stuck_agents::{NewStuckNotice, StuckNoticeRow, TurnWatchChange, TurnWatchRow};
+
 mod worker_ingress;

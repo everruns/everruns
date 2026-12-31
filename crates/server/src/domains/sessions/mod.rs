@@ -18,6 +18,7 @@ mod playground_tests;
 pub mod queries;
 pub(crate) mod run_requests;
 pub mod service;
+pub(crate) mod turn_watch;
 pub mod types;
 mod validation;
 

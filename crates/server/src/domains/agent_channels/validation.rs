@@ -607,6 +607,7 @@ pub(crate) fn merge_preserved_secret_fields(
                 "team_id",
                 "agent_surface_enabled",
                 "private_approvals",
+                "stuck_agent_notices",
                 "tool_visibility",
                 "generic_tool_text",
             ] {

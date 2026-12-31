@@ -70,22 +70,7 @@ pub(crate) fn permission_card(
         requester: requester.map(str::to_string),
         private,
     };
-    let options = &prompt.request.options;
-    let single = options.first()?;
-    let mut choices: Vec<(String, (String, PermissionScope))> = single
-        .scopes
-        .iter()
-        .map(|scope| {
-            (
-                scope_label(*scope).to_string(),
-                (single.permission.clone(), *scope),
-            )
-        })
-        .collect();
-    // Wider choices come after the single action, for this chat only: a
-    // longer one is worth reading on the full card.
-    choices.extend(options.iter().skip(1).filter_map(group_choice));
-    choices.truncate(MAX_CHOICES);
+    let choices = choices(prompt, MAX_CHOICES)?;
     let mut actions = Vec::new();
     for (index, (label, allow)) in choices.into_iter().enumerate() {
         actions.push(button(index, &label, &binding(Some(allow)))?);
@@ -103,6 +88,31 @@ pub(crate) fn permission_card(
         text,
         actions,
     })
+}
+
+/// What a person may answer yes to, with each button's label; `None` when the
+/// request offers nothing.
+pub(super) fn choices(
+    prompt: &PermissionPrompt,
+    most: usize,
+) -> Option<Vec<(String, (String, PermissionScope))>> {
+    let options = &prompt.request.options;
+    let single = options.first()?;
+    let mut choices: Vec<_> = single
+        .scopes
+        .iter()
+        .map(|scope| {
+            (
+                scope_label(*scope).to_string(),
+                (single.permission.clone(), *scope),
+            )
+        })
+        .collect();
+    // Wider choices come after the single action, for this chat only: a
+    // longer one is worth reading on the full card.
+    choices.extend(options.iter().skip(1).filter_map(group_choice));
+    choices.truncate(most);
+    Some(choices)
 }
 
 fn group_choice(option: &PermissionOption) -> Option<(String, (String, PermissionScope))> {
@@ -133,14 +143,19 @@ fn scope_label(scope: PermissionScope) -> &'static str {
     }
 }
 
+/// What an answer said, for the message that keeps it.
+pub(super) fn said(allow: Option<PermissionScope>) -> &'static str {
+    match allow {
+        None => "Not allowed",
+        Some(PermissionScope::Once) => "Allowed once",
+        Some(PermissionScope::Chat) => "Allowed in this chat",
+        Some(PermissionScope::Always) => "Always allowed",
+    }
+}
+
 /// How the card reads once answered.
 fn resolution(binding: &PermissionBinding, by: &str) -> String {
-    let said = match &binding.allow {
-        None => "Not allowed",
-        Some((_, PermissionScope::Once)) => "Allowed once",
-        Some((_, PermissionScope::Chat)) => "Allowed in this chat",
-        Some((_, PermissionScope::Always)) => "Always allowed",
-    };
+    let said = said(binding.allow.as_ref().map(|(_, scope)| *scope));
     format!("{}\n{said} by {by}", binding.title)
 }
 

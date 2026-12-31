@@ -256,11 +256,16 @@ impl Command for GetSessionRun {
                 (agent.id, run_agent)
             })
             .collect();
-        let waiting: Vec<SessionId> = rows
+        let mut waiting: Vec<SessionId> = rows
             .iter()
             .filter(|row| row.status == "waiting_for_tool_results")
             .map(|row| row.id)
             .collect();
+        for helper in ctx.db.list_waiting_run_sessions(org, root).await? {
+            if !waiting.contains(&helper.id) {
+                waiting.push(helper.id);
+            }
+        }
         let waiting_requests = count_person_requests(&ctx.db, &waiting).await?;
 
         let mut by_session: HashMap<Uuid, Vec<RunTurn>> = HashMap::new();

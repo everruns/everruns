@@ -841,7 +841,9 @@ impl ServerAppBuilder {
         .with_frontend_url(auth_config.frontend_url.clone())
         .with_decisions(&host_composition, &provider_resolver, &budget_service)
         .with_mcp_app_snapshots(commands_state.command_service.clone())
+        .with_permission_resolver(auth_state.permission_resolver.clone())
         .with_channel_host();
+        let stuck_agents = crate::channels::slack::stuck_agents::job(Arc::new(slack_state.clone()));
         let relevance = Arc::new(slack_state.relevance_checker());
         crate::channels::spawn_gateways(&mut supervisor, slack_state.clone());
         let channel_recovery = slack_state.channels.clone();
@@ -1457,6 +1459,7 @@ impl ServerAppBuilder {
                 worker_jobs,
                 egress: host_composition.egress_service(),
                 channels: channel_recovery.clone(),
+                stuck_agents,
             },
             cluster_jobs_store,
         )

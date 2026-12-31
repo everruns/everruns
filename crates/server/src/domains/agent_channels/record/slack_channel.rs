@@ -108,6 +108,11 @@ pub struct SlackChannelConfig {
     /// Show approval cards only to the requester using Slack ephemeral messages.
     #[serde(default)]
     pub private_approvals: bool,
+    /// Post a message when a run of the agent waits for a permission, stopped
+    /// on something only a person can fix, or went silent. On unless turned
+    /// off.
+    #[serde(default = "on", skip_serializing_if = "is_on")]
+    pub stuck_agent_notices: bool,
     /// Tool activity visibility for the agent pane's live status line.
     ///
     /// The pane is a user-facing surface like a published AG-UI endpoint, so it
@@ -120,6 +125,14 @@ pub struct SlackChannelConfig {
         skip_serializing_if = "is_default_ag_ui_generic_tool_text"
     )]
     pub generic_tool_text: String,
+}
+
+fn on() -> bool {
+    true
+}
+
+fn is_on(value: &bool) -> bool {
+    *value
 }
 
 /// Defaults written into a Slack channel's config when it is created.
@@ -243,6 +256,7 @@ mod tests {
             first_message_received_at: None,
             agent_surface_enabled: false,
             private_approvals: false,
+            stuck_agent_notices: true,
             tool_visibility: PublicToolVisibility::default(),
             generic_tool_text: DEFAULT_AG_UI_GENERIC_TOOL_TEXT.to_string(),
         };

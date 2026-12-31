@@ -140,6 +140,8 @@ page stays a read-only debugging view and never asks.
 - The Agent Execution API includes the run's requests in `pending_approvals` /
   `pending_questions`, each with `session_id` and `agent`, and routes answers
   the same way, so Work Chat and other API callers get them.
+- A run that belongs to a Slack conversation also gets the approvals there
+  ([Stuck Agents](stuck-agents.md)).
 - Only a first session sees or routes them, and an agent can never approve
   (`TM-AGENT-039`).
 

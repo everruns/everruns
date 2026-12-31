@@ -299,6 +299,8 @@ pub(super) struct MaintenanceDeps {
     pub egress: Arc<dyn everruns_core::EgressService>,
     /// The channel host, for schedule fires in channel sessions.
     pub channels: Option<Arc<crate::channels::host::ServerChannels>>,
+    /// Tells people in Slack about stuck agents.
+    pub stuck_agents: crate::background::cluster_jobs::ClusterJob,
     /// The control plane's adapters the cluster job pool runs agent
     /// triggers, scheduled channels and the lease sweep on.
     /// From [`job_adapters`]; the connection resolver is added here.
@@ -409,6 +411,7 @@ pub(super) async fn start_maintenance(
             connections: deps.connection_resolver.clone(),
         }),
         tool_result_timeouts.backstop_job(),
+        deps.stuck_agents,
         crate::domains::agent_definitions::sweep_job(deps.background_db.clone()),
     ];
     if let Some(store) = cluster_jobs_store {

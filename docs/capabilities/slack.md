@@ -394,6 +394,34 @@ Everruns.
 
 The generated manifest already points Slack interactivity at this channel. A Slack app created before interactive approvals existed must save a fresh manifest once.
 
+## Stuck Agents
+
+An Agent that hands work to other Agents can lose one of them without anybody
+noticing. Everruns posts a message in the Slack conversation where the work was
+asked for when an Agent or one of its helpers:
+
+- **waits for a permission.** The message says what is asked, mentions the
+  person who can answer, and has **Allow once**, **Allow in this chat** and
+  **Don't allow** buttons.
+- **stopped on something only a person can fix**, such as a used-up budget or a
+  provider account without credits. Fix it, then press **Continue**.
+- **has done nothing for 30 minutes** although it says it is working. **Stop and
+  try again** ends the step and starts the Agent again. This message mentions
+  nobody.
+
+Each problem gets one message. When the problem is over, the message shrinks to
+what happened. To press a button, a person's Slack account must be linked to
+their Everruns account, and they need the right to use the Agent's chats.
+
+This works for every Agent with a Slack channel. To turn it off for a channel,
+set `stuck_agent_notices` in the Slack `channel_config`:
+
+```json
+{
+  "stuck_agent_notices": false
+}
+```
+
 ## Task Progress
 
 When an Agent delegates work, Slack shows one **Tasks** message and updates it as workers finish. The message lists up to five tasks and summarizes larger groups by count.
