@@ -14,6 +14,11 @@ Starting a conversation with an agent that had an approved plugin attached
 failed with a 409. It works again, and a plugin's MCP server keeps the sign-in
 it was installed with.
 
-When a tool stops because someone is not signed in, the agent's reply in Slack
-now carries a **Connect account** button. It opens Connections in Everruns; sign
-in there and ask again. Before, the agent could only describe the way.
+When a tool stops because someone is not signed in, for example to one of
+[their own MCP servers](/capabilities/user-mcp-servers/), the agent's reply in
+[Slack](/capabilities/slack/) now carries a **Connect account** button. It opens
+Connections in Everruns; sign in there and ask again. Before, the agent could
+only describe the way.
+
+Agents that search the web no longer leave stray source markers, such as
+`cite:turn1view0`, in the messages they send to Slack.

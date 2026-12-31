@@ -1,6 +1,6 @@
 ---
 title: Self-Setup
-description: Let each person shape a shared agent for themselves in chat, with their own schedules, instructions, skills, scripts and repositories, and the plugins and capabilities you allow.
+description: Let each person shape a shared agent for themselves in chat, with their own schedules, instructions, skills, scripts and repositories, and plugins you allow.
 appliesTo: [platform]
 ---
 
