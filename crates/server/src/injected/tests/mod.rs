@@ -651,6 +651,35 @@ async fn memory_is_served_as_files_through_the_memory_file_handler() {
         everruns_contracts::runtime::mcp_extensions::file_etag("likes tea", "text").as_str()
     );
     assert_eq!(runner.asked.lock()[0]["op"], "read");
+    let projected = client
+        .files(
+            &connection,
+            "everruns/files/memory_card",
+            json!({"path":"/memory/user"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(projected["summary"]["files"][0]["title"], "likes tea");
+    let unchanged = client
+        .files(
+            &connection,
+            "everruns/files/memory_card",
+            json!({"path":"/memory/user", "revision":projected["revision"]}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unchanged["revision"], projected["revision"]);
+    assert!(unchanged["summary"].is_null());
+    assert!(
+        client
+            .files(
+                &connection,
+                "everruns/files/memory_card",
+                json!({"path":"/memory/agent","revision":projected["revision"]})
+            )
+            .await
+            .is_err()
+    );
 
     // The handler's refusal, and a path that escapes, are the caller's errors.
     let refused = client

@@ -641,6 +641,15 @@ pub struct MemoryStoreSummary {
     pub more_files: usize,
 }
 
+/// A conditional projection of a currently authorized Memory store. The
+/// revision is opaque and bound to the resolved store, not just its label.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MemoryCardProjection {
+    pub revision: String,
+    /// None means the supplied revision still describes this exact store.
+    pub summary: Option<MemoryStoreSummary>,
+}
+
 /// What a session is told about its memory at the start of a turn.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

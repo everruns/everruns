@@ -49,7 +49,7 @@ pub const MEMORY_ROOT: &str = "/memory";
 /// Most files one recall or card reads in one store.
 pub const MAX_FILES_SCANNED: usize = 2_000;
 /// Largest file recall reads for words.
-const MAX_SEARCH_FILE_BYTES: usize = 256 * 1024;
+pub const MAX_SEARCH_FILE_BYTES: usize = 256 * 1024;
 
 /// One store the session has.
 #[derive(Debug, Clone)]
@@ -449,51 +449,135 @@ impl<'a> MemoryEngine<'a> {
     pub async fn card(&self) -> MemoryCard {
         let mut stores = Vec::new();
         for store in self.stores().await {
-            let (files, more) = self.files(&store.key).await;
-            let mut entries = Vec::new();
-            let mut free = Vec::new();
-            for inner in &files {
-                match entry_location(inner) {
-                    Some((kind, false)) if kind.on_card() => {
-                        if let Some(text) = self.read_text(&store.key, inner).await
-                            && let Ok(entry) = parse_entry_file(&store.key, inner, &text)
-                            && entry.is_open()
-                        {
-                            entries.push(entry);
-                        }
-                    }
-                    Some(_) => {}
-                    None if inner.starts_with(&format!("/{PROPOSALS_DIR}/"))
-                        || MemoryEntryKind::ALL
-                            .iter()
-                            .any(|kind| inner.starts_with(&format!("/{}/", kind.folder()))) => {}
-                    None => free.push(inner.clone()),
+            // The remote backend can project the card as one authorized read.
+            // On a refusal, omit the store rather than use cached private data.
+            match self
+                .fs
+                .memory_card_store(self.session, &store.key.mount_path())
+                .await
+            {
+                Ok(Some(mut summary)) if summary.store == store.key => {
+                    summary.writable &= store.access.writable();
+                    stores.push(summary);
                 }
+                Ok(None) => stores.push(self.card_store_from_files(&store).await),
+                _ => {}
             }
-            card_order(&mut entries);
-            let more_entries = entries.len().saturating_sub(CARD_ENTRIES_PER_STORE);
-            entries.truncate(CARD_ENTRIES_PER_STORE);
-            let more_files = free.len().saturating_sub(CARD_FILES_PER_STORE) + usize::from(more);
-            let mut summaries = Vec::new();
-            for inner in free.into_iter().take(CARD_FILES_PER_STORE) {
-                let title = self
-                    .read_text(&store.key, &inner)
-                    .await
-                    .and_then(|text| file_title(&text));
-                summaries.push(MemoryFileSummary { path: inner, title });
-            }
-            stores.push(MemoryStoreSummary {
-                store: store.key.clone(),
-                writable: store.access.writable(),
-                files_mounted: true,
-                description: None,
-                entries,
-                more_entries,
-                files: summaries,
-                more_files,
-            });
         }
         MemoryCard { stores }
+    }
+
+    /// The portable file-by-file path, including older control planes.
+    pub async fn card_store_from_files(&self, store: &AvailableStore) -> MemoryStoreSummary {
+        let (files, more) = self.files(&store.key).await;
+        let mut plan = MemoryCardPlan::new(store.key.clone(), files, more);
+        for inner in plan.paths().to_vec() {
+            let text = self.read_text(&store.key, &inner).await;
+            plan.ingest(&inner, text.as_deref());
+        }
+        plan.finish(store.access.writable())
+    }
+}
+
+/// A store's card projection. The file-backed engine and the controller's
+/// bounded batch read use the same selection, parsing, ordering and counters.
+pub struct MemoryCardPlan {
+    store: MemoryStoreKey,
+    paths: Vec<String>,
+    entries: Vec<MemoryEntry>,
+    files: Vec<MemoryFileSummary>,
+    more_entries: usize,
+    more_files: usize,
+    stable_dates: bool,
+}
+
+impl MemoryCardPlan {
+    /// Input paths are the existing sorted, bounded in-store file listing.
+    pub fn new(store: MemoryStoreKey, files: Vec<String>, more: bool) -> Self {
+        let mut paths = Vec::new();
+        let mut free = Vec::new();
+        for inner in files {
+            match entry_location(&inner) {
+                Some((kind, false)) if kind.on_card() => paths.push(inner),
+                Some(_) => {}
+                None if inner.starts_with(&format!("/{PROPOSALS_DIR}/"))
+                    || MemoryEntryKind::ALL
+                        .iter()
+                        .any(|kind| inner.starts_with(&format!("/{}/", kind.folder()))) => {}
+                None => free.push(inner),
+            }
+        }
+        let more_files = free.len().saturating_sub(CARD_FILES_PER_STORE) + usize::from(more);
+        let files = free
+            .into_iter()
+            .take(CARD_FILES_PER_STORE)
+            .map(|path| {
+                paths.push(path.clone());
+                MemoryFileSummary { path, title: None }
+            })
+            .collect();
+        Self {
+            store,
+            paths,
+            entries: Vec::new(),
+            files,
+            more_entries: 0,
+            more_files,
+            stable_dates: true,
+        }
+    }
+
+    /// Only the texts the card needs, in original traversal order.
+    pub fn paths(&self) -> &[String] {
+        &self.paths
+    }
+
+    /// Supply each candidate exactly once, in paths() order; a missing or
+    /// non-text file supplies None. Retain at most one extra entry while sorting.
+    pub fn ingest(&mut self, path: &str, text: Option<&str>) {
+        if let Some(file) = self.files.iter_mut().find(|file| file.path == path) {
+            file.title = text.and_then(file_title);
+        } else if let Some(text) = text
+            && let Ok(entry) = parse_entry_file(&self.store, path, text)
+            && entry.is_open()
+        {
+            // Hand-written entries without either date use Utc::now() in
+            // parse_entry_file. A content-only revision cannot cache those.
+            let explicit_date = text
+                .lines()
+                .skip(1)
+                .take_while(|line| !line.starts_with("---"))
+                .any(|line| {
+                    line.split_once(':').is_some_and(|(key, value)| {
+                        matches!(key.trim(), "occurred_at" | "recorded_at")
+                            && !value.trim().is_empty()
+                    })
+                });
+            self.stable_dates &= explicit_date;
+            self.entries.push(entry);
+            card_order(&mut self.entries);
+            if self.entries.len() > CARD_ENTRIES_PER_STORE {
+                self.entries.pop();
+                self.more_entries += 1;
+            }
+        }
+    }
+
+    pub fn stable_dates(&self) -> bool {
+        self.stable_dates
+    }
+
+    pub fn finish(self, writable: bool) -> MemoryStoreSummary {
+        MemoryStoreSummary {
+            store: self.store,
+            writable,
+            files_mounted: true,
+            description: None,
+            entries: self.entries,
+            more_entries: self.more_entries,
+            files: self.files,
+            more_files: self.more_files,
+        }
     }
 }
 

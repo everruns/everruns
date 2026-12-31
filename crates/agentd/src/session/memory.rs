@@ -15,8 +15,8 @@
 //!   ([`crate::platform::Platform::memory`]), so a session without Memory
 //!   never calls. A subagent's child gets its parent's mounts; the control
 //!   plane resolves them against the child's own record.
-//! - Nothing is cached: a read sees what another session wrote a moment
-//!   ago, as on a v1 worker.
+//! - Ordinary reads remain uncached. A Memory Card uses one conditional
+//!   read per mount; only a fresh authorized matching revision reuses it.
 //! - No content search: the control plane's file service searches a whole
 //!   workspace, not one mount. A shell's `grep` reads the files instead.
 //! - A session whose create brought no files server (a standalone shard)

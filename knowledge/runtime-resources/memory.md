@@ -105,6 +105,12 @@ and Worker presets. Tools: `remember`, `recall`, `forget`, `resolve`, `accept`.
   it changes, so the cached system prompt stays stable. It names every enabled
   store with what it is for, and every entry kind with when to use it, then
   lists open blocked items and recent entries per store.
+- On the linked data plane, the controller projects one current card per
+  mounted store instead of the executor reading every entry in separate MCP
+  calls. A conditional revision is scoped to the freshly authorized store and
+  current file contents; a matching revision reuses only the previous
+  projection, not ordinary file reads or recall. Refusal never reuses a
+  cached card. Older controllers still use the portable file walk.
 - Read-only and absent stores refuse writes with errors the model can act on.
 
 ## Versions

@@ -3,6 +3,9 @@
 use async_trait::async_trait;
 use everruns_contracts::error::{AgentLoopError, Result};
 use everruns_contracts::runtime::mcp_extensions::files_method;
+use everruns_contracts::runtime::memory::{
+    MemoryCardProjection, MemoryStoreKey, MemoryStoreSummary,
+};
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::session_file::{FileInfo, FileStat, GrepMatch, SessionFile};
 use everruns_core::session_files::SessionFileSystem;
@@ -18,6 +21,7 @@ pub(crate) struct McpFiles {
     /// Knowledge: every change is refused here, before any call.
     read_only: bool,
     grep: bool,
+    card: tokio::sync::Mutex<Option<(String, MemoryStoreSummary)>>,
 }
 
 impl McpFiles {
@@ -33,6 +37,7 @@ impl McpFiles {
             mount,
             read_only,
             grep: false,
+            card: Default::default(),
         }
     }
     pub(crate) fn with_grep(mut self) -> Self {
@@ -181,6 +186,77 @@ impl SessionFileSystem for McpFiles {
     async fn list_directory(&self, session: SessionId, path: &str) -> Result<Vec<FileInfo>> {
         let entries: Vec<FileInfo> = self.call(session, "list", path, json!({})).await?;
         Ok(entries.into_iter().map(|info| self.info(info)).collect())
+    }
+
+    async fn memory_card_store(
+        &self,
+        session: SessionId,
+        path: &str,
+    ) -> Result<Option<MemoryStoreSummary>> {
+        let Some(key) = self
+            .mount
+            .strip_prefix("/memory/")
+            .and_then(|name| MemoryStoreKey::parse(name).ok())
+        else {
+            return Ok(None);
+        };
+        if path != "/" || key.mount_path() != self.mount {
+            return Ok(None);
+        }
+        if session != self.session {
+            return Err(AgentLoopError::tool(
+                "a session's tools reach only its own mounted files",
+            ));
+        }
+        // Only a fresh, authenticated controller response can reuse the
+        // projection. A refused or failed call clears it, including when
+        // a speaker or session binding has changed.
+        let mut cached = self.card.lock().await;
+        let revision = cached.as_ref().map(|(revision, _)| revision.clone());
+        let result = self
+            .server
+            .client
+            .files(
+                &self.server.connection,
+                &files_method("memory_card"),
+                json!({"path": self.mount, "revision": revision}),
+            )
+            .await;
+        let value = match result {
+            Ok(value) => value,
+            Err(error) => {
+                *cached = None;
+                if error.chain().any(|cause| {
+                    cause
+                        .downcast_ref::<everruns_core::mcp::http::McpRpcError>()
+                        .is_some_and(|rpc| rpc.code == -32601)
+                }) {
+                    // Mixed-version deployment: an old controller uses the portable path.
+                    return Ok(None);
+                }
+                return Err(AgentLoopError::tool(error.to_string()));
+            }
+        };
+        let projection: MemoryCardProjection = match serde_json::from_value(value) {
+            Ok(projection) => projection,
+            Err(error) => {
+                *cached = None;
+                return Err(AgentLoopError::store(error.to_string()));
+            }
+        };
+        if let Some(summary) = projection.summary {
+            if summary.store == key {
+                *cached = Some((projection.revision, summary.clone()));
+                return Ok(Some(summary));
+            }
+        } else if let Some((revision, summary)) = cached.as_ref()
+            && *revision == projection.revision
+            && summary.store == key
+        {
+            return Ok(Some(summary.clone()));
+        }
+        *cached = None;
+        Err(AgentLoopError::store("invalid memory card projection"))
     }
 
     async fn stat_file(&self, session: SessionId, path: &str) -> Result<Option<FileStat>> {

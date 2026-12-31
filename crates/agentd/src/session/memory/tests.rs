@@ -68,6 +68,8 @@ mod files_server {
     struct Files {
         tree: Mutex<BTreeMap<(String, String), String>>,
         asked: Mutex<Vec<(String, String, Value)>>,
+        refuse_card: Mutex<bool>,
+        old_controller: Mutex<bool>,
     }
 
     fn definition() -> InjectedCapabilityDefinition {
@@ -127,6 +129,69 @@ mod files_server {
                 ))
             };
             Ok(match op {
+                "memory_card" => {
+                    use everruns_contracts::runtime::memory::{MemoryStoreKey, MemoryStoreScope};
+                    use everruns_core::builtins::agent_memory::MemoryCardPlan;
+                    use std::hash::{Hash, Hasher};
+                    anyhow::ensure!(!*self.0.refuse_card.lock(), "memory binding removed");
+                    let mut contents = BTreeMap::new();
+                    for ((owner, name), content) in tree.iter() {
+                        if owner == &key.0
+                            && let Some(inner) = name.strip_prefix("/memory/user/")
+                        {
+                            contents.insert(format!("/{inner}"), content.clone());
+                        }
+                    }
+                    let mut hash = std::collections::hash_map::DefaultHasher::new();
+                    contents.hash(&mut hash);
+                    let revision = format!("{:x}", hash.finish());
+                    if params["revision"].as_str() == Some(&revision) {
+                        json!({"revision":revision, "summary":null})
+                    } else {
+                        let mut plan = MemoryCardPlan::new(
+                            MemoryStoreKey::scope(MemoryStoreScope::User),
+                            contents.keys().cloned().collect(),
+                            false,
+                        );
+                        for path in plan.paths().to_vec() {
+                            plan.ingest(&path, contents.get(&path).map(String::as_str));
+                        }
+                        json!({"revision":revision, "summary":plan.finish(true)})
+                    }
+                }
+                "list" => {
+                    let prefix = format!("{path}/");
+                    let mut entries = BTreeMap::new();
+                    for ((owner, name), contents) in tree.iter() {
+                        if owner != &key.0 {
+                            continue;
+                        }
+                        let Some(suffix) = name.strip_prefix(&prefix) else {
+                            continue;
+                        };
+                        if let Some((directory, _)) = suffix.split_once('/') {
+                            let full = format!("{path}/{directory}");
+                            let mut info = super::files_server::file(
+                                SessionId::from_uuid(session.session_id),
+                                &full,
+                                "",
+                            );
+                            info.is_directory = true;
+                            info.content = None;
+                            entries.insert(full, info);
+                        } else {
+                            entries.insert(
+                                name.clone(),
+                                super::files_server::file(
+                                    SessionId::from_uuid(session.session_id),
+                                    name,
+                                    contents,
+                                ),
+                            );
+                        }
+                    }
+                    json!(entries.into_values().collect::<Vec<_>>())
+                }
                 "read" => tree.get(&key).map(|c| file(c)).unwrap_or(Value::Null),
                 "write" => {
                     let content = params["content"].as_str().unwrap().to_string();
@@ -182,6 +247,18 @@ mod files_server {
             };
             let session = VerifiedSession::from_claims(claims).unwrap();
             let message: Value = serde_json::from_slice(&request.body).unwrap();
+            if *self.service.0.old_controller.lock()
+                && message["method"] == "everruns/files/memory_card"
+            {
+                let body = json!({"jsonrpc":"2.0","id":message["id"],
+                    "error":{"code":-32601,"message":"method not found"}});
+                return Ok(EgressResponse {
+                    status: 200,
+                    headers: [("content-type".into(), "application/json".into())].into(),
+                    body: serde_json::to_vec(&body).unwrap(),
+                });
+            }
+
             Ok(
                 match handle_injected_request(&self.service, &session, message).await {
                     Some(reply) => EgressResponse {
@@ -354,6 +431,90 @@ mod files_server {
             error.to_string().contains("not in this session's Memory"),
             "{error}"
         );
+    }
+
+    #[tokio::test]
+    async fn each_reason_card_uses_one_rpc_and_refusals_never_reuse_private_data() {
+        use everruns_contracts::runtime::memory::AgentMemoryConfig;
+        use everruns_core::builtins::MemoryEngine;
+        let (files, _, executor) = setup();
+        let session = SessionId::new();
+        let fs = everruns_contracts::runtime::mount_fs::scoped_prompt_file_store(
+            Arc::new(mounted(&executor, session)),
+            everruns_contracts::typed_id::WorkspaceId::from_uuid(session.uuid()),
+        );
+        let owner = format!("{}@{ORG}", session.uuid());
+        for i in 0..134 {
+            files.tree.lock().insert(
+                (owner.clone(), format!("/memory/user/decisions/decision-{i:03}.md")),
+                format!("---\nkind: decision\nsubject: decision-{i:03}\noccurred_at: 2026-12-06T00:00:00Z\n---\nDecision {i}"),
+            );
+        }
+        files.tree.lock().insert(
+            (owner.clone(), "/memory/user/file-000.md".into()),
+            "# title 0".into(),
+        );
+        let config = AgentMemoryConfig::default();
+        let engine = MemoryEngine::new(fs.as_ref(), session, &config);
+        let first = engine.card().await.render().unwrap();
+        assert!(first.contains("title 0"));
+        assert!(first.contains("114 more;"));
+        for _ in 0..3 {
+            assert_eq!(engine.card().await.render().unwrap(), first);
+        }
+        let asked = files.asked.lock().clone();
+        assert_eq!(asked.len(), 4, "one network request per card/iteration");
+        assert!(asked.iter().all(|(_, op, _)| op == "memory_card"));
+        assert!(asked[0].2["revision"].is_null());
+        assert!(
+            asked[1..]
+                .iter()
+                .all(|(_, _, params)| params["revision"].is_string())
+        );
+        files.tree.lock().insert(
+            (owner, "/memory/user/file-000.md".into()),
+            "# updated title".into(),
+        );
+        let edited = engine.card().await.render().unwrap();
+        assert_ne!(edited, first);
+        assert!(edited.contains("updated title"));
+
+        *files.refuse_card.lock() = true;
+        assert!(engine.card().await.render().is_none());
+        *files.refuse_card.lock() = false;
+        assert_eq!(engine.card().await.render().unwrap(), edited);
+        assert!(files.asked.lock().last().unwrap().2["revision"].is_null());
+
+        // Same actual prompt filesystem, same entries, old controller's
+        // portable implementation. The card must render identically while
+        // its legacy network reads scale with candidate count.
+        *files.old_controller.lock() = true;
+        files.asked.lock().clear();
+        assert_eq!(engine.card().await.render().unwrap(), edited);
+        let asked = files.asked.lock();
+        assert_eq!(asked.iter().filter(|(_, op, _)| op == "read").count(), 135);
+        assert_eq!(asked.iter().filter(|(_, op, _)| op == "list").count(), 2);
+    }
+
+    #[tokio::test]
+    async fn an_old_controller_falls_back_to_ordinary_files() {
+        use everruns_contracts::runtime::memory::AgentMemoryConfig;
+        use everruns_core::builtins::MemoryEngine;
+        let (files, _, executor) = setup();
+        let session = SessionId::new();
+        let fs = mounted(&executor, session);
+        fs.write_file(session, "/memory/user/notes.md", "# legacy notes", "text")
+            .await
+            .unwrap();
+        *files.old_controller.lock() = true;
+        let config = AgentMemoryConfig::default();
+        let card = MemoryEngine::new(&fs, session, &config)
+            .card()
+            .await
+            .render()
+            .unwrap();
+        assert!(card.contains("legacy notes"), "{card}");
+        assert!(files.asked.lock().iter().any(|(_, op, _)| op == "read"));
     }
 
     #[tokio::test]

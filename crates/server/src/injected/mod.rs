@@ -558,8 +558,20 @@ async fn serve(
                 .into_response();
         }
     };
+    let memory_card = name == hosted::memory::NAME
+        && message["method"].as_str() == Some("everruns/files/memory_card");
     match handle_injected_request(service.as_ref(), &session, message).await {
-        Some(reply) => Json(reply).into_response(),
+        Some(reply) => {
+            let quiet =
+                memory_card && reply.get("result").is_some() && reply.get("error").is_none();
+            let mut response = Json(reply).into_response();
+            if quiet {
+                response
+                    .extensions_mut()
+                    .insert(crate::middleware::access_log::QuietMemoryCardSuccess);
+            }
+            response
+        }
         None => StatusCode::ACCEPTED.into_response(),
     }
 }
