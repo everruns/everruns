@@ -1,5 +1,6 @@
 // Mermaid is loaded only on pages with diagrams. The source stays visible if
 // loading or parsing fails, including when JavaScript is unavailable.
+import "./mermaid-diagrams.css";
 let rendererPromise: Promise<typeof import("mermaid")["default"]> | undefined;
 
 function getRenderer() {
@@ -7,10 +8,9 @@ function getRenderer() {
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: "strict",
-      // Mermaid 12 defaults to the ELK layout and the "neo" look; pin the
-      // dagre layout and classic look this theme and flowchart config target.
+      // Pin the dagre layout this theme and flowchart config target;
+      // mermaid 13 removed the "look" option (and htmlLabels/themeCSS).
       layout: "dagre",
-      look: "classic",
       theme: "base",
       themeVariables: {
         background: "#FFFFFF",
@@ -29,8 +29,7 @@ function getRenderer() {
         fontFamily: '"Geist Variable", "Geist", system-ui, sans-serif',
         fontSize: "13px",
       },
-      themeCSS: ".node rect, .node polygon, .cluster rect { rx: 0; ry: 0; stroke-width: 1px; } .edgePath .path { stroke-width: 1.5px; }",
-      flowchart: { htmlLabels: false, curve: "linear", nodeSpacing: 50, rankSpacing: 65 },
+      flowchart: { curve: "linear", nodeSpacing: 50, rankSpacing: 65 },
     });
     return mermaid;
   }).catch((error) => {
