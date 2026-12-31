@@ -281,8 +281,8 @@ pub fn open_session_secret(
 /// capabilities (injected-capabilities.md, "Session tokens").
 pub const SESSION_TOKEN_ISSUER: &str = "everruns-data-plane";
 
-/// The Ed25519 key a data plane signs session tokens with, as PKCS#8 v1
-/// (RFC 8410), derived from the data plane's key.
+/// The HMAC key (HS256) a data plane signs session tokens with, derived from
+/// the data plane's key.
 ///
 /// Decision: derived, not generated and stored. Every executor already
 /// holds the data plane's key and the control plane holds the same one
@@ -292,6 +292,22 @@ pub const SESSION_TOKEN_ISSUER: &str = "everruns-data-plane";
 /// rotates this one. The derivation is a SHA-256 of a domain label and the
 /// key, which is a sound KDF for a uniformly random 32-byte key; the label
 /// keeps it unrelated to anything else the key does.
+///
+/// Decision: symmetric. Signer and verifier already hold the same secret, so
+/// a public-key signature proved nothing more and tied these tokens to
+/// Ed25519, which NIST and CISA ask to replace (2026-12-30).
+pub fn session_token_secret(dp_key: &Key) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    hash.update(b"everruns/dp/v1/session-token/hs256\0");
+    hash.update(dp_key);
+    hash.finalize().into()
+}
+
+/// The Ed25519 key data planes signed session tokens with before
+/// [`session_token_secret`], as PKCS#8 v1 (RFC 8410). The control plane still
+/// accepts it, so nodes of the previous version keep working while an install
+/// upgrades, and its key id names a data plane's credentials.
 pub fn session_token_pkcs8(dp_key: &Key) -> Vec<u8> {
     use sha2::{Digest, Sha256};
     const PKCS8_ED25519_PREFIX: [u8; 16] = [
@@ -312,6 +328,15 @@ mod tests {
 
     const DP_KEY: Key = [7u8; 32];
     const DATA_KEY: Key = [9u8; 32];
+
+    #[test]
+    fn the_session_token_secret_follows_the_data_plane_key() {
+        let one = session_token_secret(&DP_KEY);
+        assert_eq!(one, session_token_secret(&DP_KEY));
+        assert_ne!(one, session_token_secret(&DATA_KEY));
+        assert_ne!(one, DP_KEY, "never the data plane key itself");
+        assert_ne!(&session_token_pkcs8(&DP_KEY)[16..], &one[..]);
+    }
 
     #[test]
     fn the_session_token_key_follows_the_data_plane_key() {

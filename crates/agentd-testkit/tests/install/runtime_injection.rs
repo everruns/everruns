@@ -3,7 +3,7 @@ use super::*;
 use everruns_contracts::runtime::capabilities::injected::{
     InjectedCapabilityDefinition, SESSION_TOKEN_AUDIENCE, SessionTokenClaims,
 };
-use everruns_core::mcp::session_token::{SessionTokenSigner, SessionTokenVerifier};
+use everruns_core::mcp::session_token::SessionTokenVerifier;
 use everruns_llmsim::{LlmSimConfig, SimToolCall, SimTurn};
 use reqwest::Method;
 struct Abort(tokio::task::JoinHandle<()>);
@@ -16,13 +16,12 @@ impl Drop for Abort {
 async fn standalone_named_custom_mcp_executes_with_signed_namespace_labels_and_input() {
     let data = tempfile::tempdir().unwrap();
     let key = everruns_agentd::serve::dp_key(data.path()).unwrap();
-    let signer = SessionTokenSigner::from_pkcs8(
-        everruns_contracts::dataplane_seal::SESSION_TOKEN_ISSUER,
-        &everruns_contracts::dataplane_seal::session_token_pkcs8(&key),
-    )
-    .unwrap();
     let verifier = Arc::new(
-        SessionTokenVerifier::from_jwks(&signer.jwks(), vec![signer.issuer().into()]).unwrap(),
+        SessionTokenVerifier::from_secret(
+            everruns_contracts::dataplane_seal::SESSION_TOKEN_ISSUER,
+            &everruns_contracts::dataplane_seal::session_token_secret(&key),
+        )
+        .unwrap(),
     );
     let seen: Arc<Mutex<Vec<SessionTokenClaims>>> = Arc::default();
     let logged = seen.clone();

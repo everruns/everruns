@@ -1510,7 +1510,7 @@ grants or feed, and nothing changes for it. What it covers:
   usage policies still allow before their first stop (or ask) step, and
   usage already charged through the feed counts once, not twice. Answers
   are idempotent by request id, and a suspended org is granted nothing.
-- **Org tokens** (`tokens.rs`, shard `org_token.rs`). EdDSA JWTs that live
+- **Org tokens** (`tokens.rs`, shard `org_token.rs`). ES384 JWTs that live
   10 minutes, issued at `POST /v1/auth/token` to members of an org on a data
   plane; the signing key is generated on first use and published at
   `/.well-known/jwks.json`. With `AGENTD_JWKS_URL` set, a gateway requires

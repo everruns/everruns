@@ -1060,10 +1060,14 @@ mod tests {
     #[tokio::test]
     async fn stream_pages_cap_filtered_work_and_keep_cursor_progress() {
         let store = Store::open("memory://").unwrap();
-        let rows: Vec<_> = (1..=300)
+        let page = crate::store::feed_replay::PAGE_RECORDS as u64;
+        let rows: Vec<_> = (1..=page + 44)
             .map(|index| record(index, index as i64, &[]))
             .collect();
-        store.put_feed("shard-0", 1, &rows).await.unwrap();
+        // An archive holds at most one page of records.
+        for archive in rows.chunks(page as usize) {
+            store.put_feed("shard-0", 1, archive).await.unwrap();
+        }
         let sources = vec!["shard-0".into()];
         let no_match = Filter {
             types: vec!["never".into()],
@@ -1073,12 +1077,44 @@ mod tests {
             .await
             .unwrap();
         assert!(first.is_empty());
-        assert_eq!(cursor.0["shard-0"], (1, 256, 0));
+        assert_eq!(cursor.0["shard-0"], (1, page, 0));
         let (next, cursor) = read(&store, &sources, &cursor, &Filter::default(), 5000)
             .await
             .unwrap();
         assert_eq!(next.len(), 44);
-        assert_eq!(cursor.0["shard-0"], (1, 300, 0));
+        assert_eq!(cursor.0["shard-0"], (1, page + 44, 0));
+    }
+
+    #[tokio::test]
+    async fn a_reader_far_behind_catches_up_in_few_pages() {
+        // Production, 2026-12-18: a 12-hour backlog replayed in 256-record
+        // pages took about an hour. 40 archives of 1,000 records each, as the
+        // once-a-minute archive writes them, now replay in ten pages.
+        let store = Store::open("memory://").unwrap();
+        for archive in 0..40u64 {
+            let rows: Vec<_> = (1..=1000)
+                .map(|n| {
+                    let index = archive * 1000 + n;
+                    record(index, index as i64, &[])
+                })
+                .collect();
+            store.put_feed("shard-0", 1, &rows).await.unwrap();
+        }
+        let sources = vec!["shard-0".to_owned()];
+        let (mut cursor, mut pages, mut read_rows) = (Cursor::default(), 0, 0);
+        loop {
+            let (page, next) = read(&store, &sources, &cursor, &Filter::default(), 4096)
+                .await
+                .unwrap();
+            if page.is_empty() {
+                break;
+            }
+            pages += 1;
+            read_rows += page.len();
+            cursor = next;
+        }
+        assert_eq!(read_rows, 40_000);
+        assert!(pages <= 10, "{pages} pages");
     }
 
     #[tokio::test]
@@ -1093,7 +1129,7 @@ mod tests {
                 labels: Default::default(),
                 record: crate::dp::Record::OrgEvent {
                     kind: "large".into(),
-                    detail: "x".repeat(600 << 10),
+                    detail: "x".repeat(crate::store::feed_replay::PAGE_BYTES * 6 / 10),
                 },
             })
             .collect();

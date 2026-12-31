@@ -53,14 +53,14 @@ capabilities.
 
 ### Session tokens
 
-The data plane signs one EdDSA (Ed25519) JWT, the key type of its org tokens, per call (`typ: everruns-session+jwt`,
+The data plane signs one HS256 JWT per call (`typ: everruns-session+jwt`,
 5-minute TTL): `sub` session, `grp` the group label value (the organization in
 an Everruns deployment), `cap` the capability id, `aud` the configured service audience,
 and `act` (RFC 8693, `{"sub": <public user id>, "turn": <input message id>}`)
 the person whose message opened the session's turn, and that message, when
 one did.
 The server verifies signature, `typ`, issuer, audience, `cap` and expiry against
-the JWKS of the data planes it trusts. The audience is the control plane
+the keys of the data planes it trusts. The audience is the control plane
 (`SESSION_TOKEN_AUDIENCE`), not a server URL: a token is scoped by what it
 names (session, org, person, turn, one capability), so no address change
 invalidates one, and a token for one capability never verifies at another.
@@ -78,8 +78,14 @@ from the turn's tools; a server that acts as the person rechecks that they are
 a member of `grp`, with their current role, and refuses without one.
 
 A data plane of an Everruns deployment signs with a key derived from its link
-key (`dataplane_seal::session_token_pkcs8`), so every executor signs with the
-same key. In the Everruns deployment, each registered plane's public JWKS is
+key (`dataplane_seal::session_token_secret`), so every executor signs with the
+same key and the server derives it from the link key it already holds. A public
+key signature proved nothing more here and tied the tokens to Ed25519, which
+NIST and CISA ask to replace. The secret is never stored or published: the JWKS
+kept with a plane's credentials holds only the public half of the Ed25519 key
+earlier versions signed with. The server still accepts that key, so nodes of the
+previous version keep working during an upgrade; the token's algorithm must be
+the key's own. In the Everruns deployment, each registered plane's keys are
 bound to its placement identity. The unverified `grp` is only a bounded routing
 hint: the server loads that organization's owning plane and verifies the token
 against that plane's key before dispatch. Another plane's key fails even if its

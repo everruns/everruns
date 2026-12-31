@@ -1090,7 +1090,11 @@ pub struct SessionEventPage {
 
 // ------------------------------------------------------------ org tokens
 
-/// The claims of an org token: an EdDSA JWT the control plane signs and
+/// Every org token signing key id starts with this, which tells an org token
+/// from another issuer's JWT of the same algorithm.
+pub const ORG_TOKEN_KID_PREFIX: &str = "dpk_";
+
+/// The claims of an org token: an ES384 JWT the control plane signs and
 /// the edge and gateways verify with its JWKS, with no call back.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct OrgTokenClaims {

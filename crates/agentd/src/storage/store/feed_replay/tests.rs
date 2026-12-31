@@ -209,7 +209,9 @@ async fn unordered_sparse_overlaps_page_by_full_position_without_gaps_or_duplica
 #[tokio::test]
 async fn legacy_large_archive_reads_fixed_ranges_and_retains_only_a_byte_bounded_prefix() {
     let (store, spy) = store();
-    let records: Vec<_> = (1..=10).map(|index| row(index, 0, 600 << 10)).collect();
+    let records: Vec<_> = (1..=10)
+        .map(|index| row(index, 0, PAGE_BYTES * 6 / 10))
+        .collect();
     store.put_feed("legacy", 1, &records).await.unwrap();
     let first = store
         .feed_page("legacy", 1, None, PAGE_RECORDS)

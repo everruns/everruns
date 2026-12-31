@@ -21,7 +21,7 @@ async function api(path,method="GET",body) {
 }
 async function call(op, body = {}, options = {}) {
   const response = await fetch(
-    `${base}/tenants/${options.tenant ?? tenant}/sessions/${session}/${op}`,
+    `${base}/tenants/${options.tenant ?? tenant}/sessions/${options.session ?? session}/${op}`,
     {
       method: "POST",
       headers: {
@@ -49,13 +49,39 @@ async function until(label, fn, ms = 90000) {
   throw new Error(`timed out: ${label}`);
 }
 assert.ok(base, "DO_QUALIFY_URL is required");
-await until("authenticated endpoint ready", async () => {
-  const { response, value } = await call("status", {}, { token: "wrong" });
-  if (response.status === 401) return true;
-  if (response.status !== 404 && response.status !== 503)
-    throw new Error(`unexpected startup response: ${response.status} ${JSON.stringify(value)}`);
-  return false;
-});
+// A new Worker reaches Cloudflare's edge gradually. Measured on fresh deploys:
+// for about 25 s some requests still get the edge's own 404 or 500 page, or a
+// 503 because the session object cannot find its Worker, with clean gaps of up
+// to 9 s in between. One good answer therefore proves nothing: require an
+// unbroken run of them through Worker and object, each on an unused session.
+// Local workerd has no such rollout, so one good round is enough there.
+async function ready(steadyMs, timeoutMs = 180000) {
+  const start = Date.now();
+  let steadySince = null;
+  let last = "no answer";
+  while (Date.now() - start < timeoutMs) {
+    const round = await Promise.all(
+      Array.from({ length: 4 }, async () => {
+        const unused = `session_${randomUUID().replaceAll("-", "")}`;
+        const { response, value } = await call("status", {}, { session: unused });
+        const good = response.status === 404 && value?.error === "session not found";
+        return good ? null : `${response.status} ${JSON.stringify(value)}`;
+      }),
+    ).catch((error) => [String(error)]);
+    const bad = round.find((answer) => answer !== null);
+    if (bad === undefined) {
+      steadySince ??= Date.now();
+      if (Date.now() - steadySince >= steadyMs) return;
+    } else {
+      steadySince = null;
+      last = bad;
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error(`deployment never became steady; last bad answer: ${last}`);
+}
+await ready(process.env.DO_QUALIFY_BACKEND === "cloudflare" ? 30000 : 0);
+assert.equal((await call("status", {}, { token: "wrong" })).response.status, 401);
 assert.equal((await call("status", {}, { tenant: "other" })).response.status, 404);
 await api("/sessions","POST",{id:session});
 assert.equal(
