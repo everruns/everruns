@@ -117,7 +117,10 @@ jobs:
             [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::stock image digest missing"; exit 1; }
             echo "digest=$digest" >> "$GITHUB_OUTPUT"
             echo "Reusing $IMAGE_BASE/everruns@$digest (commit $SHA)" >> "$GITHUB_STEP_SUMMARY"
-          elif grep -Eq 'manifest unknown|manifest.*not found' "$RUNNER_TEMP/stock-pull.log"; then
+          # Docker 29 reports a missing manifest as an exact reference error.
+          # Do not turn auth, transport or another image's failure into a miss.
+          elif grep -Eq 'manifest unknown|manifest.*not found' "$RUNNER_TEMP/stock-pull.log" \
+            || grep -Fxq "Error response from daemon: failed to resolve reference \"$image\": $image: not found" "$RUNNER_TEMP/stock-pull.log"; then
             echo "No published stock image for $SHA"
           else
             cat "$RUNNER_TEMP/stock-pull.log"
