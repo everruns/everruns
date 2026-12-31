@@ -221,7 +221,7 @@ impl StorageBackend {
             WITH t AS (
                 SELECT tr.sandbox_id, tr.generation, tr.state, tr.at,
                        lead(tr.at) OVER (PARTITION BY tr.sandbox_id ORDER BY tr.at, tr.id) AS next_at
-                FROM sandbox_state_transitions tr
+                FROM sandbox_lifecycle tr
                 JOIN sandboxes s ON s.id = tr.sandbox_id
                 WHERE tr.org_id = $1 AND s.org_id = $1 AND s.session_id = $2
             )

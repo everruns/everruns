@@ -313,6 +313,8 @@ hosted store keeps:
 - `sandbox_state_transitions` is an append-only log written by a database
   trigger on every `observed_state` or `generation` change, so running time,
   pauses and rebuilds can be drawn without each writer remembering to log.
+  A data plane's sandbox never changes state here: the `sandbox_lifecycle` view
+  adds its runs from the mirrored leases, and every running-time read uses it.
 - "Needs attention" reasons (lost, failed, init commands failed, running with
   no activity for an hour, provider cleanup failed) are computed in the fleet
   query, so they filter and page like any other column.
