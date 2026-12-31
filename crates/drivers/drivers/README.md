@@ -200,6 +200,18 @@ assert_eq!(provider.id().as_str(), "openai");
 # fn main() {}
 ```
 
+For a driver that needs several credential fields, use `with_credentials`:
+
+```rust
+use everruns_contracts::{DriverId, ProviderConfig};
+
+let config = ProviderConfig::new(DriverId::Bedrock).with_credentials([
+    ("access_key_id", "your-access-key-id"),
+    ("secret_access_key", "your-secret-access-key"),
+]);
+# assert!(config.api_key.is_some());
+```
+
 Call the returned provider's `chat_completion` or `chat_completion_stream` as
 above. `register_drivers` registers every enabled vendor; each module also offers
 `register_driver` and `descriptor`. Registering drivers alone does not configure
