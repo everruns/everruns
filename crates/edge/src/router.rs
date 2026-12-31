@@ -313,15 +313,23 @@ impl Edge {
                 self.unknown.lock().put(key, Instant::now());
                 Ok(false)
             }
-            status => Err((
-                if status.is_server_error() {
-                    StatusCode::SERVICE_UNAVAILABLE
-                } else {
-                    status
-                },
-                reply.text().await.unwrap_or_default(),
-            )
-                .into_response()),
+            status => {
+                // agentd's answer as it is, which says what the caller can do.
+                let kind = reply.headers().get(header::CONTENT_TYPE).cloned();
+                let mut answer = (
+                    if status.is_server_error() {
+                        StatusCode::SERVICE_UNAVAILABLE
+                    } else {
+                        status
+                    },
+                    reply.text().await.unwrap_or_default(),
+                )
+                    .into_response();
+                if let Some(kind) = kind {
+                    answer.headers_mut().insert(header::CONTENT_TYPE, kind);
+                }
+                Err(answer)
+            }
         }
     }
 

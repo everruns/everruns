@@ -595,6 +595,8 @@ export default defineConfig({
                   ],
                 },
                 { label: "Event Reference", slug: "event-reference" },
+                // Generated from crates/contracts/src/error_codes.rs.
+                { label: "Error Codes", slug: "reference/errors" },
                 { label: "ID Schema", slug: "advanced/id-schema" },
                 {
                   // Slate, the UI design system: knowledge/ui/design-system.md.

@@ -73,9 +73,6 @@ impl ActorKind {
     }
 }
 
-/// Error code: an agent changed an entity without saying why.
-pub const REASON_REQUIRED: &str = "reason_required";
-
 /// Agents must say why they change something; people may omit the reason.
 fn missing_agent_reason(kind: EntityKind) -> CommandError {
     CommandError::bad_request(format!(
@@ -83,7 +80,7 @@ fn missing_agent_reason(kind: EntityKind) -> CommandError {
          asked for, so the {} history records why it changed.",
         kind.as_str()
     ))
-    .with_code(REASON_REQUIRED)
+    .with_code(&everruns_contracts::error_codes::REASON_REQUIRED)
     .with_action(
         crate::common_dto::AllowedAction::new("retry")
             .with_hint("Retry the same command with --reason \"<what the user asked for>\"."),
@@ -287,7 +284,7 @@ impl PendingChange {
             .await?
             .unwrap_or(0);
         if current != expected.revision {
-            return Err(CommandError::conflict("The saved version changed. Your draft is kept; review the latest version before saving.").with_code("entity_revision_changed"));
+            return Err(CommandError::conflict("The saved version changed. Your draft is kept; review the latest version before saving.").with_code(&everruns_contracts::error_codes::ENTITY_REVISION_CHANGED));
         }
         Ok(())
     }
@@ -326,7 +323,7 @@ impl PendingChange {
                  now {revision}). Read it again, check the change still fits, and retry with \
                  --context-revision {revision}"
             ))
-            .with_code(context::MANAGER_CONTEXT_CHANGED)
+            .with_code(&everruns_contracts::error_codes::MANAGER_CONTEXT_CHANGED)
             .with_action(context::reread_action(entity_ref))),
             Some(_) => Ok(()),
             None => {

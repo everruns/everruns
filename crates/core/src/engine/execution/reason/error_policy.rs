@@ -72,6 +72,9 @@ pub(super) fn is_error_placeholder_message(msg: &RuntimeMessage) -> bool {
                 | user_facing_error_codes::PROVIDER_UNAVAILABLE
                 | user_facing_error_codes::PROVIDER_SESSION_UNAVAILABLE
                 | user_facing_error_codes::DEPENDENCY_UNAVAILABLE
+                | user_facing_error_codes::STORAGE_UNAVAILABLE
+                | user_facing_error_codes::PROVIDER_REQUEST_REJECTED
+                | user_facing_error_codes::PROVIDER_RESPONSE_INVALID
                 | user_facing_error_codes::PROCESSING_ERROR
         );
     }

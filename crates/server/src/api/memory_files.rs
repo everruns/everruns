@@ -6,6 +6,7 @@
 
 use crate::api::state::ApiState;
 use crate::auth::ResolvedOrg;
+use crate::domains::common::CommandError;
 use crate::domains::memory::files::{
     GrepMatchInfo, MemoryFileRead, MemoryFileService, MemoryFsError, NewFileInput,
 };
@@ -23,7 +24,7 @@ use mime_guess::from_path;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use super::common::{ErrorResponse, ListResponse};
+use super::common::{ErrorResponse, ListResponse, problem};
 
 fn service(state: &ApiState) -> MemoryFileService {
     MemoryFileService::new(state.db.clone())
@@ -193,17 +194,15 @@ fn decode_request_content(
             base64::engine::general_purpose::STANDARD
                 .decode(bytes.as_bytes())
                 .map_err(|e| {
-                    (
+                    problem(
                         StatusCode::BAD_REQUEST,
-                        Json(ErrorResponse::new(format!("invalid base64 content: {e}"))),
+                        format!("invalid base64 content: {e}"),
                     )
                 })
         }
-        other => Err((
+        other => Err(problem(
             StatusCode::BAD_REQUEST,
-            Json(ErrorResponse::new(format!(
-                "unsupported encoding '{other}'"
-            ))),
+            format!("unsupported encoding '{other}'"),
         )),
     }
 }
@@ -220,30 +219,36 @@ fn authorize_memory_file_access(
 }
 
 fn err_to_response(e: MemoryFsError) -> (StatusCode, Json<ErrorResponse>) {
-    let (code, msg) = match &e {
-        MemoryFsError::MemoryNotFound | MemoryFsError::NotFound => {
-            (StatusCode::NOT_FOUND, e.to_string())
+    use everruns_contracts::error_codes as codes;
+    let message = e.to_string();
+    let error = match e {
+        MemoryFsError::MemoryNotFound => CommandError::not_found_msg(message),
+        MemoryFsError::NotFound => {
+            CommandError::not_found_msg(message).with_code(&codes::FILE_NOT_FOUND)
         }
-        MemoryFsError::Readonly => (StatusCode::FORBIDDEN, e.to_string()),
+        MemoryFsError::Readonly => {
+            CommandError::forbidden(message).with_code(&codes::FILE_READ_ONLY)
+        }
         MemoryFsError::InvalidPath(_)
-        | MemoryFsError::InvalidEntry(_)
-        | MemoryFsError::InvalidPattern(_) => (StatusCode::BAD_REQUEST, e.to_string()),
-        MemoryFsError::Conflict(_) => (StatusCode::CONFLICT, e.to_string()),
-        MemoryFsError::DirectoryNotEmpty => (StatusCode::CONFLICT, e.to_string()),
-        MemoryFsError::IsDirectory | MemoryFsError::NotDirectory => {
-            (StatusCode::BAD_REQUEST, e.to_string())
+        | MemoryFsError::IsDirectory
+        | MemoryFsError::NotDirectory => {
+            CommandError::bad_request(message).with_code(&codes::INVALID_FILE_PATH)
         }
-        MemoryFsError::Other(inner) => {
-            // Internal errors (e.g. SQL failures) may carry sensitive context.
-            // Log server-side and surface a generic 500 to the caller.
-            tracing::error!(error = %inner.with_causes(), "memory_files: internal error");
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "internal server error".to_string(),
-            )
+        MemoryFsError::InvalidEntry(_) => CommandError::bad_request(message),
+        MemoryFsError::InvalidPattern(_) => {
+            CommandError::bad_request(message).with_code(&codes::INVALID_PATTERN)
         }
+        MemoryFsError::Conflict(_) => {
+            CommandError::conflict(message).with_code(&codes::FILE_ALREADY_EXISTS)
+        }
+        MemoryFsError::DirectoryNotEmpty => {
+            CommandError::conflict(message).with_code(&codes::DIRECTORY_NOT_EMPTY)
+        }
+        // May carry SQL or other internal text: logged by the conversion,
+        // and the caller gets a generic 500.
+        MemoryFsError::Other(fault) => CommandError::internal(fault.context("memory_files")),
     };
-    (code, Json(ErrorResponse::new(msg)))
+    error.into()
 }
 
 // ============================================
@@ -350,11 +355,9 @@ pub async fn create_at_root(
     Json(_req): Json<CreateMemoryFileRequest>,
 ) -> Result<(StatusCode, Json<MemoryFileInfo>), (StatusCode, Json<ErrorResponse>)> {
     authorize_memory_file_access(&state, &org, &MEMORY_MANAGE)?;
-    Err((
+    Err(problem(
         StatusCode::BAD_REQUEST,
-        Json(ErrorResponse::new(
-            "path required; POST to /v1/platform/memories/{id}/fs/{path}",
-        )),
+        "path required; POST to /v1/platform/memories/{id}/fs/{path}",
     ))
 }
 
@@ -621,10 +624,7 @@ fn ensure_leading_slash(path: &str) -> String {
 
 fn internal<Kind>(e: impl WithCauses<Kind>) -> (StatusCode, Json<ErrorResponse>) {
     tracing::error!(error = %e.with_causes(), "memory_files: internal error");
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        Json(ErrorResponse::new("internal server error")),
-    )
+    problem(StatusCode::INTERNAL_SERVER_ERROR, "internal server error")
 }
 
 #[cfg(test)]

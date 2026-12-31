@@ -12,6 +12,10 @@
   `AGENTD_INSTALL`. TM-API-034 retired; TM-DOS-062 and TM-AUTH-042 updated.
 - [Error handling](foundations/error-handling.md): logs print an error with all its causes, credentials
   removed, and error answers carry the request ID ([Correlation IDs](operations/correlation-ids.md)).
+- [Error handling](foundations/error-handling.md#actionable-errors): one list of error codes with next
+  steps behind the API, CLI, MCP and agentd; the server no longer classifies errors by their words.
+- [Error Disclosure](execution/error-disclosure.md): a failed run keeps the kind the driver gave its
+  error up to the final event, and the catch-all message carries a reference and whether a retry can help.
 
 ## 2026-12-30
 

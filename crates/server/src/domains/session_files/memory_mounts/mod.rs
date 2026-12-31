@@ -25,6 +25,7 @@
 // session row, and therefore gets no mounts at all. A shared workspace can
 // never route into a private Memory.
 
+use crate::domains::session_files::refusal;
 use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -626,7 +627,7 @@ impl MemoryMountRouter {
         self.db
             .get_memory_by_id(mount.org_id, mount.memory_id)
             .await?
-            .ok_or_else(|| anyhow!("mounted memory no longer exists"))
+            .ok_or_else(|| refusal::not_found("mounted memory no longer exists"))
     }
 
     pub async fn read_file(&self, mount: &MemoryMount, inner: &str) -> Result<Option<Vec<u8>>> {
@@ -796,10 +797,10 @@ impl MemoryMountRouter {
         expected: Option<i32>,
     ) -> Result<RoomFileChange> {
         if content.len() > crate::domains::rooms::MAX_FILE_BYTES {
-            return Err(anyhow!(
+            return Err(refusal::too_large(format!(
                 "A room file is at most {} bytes",
                 crate::domains::rooms::MAX_FILE_BYTES
-            ));
+            )));
         }
         self.db
             .write_room_file(
@@ -857,10 +858,10 @@ impl MemoryMountRouter {
 
     fn ensure_writable(&self, mount: &MemoryMount) -> Result<()> {
         if mount.readonly {
-            return Err(anyhow!(
+            return Err(refusal::read_only(format!(
                 "Cannot modify readonly file under {}",
                 mount.mount_path
-            ));
+            )));
         }
         Ok(())
     }
@@ -941,11 +942,14 @@ pub fn check_entry_write(mount_path: &str, inner: &str, content: &[u8]) -> Resul
     let Ok(store) = MemoryStoreKey::parse(label) else {
         return Ok(());
     };
-    let text = std::str::from_utf8(content)
-        .map_err(|_| anyhow!("{mount_path}{inner}: a memory entry is UTF-8 Markdown"))?;
+    let text = std::str::from_utf8(content).map_err(|_| {
+        refusal::invalid_content(format!(
+            "{mount_path}{inner}: a memory entry is UTF-8 Markdown"
+        ))
+    })?;
     parse_entry_file(&store, inner, text)
         .map(|_| ())
-        .map_err(|error| anyhow!("not saved: {error}"))
+        .map_err(|error| refusal::invalid_content(format!("not saved: {error}")))
 }
 
 /// Reserved `memories.name` of the Platform Chat shared memory.
@@ -1009,14 +1013,26 @@ fn mount_from_row(memory: &MemoryRow, mount_path: &str) -> MemoryMount {
 fn room_error(change: RoomFileChange) -> anyhow::Error {
     match change {
         RoomFileChange::Done(_) => anyhow!("room file change succeeded"),
-        RoomFileChange::Conflict { .. } => anyhow!("the room file changed; read it again"),
-        RoomFileChange::NotFound => anyhow!("not found"),
-        RoomFileChange::WrongKind(why) => anyhow!(why),
+        RoomFileChange::Conflict { .. } => refusal::changed("the room file changed; read it again"),
+        RoomFileChange::NotFound => refusal::not_found("not found"),
+        RoomFileChange::WrongKind(why) => refusal::invalid_path(why),
     }
 }
 
 fn map_error(error: MemoryFsError) -> anyhow::Error {
-    anyhow!(error.to_string())
+    let message = error.to_string();
+    match error {
+        MemoryFsError::MemoryNotFound | MemoryFsError::NotFound => refusal::not_found(message),
+        MemoryFsError::Readonly => refusal::read_only(message),
+        MemoryFsError::InvalidPath(_)
+        | MemoryFsError::IsDirectory
+        | MemoryFsError::NotDirectory => refusal::invalid_path(message),
+        MemoryFsError::InvalidEntry(_) => refusal::invalid_content(message),
+        MemoryFsError::InvalidPattern(_) => refusal::invalid_pattern(message),
+        MemoryFsError::Conflict(_) => refusal::exists(message),
+        MemoryFsError::DirectoryNotEmpty => refusal::not_empty(message),
+        MemoryFsError::Other(fault) => fault,
+    }
 }
 
 #[cfg(test)]

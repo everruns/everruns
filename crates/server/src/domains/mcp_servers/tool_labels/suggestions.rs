@@ -157,7 +157,7 @@ async fn decision_service(ctx: &Ctx) -> Result<Arc<dyn DecisionsService>, Comman
                 "Suggesting labels uses this organization's decision model, which is not \
                  usable: {reason}"
             ))
-            .with_code("org_decision_model_unavailable")
+            .with_code(&everruns_contracts::error_codes::ORG_DECISION_MODEL_UNAVAILABLE)
         };
         let resolver = ctx
             .provider_service
@@ -189,7 +189,7 @@ async fn decision_service(ctx: &Ctx) -> Result<Arc<dyn DecisionsService>, Comman
                 "Suggesting labels needs a decision service, which is not configured on \
                  this deployment",
             )
-            .with_code("decisions_not_configured")
+            .with_code(&everruns_contracts::error_codes::DECISIONS_NOT_CONFIGURED)
         })
 }
 

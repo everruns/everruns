@@ -45,6 +45,32 @@ evaluated as a replacement. It prints causes and code locations, but it recovers
 no discarded cause and adds no code or next step for a caller, and it would touch
 about 890 files and the public `AgentLoopError`.
 
+## Actionable errors
+
+- **A code from one list.** Every refusal and actionable error has a code from
+  [`error_codes.rs`](../../crates/contracts/src/error_codes.rs), which gives the
+  code its meaning and its next step. Code names an entry of the list, never a
+  string, so a code cannot exist without advice. The public
+  [error reference](../../docs/reference/errors.md) is generated from the list, and a
+  test fails when the two differ.
+- **One meaning per code.** Callers branch on codes, so a code is never reused
+  for another condition. A general code (`bad_request`, `not_found`, ...) only
+  repeats the HTTP status; give a condition its own code when the caller can do
+  something about it that the message alone does not make possible.
+- **Typed where it is raised.** `classify_anyhow` goes by the type of an error
+  and never by its words. A caller mistake that comes out as "Internal server
+  error" is fixed at the place that raised it, with `CommandError` or a typed
+  error from [`errors.rs`](../../crates/server/src/errors.rs). The list of text
+  fragments it used to match is gone: it turned a reworded message into a 500.
+- **The same everywhere.** The API answers a problem document. MCP tools and
+  scripts get `<kind>: <message>` on the first line, then `code:`, `next:` and
+  `retry_after_seconds:` lines. The CLI prints the message, the code and the
+  next step. agentd answers the same document as the API, and a refusal by a
+  shard keeps its code on the way through the control plane.
+- **Next to the message, not in it.** The message says what was wrong with this
+  request. The next step is the code's, or an `allowed_actions` hint where the
+  handler knows a better one.
+
 ## Faults in the answer
 
 A caller sees a fixed message, never the cause (TM-API-005), plus the

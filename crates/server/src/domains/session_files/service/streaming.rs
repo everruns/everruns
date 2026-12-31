@@ -14,9 +14,10 @@
 // regular create/update path.
 
 use super::WorkspaceFileService;
+use crate::domains::session_files::refusal;
 use crate::kernel_imports::SessionFile;
 use crate::storage::blob_store::BlobByteStream;
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use futures::StreamExt;
 use std::ops::Range;
 use uuid::Uuid;
@@ -122,7 +123,9 @@ impl WorkspaceFileService {
             return Ok(None);
         };
         if info.is_directory {
-            return Err(anyhow!("Cannot download a directory: {path}"));
+            return Err(refusal::invalid_path(format!(
+                "Cannot download a directory: {path}"
+            )));
         }
         let size = info.size_bytes.max(0) as u64;
         let resolved = match range {
@@ -180,24 +183,28 @@ impl WorkspaceFileService {
     ) -> Result<crate::kernel_imports::FileInfo> {
         self.restore_virtual_mounts(session_id).await?;
         let path = Self::normalize_path(path);
-        Self::validate_path(&path)?;
+        refusal::validate_path(&path)?;
         self.ensure_path_not_virtual(session_id, &path)?;
         if everruns_contracts::knowledge::is_mount(&path)
             || self.route_memory(session_id, &path).await.is_some()
         {
-            return Err(anyhow!(
+            return Err(refusal::invalid_path(format!(
                 "Cannot upload into a mounted folder: {path}; write the file instead"
-            ));
+            )));
         }
         self.ensure_parent_path_writable(session_id, &path).await?;
 
         let existing = self.db.get_session_file_info(session_id, &path).await?;
         let existing_size = match &existing {
             Some(file) if file.is_directory => {
-                return Err(anyhow!("Cannot update directory: {path}"));
+                return Err(refusal::invalid_path(format!(
+                    "Cannot update directory: {path}"
+                )));
             }
             Some(file) if file.is_readonly => {
-                return Err(anyhow!("Cannot modify readonly file: {path}"));
+                return Err(refusal::read_only(format!(
+                    "Cannot modify readonly file: {path}"
+                )));
             }
             Some(file) => file.size_bytes,
             None => 0,
@@ -233,7 +240,9 @@ impl WorkspaceFileService {
             return Ok(None);
         };
         if file.is_directory {
-            return Err(anyhow!("Cannot download a directory: {path}"));
+            return Err(refusal::invalid_path(format!(
+                "Cannot download a directory: {path}"
+            )));
         }
         let bytes = match file.content.as_deref() {
             Some(content) => SessionFile::decode_content(content, &file.encoding)?,

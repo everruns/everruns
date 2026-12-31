@@ -16,53 +16,6 @@ use everruns_core::{FileStat, GrepResult, SessionFile};
 use serde::Deserialize;
 use utoipa::ToSchema;
 
-fn map_create_error(error: anyhow::Error, create_directory: bool) -> CommandError {
-    let msg = error.to_string();
-    if msg.contains("already exists") {
-        CommandError::conflict(msg)
-    } else if msg.contains("Invalid")
-        || msg.contains("cannot")
-        || (create_directory && msg.contains("file exists"))
-    {
-        CommandError::bad_request(msg)
-    } else {
-        q::classify_storage(error)
-    }
-}
-
-fn map_update_error(error: anyhow::Error) -> CommandError {
-    let msg = error.to_string();
-    if msg.contains("readonly") || msg.contains("directory") {
-        CommandError::bad_request(msg)
-    } else {
-        q::classify_storage(error)
-    }
-}
-
-fn map_delete_error(error: anyhow::Error) -> CommandError {
-    let msg = error.to_string();
-    if msg.contains("readonly") {
-        CommandError::forbidden(msg)
-    } else if msg.contains("not empty") || msg.contains("Cannot delete root") {
-        CommandError::bad_request(msg)
-    } else {
-        q::classify_storage(error)
-    }
-}
-
-fn map_move_or_copy_error(error: anyhow::Error) -> CommandError {
-    let msg = error.to_string();
-    if msg.contains("not found") {
-        CommandError::not_found("Source")
-    } else if msg.contains("already exists") {
-        CommandError::conflict(msg)
-    } else if msg.contains("Invalid") || msg.contains("Cannot copy") {
-        CommandError::bad_request(msg)
-    } else {
-        q::classify_storage(error)
-    }
-}
-
 #[derive(Debug, Deserialize, ToSchema, serde::Serialize)]
 pub struct ListWorkspaceFiles {
     /// Session's prefixed public identifier.
@@ -215,7 +168,7 @@ impl Command for CreateWorkspaceFile {
             let dir = q::service(ctx)
                 .create_directory(workspace_key, CreateDirectoryInput { path })
                 .await
-                .map_err(|e| map_create_error(e, true))?;
+                .map_err(q::classify_storage)?;
             SessionFile {
                 id: dir.id,
                 session_id: dir.session_id,
@@ -241,7 +194,7 @@ impl Command for CreateWorkspaceFile {
                     },
                 )
                 .await
-                .map_err(|e| map_create_error(e, false))?
+                .map_err(q::classify_storage)?
         };
 
         if !file.is_directory
@@ -328,7 +281,7 @@ impl Command for UpdateWorkspaceFile {
                     self.req.encoding.as_deref().unwrap_or("text"),
                 )
                 .await
-                .map_err(map_update_error)?
+                .map_err(q::classify_storage)?
                 .ok_or_else(|| {
                     CommandError::conflict(
                         "File content changed since it was read; re-read and retry",
@@ -346,7 +299,7 @@ impl Command for UpdateWorkspaceFile {
                     },
                 )
                 .await
-                .map_err(map_update_error)?
+                .map_err(q::classify_storage)?
                 .ok_or_else(|| CommandError::not_found("File"))?
         };
 
@@ -402,7 +355,7 @@ impl Command for DeleteWorkspaceFile {
         let deleted = q::service(ctx)
             .delete(workspace_key, &path, self.recursive)
             .await
-            .map_err(map_delete_error)?;
+            .map_err(q::classify_storage)?;
         Ok(DeleteResponse { deleted })
     }
 }
@@ -438,7 +391,7 @@ impl Command for MoveWorkspaceFile {
         q::service(ctx)
             .move_file(workspace_key, MoveFileInput { src_path, dst_path })
             .await
-            .map_err(map_move_or_copy_error)?
+            .map_err(q::classify_storage)?
             .ok_or_else(|| CommandError::not_found("Source"))
     }
 }
@@ -474,7 +427,7 @@ impl Command for CopyWorkspaceFile {
         q::service(ctx)
             .copy_file(workspace_key, CopyFileInput { src_path, dst_path })
             .await
-            .map_err(map_move_or_copy_error)?
+            .map_err(q::classify_storage)?
             .ok_or_else(|| CommandError::not_found("Source"))
     }
 }
@@ -514,14 +467,7 @@ impl Command for GrepWorkspaceFiles {
                 },
             )
             .await
-            .map_err(|error| {
-                let msg = error.to_string();
-                if msg.contains("regex") || msg.contains("pattern") {
-                    CommandError::bad_request(format!("Invalid regex: {msg}"))
-                } else {
-                    q::classify_storage(error)
-                }
-            })?;
+            .map_err(q::classify_storage)?;
         // Defense in depth: storage already excludes private memory before
         // matching or scan accounting, but keep response redaction here too.
         let results = if access.user_memory_allowed {
@@ -576,15 +522,7 @@ impl Command for SearchWorkspaceFiles {
                 (!access.user_memory_allowed).then_some(q::USER_MEMORY_MOUNT_PATH),
             )
             .await
-            .map_err(|error| {
-                let msg = error.to_string();
-                if msg.contains("regex") || msg.contains("pattern") {
-                    CommandError::bad_request(format!("Invalid regex: {msg}"))
-                } else {
-                    tracing::error!(error = %error.with_causes(), "Session file search error");
-                    CommandError::internal(anyhow::anyhow!("{error}"))
-                }
-            })?;
+            .map_err(q::classify_storage)?;
 
         Ok(result)
     }

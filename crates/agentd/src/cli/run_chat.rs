@@ -70,8 +70,8 @@ impl InstallClient {
         let response = request.json(&body).send().await?;
         let status = response.status();
         if !status.is_success() {
-            let reason = everruns_contracts::http_body::error_text(response).await;
-            bail!("agentd answered HTTP {status}: {reason}");
+            let refusal = everruns_contracts::http_body::refusal(response).await;
+            bail!("agentd answered HTTP {status}: {refusal}");
         }
         response
             .json()

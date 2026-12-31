@@ -7,8 +7,9 @@
 // Limits are read from env once at service construction time (via QuotaLimits::from_env),
 // not on every write, to avoid per-call overhead and process-global env mutation in tests.
 
+use crate::domains::session_files::refusal;
 use crate::storage::StorageBackend;
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use uuid::Uuid;
 
 const DEFAULT_SESSION_MAX: i64 = 500 * 1024 * 1024;
@@ -76,23 +77,20 @@ pub async fn check_write_quota(
     limits: &QuotaLimits,
 ) -> Result<()> {
     if incoming_bytes > limits.per_file_bytes {
-        return Err(anyhow!(
+        return Err(refusal::too_large(format!(
             "File too large: {} bytes exceeds the per-file limit of {} bytes",
-            incoming_bytes,
-            limits.per_file_bytes
-        ));
+            incoming_bytes, limits.per_file_bytes
+        )));
     }
     let delta = incoming_bytes - existing_bytes;
     if delta > 0 {
         let current_total = db.total_session_file_bytes(session_id).await?;
         let new_total = current_total.saturating_add(delta);
         if new_total > limits.per_session_bytes {
-            return Err(anyhow!(
+            return Err(refusal::over_quota(format!(
                 "Session storage quota exceeded: writing {} bytes would bring total to {} bytes (limit {} bytes)",
-                incoming_bytes,
-                new_total,
-                limits.per_session_bytes
-            ));
+                incoming_bytes, new_total, limits.per_session_bytes
+            )));
         }
     }
     Ok(())

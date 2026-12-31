@@ -53,7 +53,7 @@ impl Command for CreateSession {
         {
             return Err(
                 CommandError::rate_limited("Too many requests. Please try again later.")
-                    .with_code("rate_limited")
+                    .with_code(&everruns_contracts::error_codes::RATE_LIMITED)
                     .with_retry_after(60),
             );
         }
@@ -513,7 +513,7 @@ impl Command for ForkSession {
         {
             return Err(
                 CommandError::rate_limited("Too many requests. Please try again later.")
-                    .with_code("rate_limited")
+                    .with_code(&everruns_contracts::error_codes::RATE_LIMITED)
                     .with_retry_after(60),
             );
         }

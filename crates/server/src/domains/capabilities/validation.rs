@@ -206,20 +206,28 @@ pub(crate) async fn validate_resolved_capability_refs(
             }
         }
         if is_mcp_capability(cap_id) {
-            let uuid = parse_mcp_capability_id(cap_id)
-                .ok_or_else(|| anyhow::anyhow!("Invalid MCP capability reference: {cap_id}"))?;
+            let uuid = parse_mcp_capability_id(cap_id).ok_or_else(|| {
+                anyhow::Error::from(crate::errors::BadRequestError::new(format!(
+                    "Invalid MCP capability reference: {cap_id}"
+                )))
+            })?;
             db.get_mcp_server(org_id, uuid)
                 .await?
                 .ok_or_else(|| ResourceNotFoundError::new("MCP server"))?;
         } else if is_skill_capability(cap_id) {
-            let uuid = parse_skill_capability_id(cap_id)
-                .ok_or_else(|| anyhow::anyhow!("Invalid skill capability reference: {cap_id}"))?;
+            let uuid = parse_skill_capability_id(cap_id).ok_or_else(|| {
+                anyhow::Error::from(crate::errors::BadRequestError::new(format!(
+                    "Invalid skill capability reference: {cap_id}"
+                )))
+            })?;
             db.get_skill(org_id, uuid)
                 .await?
                 .ok_or_else(|| ResourceNotFoundError::new("Skill"))?;
         } else if is_declarative_capability(cap_id) {
             let name = parse_declarative_capability_id(cap_id).ok_or_else(|| {
-                anyhow::anyhow!("Invalid declarative capability reference: {cap_id}")
+                anyhow::Error::from(crate::errors::BadRequestError::new(format!(
+                    "Invalid declarative capability reference: {cap_id}"
+                )))
             })?;
             let row = db
                 .get_declarative_capability_by_name(org_id, name)

@@ -1,6 +1,7 @@
 // Mount lifecycle and restoration for existing session workspaces.
 
 use super::*;
+use crate::domains::session_files::refusal;
 use crate::domains::session_files::{memory_mounts, virtual_mount_registry};
 
 impl WorkspaceFileService {
@@ -185,14 +186,16 @@ impl WorkspaceFileService {
     fn validate_materialized_mount(&self, session: Uuid, path: &str) -> Result<()> {
         anyhow::ensure!(
             !knowledge_mounts::collection_path(path),
-            "Knowledge collection subtrees are host-owned"
+            refusal::read_only("Knowledge collection subtrees are host-owned")
         );
         anyhow::ensure!(
             self.virtual_registry
                 .as_ref()
                 .is_none_or(|registry| !registry.is_virtual_path(&session, path)),
-            "Mount conflict: path belongs to a readonly virtual mount: {}",
-            path
+            refusal::read_only(format!(
+                "Mount conflict: path belongs to a readonly virtual mount: {}",
+                path
+            ))
         );
         Ok(())
     }
@@ -208,7 +211,10 @@ impl WorkspaceFileService {
         self.validate_materialized_mount(session_id, path)?;
         // Check if file already exists
         if self.db.session_file_exists(session_id, path).await? {
-            return Err(anyhow!("Mount conflict: file already exists at {}", path));
+            return Err(refusal::exists(format!(
+                "Mount conflict: file already exists at {}",
+                path
+            )));
         }
 
         // Ensure parent directory exists
@@ -250,10 +256,10 @@ impl WorkspaceFileService {
             if existing.is_directory {
                 return Ok(()); // Directory already exists, that's fine
             } else {
-                return Err(anyhow!(
+                return Err(refusal::exists(format!(
                     "Mount conflict: file exists at directory path {}",
                     path
-                ));
+                )));
             }
         }
 

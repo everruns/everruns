@@ -8,6 +8,8 @@ import { ChatModeContext, type ChatModeState } from "@/components/chat-mode/chat
 import { ApiError } from "@/lib/api/client";
 import type { Event, ModelWithProvider } from "@/lib/api/types";
 
+let mockIsAdmin = true;
+jest.mock("@/providers/org-provider", () => ({ useOrg: () => ({ hasRole: () => mockIsAdmin }) }));
 jest.mock("@/components/chat/run-request-cards", () => ({
   RunRequestCards: () => null,
 }));
@@ -221,6 +223,7 @@ jest.mock("@/lib/api/voice", () => ({
 }));
 
 jest.mock("@/components/ui/button", () => ({
+  buttonVariants: () => "",
   Button: ({
     children,
     ...props
@@ -1077,52 +1080,72 @@ describe("ChatPanel placeholder", () => {
 
   it("renders a chat error alert for failed turns", () => {
     mockSessionContext.chatEvents = [
-      {
-        id: "evt-failed-1",
-        type: "turn.failed",
-        session_id: "session-1",
-        ts: new Date().toISOString(),
-        context: { turn_id: "turn-1" },
-        data: {
-          turn_id: "turn-1",
-          error: "backend temporarily unavailable",
-          error_code: "dependency_unavailable",
-        },
-      },
+      failedTurn("turn-1", {
+        error: "backend temporarily unavailable",
+        error_code: "dependency_unavailable",
+      }),
     ];
 
     render(<ChatPanel />);
 
     expect(screen.getByText("The agent could not reply")).toBeInTheDocument();
     expect(
-      screen.getByText("Execution stopped because a required dependency is unavailable."),
+      screen.getByText(
+        "This chat's agent or harness was archived or deleted, so it cannot run. Restore it, or start a chat with another agent.",
+      ),
     ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Start a new chat" })).toHaveAttribute(
+      "href",
+      "/chats/new",
+    );
     expect(screen.queryByText("backend temporarily unavailable")).not.toBeInTheDocument();
   });
 
-  it("does not suggest resending when only a settings change can fix the failure", () => {
+  it("links the page that fixes a failure only for people who can change it", () => {
     mockSessionContext.chatEvents = [
-      {
-        id: "evt-failed-quota",
-        type: "turn.failed",
-        session_id: "session-1",
-        ts: new Date().toISOString(),
-        context: { turn_id: "turn-1" },
-        data: {
-          turn_id: "turn-1",
-          error: "credit_balance_exhausted",
-          error_code: "provider_quota_exhausted",
-        },
-      },
+      failedTurn("turn-1", {
+        error: "credit_balance_exhausted",
+        error_code: "provider_quota_exhausted",
+      }),
+    ];
+
+    const { unmount } = render(<ChatPanel />);
+
+    expect(screen.getByText("The agent could not reply")).toBeInTheDocument();
+    expect(screen.queryByText(/Try sending your message again/)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open providers" })).toHaveAttribute(
+      "href",
+      "/models/providers",
+    );
+    unmount();
+
+    mockIsAdmin = false;
+    try {
+      render(<ChatPanel />);
+      expect(screen.getByText(/Add credits/)).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Open providers" })).not.toBeInTheDocument();
+    } finally {
+      mockIsAdmin = true;
+    }
+  });
+
+  it("shows the reference of a server failure and opens the trace", () => {
+    mockSessionContext.chatEvents = [
+      failedTurn("turn_abc", {
+        error: "Something failed on the server.",
+        error_code: "processing_error",
+        error_fields: { reference: "turn_abc", retryable: false },
+      }),
     ];
 
     render(<ChatPanel />);
 
-    expect(screen.getByText("The agent could not reply")).toBeInTheDocument();
-    expect(
-      screen.getByText("Sending again will not help until this is fixed."),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/Try sending your message again/)).not.toBeInTheDocument();
+    expect(screen.getByText(/sending the message again will not help/)).toBeInTheDocument();
+    expect(screen.getByText("turn_abc")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open the trace" })).toHaveAttribute(
+      "href",
+      `/sessions/${mockSessionContext.sessionId}/trace`,
+    );
   });
 
   it("renders one alert when an error message and turn failure describe the same turn", () => {
@@ -1410,6 +1433,17 @@ describe("ChatPanel placeholder", () => {
     });
   });
 });
+
+function failedTurn(turnId: string, data: Record<string, unknown>) {
+  return {
+    id: `evt-failed-${turnId}`,
+    type: "turn.failed",
+    session_id: "session-1",
+    ts: new Date().toISOString(),
+    context: { turn_id: turnId },
+    data: { turn_id: turnId, ...data },
+  };
+}
 
 describe("ChatPanel work-log presentation", () => {
   beforeEach(() => {

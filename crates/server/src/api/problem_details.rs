@@ -3,6 +3,7 @@ use axum::extract::Request;
 use axum::http::{HeaderValue, Method, header};
 use axum::middleware::Next;
 use axum::response::Response;
+use everruns_contracts::error_causes::WithCauses as _;
 use futures_util::{StreamExt, stream};
 use http_body_util::{BodyStream, StreamBody};
 
@@ -19,7 +20,9 @@ const MAX_RETRY_METADATA_RESPONSE_BYTES: usize = 64 * 1024;
 ///
 /// A handler that failed with a bare status has no body at all, so the caller
 /// could not tell a fault from a proxy's answer. It gets a minimal problem
-/// document carrying the request ID.
+/// document carrying the request ID. So does one that failed with plain text,
+/// which is what the framework answers to a body or query it cannot read: the
+/// text becomes the `detail`.
 pub async fn standard_error_headers(req: Request, next: Next) -> Response {
     let wants_body = req.method() != Method::HEAD;
     let mut response = next.run(req).await;
@@ -42,17 +45,30 @@ pub async fn standard_error_headers(req: Request, next: Next) -> Response {
         }
         return response;
     }
-    let is_json = response
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| {
-            value
-                .split(';')
-                .next()
-                .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("application/json"))
-        });
-    if !is_json {
+    let small = response
+        .body()
+        .size_hint()
+        .exact()
+        .is_some_and(|size| size <= MAX_RETRY_METADATA_RESPONSE_BYTES as u64);
+    if wants_body && small && has_media_type(&response, "text/plain") {
+        let (mut parts, body) = response.into_parts();
+        let text = match axum::body::to_bytes(body, MAX_RETRY_METADATA_RESPONSE_BYTES).await {
+            Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+            Err(error) => {
+                tracing::warn!(error = %error.with_causes(), "error body could not be read");
+                String::new()
+            }
+        };
+        let (_, problem) = ErrorResponse::new(text).into_response(status);
+        let body = serde_json::to_vec(&problem.0).unwrap_or_default();
+        parts.headers.remove(header::CONTENT_LENGTH);
+        parts.headers.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/problem+json"),
+        );
+        return Response::from_parts(parts, Body::from(body));
+    }
+    if !has_media_type(&response, "application/json") {
         return response;
     }
 
@@ -86,6 +102,15 @@ pub async fn standard_error_headers(req: Request, next: Next) -> Response {
         parts.headers.insert(header::RETRY_AFTER, value);
     }
     Response::from_parts(parts, body)
+}
+
+fn has_media_type(response: &Response, expected: &str) -> bool {
+    response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .is_some_and(|mime| mime.trim().eq_ignore_ascii_case(expected))
 }
 
 async fn inspect_body_preserving_frames(body: Body, capacity: usize) -> (Option<Vec<u8>>, Body) {
@@ -199,6 +224,37 @@ mod tests {
             let problem: ErrorResponse = serde_json::from_slice(&body).unwrap();
             assert_eq!(problem.request_id.as_deref(), Some("req-1"));
             assert_eq!(problem.title, title);
+        }
+    }
+
+    #[tokio::test]
+    async fn plain_text_errors_become_problem_documents() {
+        let app = Router::new()
+            .route(
+                "/",
+                get(|| async { (StatusCode::NOT_FOUND, "No such session".to_string()) })
+                    .post(|_: axum::Json<u32>| async { "read" }),
+            )
+            .layer(axum::middleware::from_fn(standard_error_headers));
+        for (method, status, detail, code) in [
+            ("GET", 404, "No such session", "not_found"),
+            ("POST", 415, "Content-Type", "unsupported_media_type"),
+        ] {
+            let request = Request::builder()
+                .method(method)
+                .uri("/")
+                .body(Body::from("{"))
+                .unwrap();
+            let response = app.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status().as_u16(), status);
+            assert_eq!(
+                response.headers()[header::CONTENT_TYPE],
+                "application/problem+json"
+            );
+            let body = to_bytes(response.into_body(), 4096).await.unwrap();
+            let problem: ErrorResponse = serde_json::from_slice(&body).unwrap();
+            assert!(problem.detail.unwrap().contains(detail));
+            assert_eq!(problem.code.as_deref(), Some(code));
         }
     }
 

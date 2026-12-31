@@ -56,7 +56,11 @@ impl SessionService {
                     .await?
                     .ok_or_else(|| ResourceNotFoundError::new("Agent identity"))?;
                 if identity.status != "active" {
-                    anyhow::bail!("Archived or deleted actors cannot be assigned");
+                    return Err(crate::errors::BadRequestError::new(
+                        "Archived or deleted actors cannot be assigned",
+                    )
+                    .with_code(&everruns_contracts::error_codes::RESOURCE_NOT_ACTIVE)
+                    .into());
                 }
                 UpdateField::Set(identity.id)
             }

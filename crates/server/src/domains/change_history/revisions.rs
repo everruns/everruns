@@ -258,7 +258,7 @@ impl RestoreEntityRevision {
                 .latest_entity_revision(ctx.org_id(), kind.as_str(), &entity_ref)
                 .await?;
             if latest != self.expected_revision {
-                return Err(CommandError::conflict("This resource changed since it was saved. Review the latest changes before undoing.").with_code("entity_revision_changed"));
+                return Err(CommandError::conflict("This resource changed since it was saved. Review the latest changes before undoing.").with_code(&everruns_contracts::error_codes::ENTITY_REVISION_CHANGED));
             }
         }
         let row = revision(ctx, &entity_ref, kind, Some(self.revision)).await?;
@@ -312,7 +312,7 @@ impl RestoreEntityRevision {
                 .as_ref()
                 .is_some_and(|(now, _)| snapshot::matches_current(kind, latest, now))
             {
-                return Err(CommandError::conflict("This resource changed outside its recorded revision. Review the current configuration before undoing.").with_code("entity_revision_changed"));
+                return Err(CommandError::conflict("This resource changed outside its recorded revision. Review the current configuration before undoing.").with_code(&everruns_contracts::error_codes::ENTITY_REVISION_CHANGED));
             }
         }
         let (command, mut params) = snapshot::restore_call(kind, &entity_ref, restored, &current)?;
@@ -396,7 +396,7 @@ impl RestoreEntityRevision {
                 "These fields could not be restored: {}. No undo was saved.",
                 unrestored.join(", ")
             ))
-            .with_code("field_restore_failed"));
+            .with_code(&everruns_contracts::error_codes::FIELD_RESTORE_FAILED));
         }
         for field in unrestored {
             let warning = format!(

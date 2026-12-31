@@ -231,11 +231,19 @@ const messages = {
     runtime_error_provider_unavailable:
       "The AI provider is experiencing issues. Please try again shortly.",
     runtime_error_processing_error:
-      "I encountered an error while processing your request. Please try again later.",
+      "Something failed on the server, so the turn stopped. Send the message again. If it fails again, ask an administrator to look at the server logs.",
+    runtime_error_processing_error_final:
+      "Something failed on the server, and sending the message again will not help. Ask an administrator to look at the server logs.",
+    runtime_error_storage_unavailable:
+      "The storage behind this chat did not answer, so the turn stopped. Send the message again shortly.",
+    runtime_error_provider_request_rejected:
+      "The AI provider did not accept this request, and sending it again will not help. Choose another model, or ask an administrator to check the model's settings.",
+    runtime_error_provider_response_invalid:
+      "The AI provider's answer broke off or came back empty. Send the message again. If it keeps happening, choose another model.",
     runtime_error_provider_session_unavailable:
       "The AI provider no longer holds this session's remote state. Send your message again to continue in a new provider session, which starts from the recent conversation in this session's record.",
     runtime_error_dependency_unavailable:
-      "Execution stopped because a required dependency is unavailable.",
+      "This chat's agent or harness was archived or deleted, so it cannot run. Restore it, or start a chat with another agent.",
     runtime_error_invalid_tool_schema:
       "A connected tool uses an input schema that this model provider does not support. Update the integration or choose a different model provider, then try again.",
     runtime_error_context_summary_failed:
@@ -553,10 +561,19 @@ const messages = {
     runtime_error_provider_unavailable:
       "AI-провайдер зараз недоступний. Спробуйте ще раз трохи пізніше.",
     runtime_error_processing_error:
-      "Під час обробки вашого запиту сталася помилка. Спробуйте ще раз пізніше.",
+      "На сервері стався збій, тому відповідь зупинено. Надішліть повідомлення ще раз. Якщо збій повториться, попросіть адміністратора переглянути журнали сервера.",
+    runtime_error_processing_error_final:
+      "На сервері стався збій, і повторне надсилання не допоможе. Попросіть адміністратора переглянути журнали сервера.",
+    runtime_error_storage_unavailable:
+      "Сховище цього чату не відповіло, тому відповідь зупинено. Надішліть повідомлення ще раз трохи згодом.",
+    runtime_error_provider_request_rejected:
+      "Провайдер ШІ не прийняв цей запит, і повторне надсилання не допоможе. Виберіть іншу модель або попросіть адміністратора перевірити налаштування моделі.",
+    runtime_error_provider_response_invalid:
+      "Відповідь провайдера ШІ обірвалася або виявилася порожньою. Надішліть повідомлення ще раз. Якщо це повторюється, виберіть іншу модель.",
     runtime_error_provider_session_unavailable:
       "AI-провайдер більше не зберігає віддалений стан цієї сесії. Надішліть повідомлення ще раз, щоб продовжити в новій сесії провайдера, яка почнеться з недавньої розмови із запису цієї сесії.",
-    runtime_error_dependency_unavailable: "Виконання зупинено, бо потрібна залежність недоступна.",
+    runtime_error_dependency_unavailable:
+      "Агента або harness цього чату архівовано чи видалено, тому він не може працювати. Відновіть його або почніть чат з іншим агентом.",
     runtime_error_invalid_tool_schema:
       "Підключений інструмент використовує схему вводу, яку цей провайдер моделі не підтримує. Оновіть інтеграцію або виберіть іншого провайдера моделі й повторіть спробу.",
     runtime_error_context_summary_failed:

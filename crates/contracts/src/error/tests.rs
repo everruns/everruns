@@ -159,7 +159,7 @@ fn semantic_kinds_override_conflicting_text_for_predicates_and_payloads() {
             LlmErrorKind::InvalidRequest,
             "opaque private failure",
             (false, false, false, false),
-            "processing_error",
+            "provider_request_rejected",
         ),
     ] {
         let error = AgentLoopError::llm_kind(kind, message);
@@ -234,7 +234,7 @@ fn legacy_predicates_and_user_copy_use_independent_literal_cases() {
         (
             "Failed to send request: connection refused",
             (false, false, false),
-            "I encountered an error while processing your request. Please try again later.",
+            "Something failed on the server, so the turn stopped. Send the message again. If it fails again, ask an administrator to look at the server logs.",
         ),
     ] {
         let error = AgentLoopError::llm(message);
@@ -778,4 +778,80 @@ fn a_malformed_response_is_classified_and_never_retried() {
     );
     assert!(!error.is_transient_llm_error());
     assert!(!error.is_rate_limited());
+}
+
+/// Each kind of failure keeps its meaning up to the reader: no variant falls
+/// back to "something failed" when the engine knows more.
+#[test]
+fn typed_failures_reach_the_reader_with_their_own_code() {
+    use crate::typed_id::{AgentId, HarnessId, TurnId};
+    let shown = |error: AgentLoopError| error.user_facing_error(UserFacingErrorContext::default());
+    for (error, code, says) in [
+        (
+            AgentLoopError::llm_kind(LlmErrorKind::InvalidRequest, "bad"),
+            "provider_request_rejected",
+            "sending it again will not help",
+        ),
+        (
+            AgentLoopError::llm_kind(LlmErrorKind::MalformedResponse, "cut off"),
+            "provider_response_invalid",
+            "Send the message again",
+        ),
+        (
+            AgentLoopError::store("pool timed out"),
+            "storage_unavailable",
+            "again shortly",
+        ),
+        (
+            AgentLoopError::AgentNotFound(AgentId::new()),
+            "dependency_unavailable",
+            "agent was deleted",
+        ),
+        (
+            AgentLoopError::HarnessNotFound(HarnessId::new()),
+            "dependency_unavailable",
+            "harness was deleted",
+        ),
+        (
+            AgentLoopError::config("no such driver"),
+            "processing_error",
+            "will not help",
+        ),
+        (
+            AgentLoopError::tool("boom"),
+            "processing_error",
+            "Send the message again",
+        ),
+    ] {
+        let user_error = shown(error);
+        assert_eq!(user_error.code, code);
+        let message = user_error.fallback_message();
+        assert!(message.contains(says), "{code}: {message}");
+        assert!(!message.contains("boom") && !message.contains("no such driver"));
+    }
+
+    // Text that names something more exact than the kind still wins.
+    assert_eq!(
+        shown(AgentLoopError::llm_kind(
+            LlmErrorKind::InvalidRequest,
+            "invalid_function_parameters",
+        ))
+        .code,
+        "invalid_tool_schema"
+    );
+
+    // The reference survives the strictest disclosure, and only where the code
+    // does not name the cause.
+    let turn = TurnId::new();
+    let hidden = shown(AgentLoopError::config("secret"))
+        .apply_disclosure(crate::user_facing_error::ErrorDisclosure::Generic, None)
+        .with_reference(turn);
+    assert_eq!(
+        serde_json::to_value(&hidden).unwrap(),
+        json!({"code": "processing_error", "fields": {"reference": turn.to_string()}})
+    );
+    assert!(hidden.fallback_message().ends_with(&turn.to_string()));
+    let rate_limited =
+        shown(AgentLoopError::llm_kind(LlmErrorKind::RateLimited, "slow")).with_reference(turn);
+    assert!(!rate_limited.fields.contains_key("reference"));
 }

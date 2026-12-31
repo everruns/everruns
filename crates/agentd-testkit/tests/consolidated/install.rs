@@ -934,7 +934,10 @@ async fn controller_handoff_and_local_recovery_survive_restart_without_public_ta
         )
         .await;
     assert_eq!(status, 409, "{reply}");
-    assert!(reply.as_str().unwrap().contains("protocol 4"), "{reply}");
+    assert!(
+        reply["detail"].as_str().unwrap().contains("protocol 4"),
+        "{reply}"
+    );
     for version in 2..=4 {
         old.ready(
             Method::POST,
@@ -1305,7 +1308,7 @@ async fn standalone_fork_copies_a_closed_complete_image_and_session_credentials(
         "old protocol never emits fork state: {refused}"
     );
     assert!(
-        refused.as_str().unwrap().contains("protocol 4"),
+        refused["detail"].as_str().unwrap().contains("protocol 4"),
         "{refused}"
     );
     assert_eq!(

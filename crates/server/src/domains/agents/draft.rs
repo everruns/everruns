@@ -184,7 +184,7 @@ impl Command for DraftAgent {
                 }
             };
             CommandError::rate_limited(message)
-                .with_code("agent_draft_rate_limited")
+                .with_code(&everruns_contracts::error_codes::AGENT_DRAFT_RATE_LIMITED)
                 .with_retry_after(retry_after_seconds)
         })?;
 
@@ -217,12 +217,12 @@ impl Command for DraftAgent {
             .await
             .map_err(|_| {
                 CommandError::unprocessable("The agent builder timed out")
-                    .with_code("agent_draft_failed")
+                    .with_code(&everruns_contracts::error_codes::AGENT_DRAFT_FAILED)
             })?
             .map_err(|e| {
                 tracing::warn!(error = %e.with_causes(), "agent builder call failed");
                 CommandError::unprocessable("The agent builder could not answer")
-                    .with_code("agent_draft_failed")
+                    .with_code(&everruns_contracts::error_codes::AGENT_DRAFT_FAILED)
             })?;
 
         let allowed: Vec<&str> = catalog.iter().map(|c| c.id.as_str()).collect();
@@ -230,7 +230,7 @@ impl Command for DraftAgent {
             .map_err(|e| {
                 tracing::warn!(error = %e.with_causes(), "agent builder returned an unusable answer");
                 CommandError::unprocessable("The agent builder returned an unusable answer")
-                    .with_code("agent_draft_failed")
+                    .with_code(&everruns_contracts::error_codes::AGENT_DRAFT_FAILED)
             })?;
         let model = choose_model(ctx).await;
         if let Some(note) = model.note.filter(|_| model.model_id != current.model_id) {

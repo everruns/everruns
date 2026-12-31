@@ -222,7 +222,7 @@ impl McpServerService {
         let encryption = self
             .encryption
             .as_ref()
-            .ok_or_else(|| anyhow!("Encryption not configured"))?;
+            .ok_or_else(crate::domains::common::encryption_not_configured)?;
         Ok(BASE64_STANDARD.encode(encryption.encrypt_string(value)?))
     }
 
@@ -230,7 +230,7 @@ impl McpServerService {
         let encryption = self
             .encryption
             .as_ref()
-            .ok_or_else(|| anyhow!("Encryption not configured"))?;
+            .ok_or_else(crate::domains::common::encryption_not_configured)?;
         let bytes = BASE64_STANDARD
             .decode(value)
             .map_err(|e| anyhow!("Invalid encrypted value: {e}"))?;
@@ -239,12 +239,18 @@ impl McpServerService {
 
     pub async fn create(&self, caller: &Caller, req: CreateMcpServerRequest) -> Result<McpServer> {
         if !everruns_core::mcp_server::is_valid_mcp_server_name(&req.name) {
-            anyhow::bail!("MCP server name has an ambiguous tool prefix");
+            return Err(crate::errors::BadRequestError::new(
+                "MCP server name has an ambiguous tool prefix",
+            )
+            .into());
         }
         // Org-managed MCP servers are always remote; stdio is reserved for
         // single-tenant runtime/CLI hosts (knowledge/integrations/runtime-mcp.md D2).
         if req.transport_type.is_local() {
-            anyhow::bail!("stdio MCP servers are not supported for organization MCP servers");
+            return Err(crate::errors::BadRequestError::new(
+                "stdio MCP servers are not supported for organization MCP servers",
+            )
+            .into());
         }
         let auth_mode = req.auth_mode.clone().unwrap_or_else(|| {
             if req.api_key.is_some() {
@@ -254,7 +260,10 @@ impl McpServerService {
             }
         });
         if req.api_key.is_some() && auth_mode != McpServerAuthMode::ApiKey {
-            anyhow::bail!("Only API key MCP servers can store an API key");
+            return Err(crate::errors::BadRequestError::new(
+                "Only API key MCP servers can store an API key",
+            )
+            .into());
         }
         // Encrypt API key if provided
         let api_key_encrypted = if auth_mode == McpServerAuthMode::ApiKey {
@@ -262,11 +271,15 @@ impl McpServerService {
                 .api_key
                 .as_ref()
                 .filter(|value| !value.is_empty())
-                .ok_or_else(|| anyhow!("API key auth mode requires an API key"))?;
+                .ok_or_else(|| {
+                    anyhow::Error::from(crate::errors::BadRequestError::new(
+                        "API key auth mode requires an API key",
+                    ))
+                })?;
             let encryption = self
                 .encryption
                 .as_ref()
-                .ok_or_else(|| anyhow!("Encryption not configured. Cannot store API key."))?;
+                .ok_or_else(crate::domains::common::encryption_not_configured)?;
             Some(encryption.encrypt_string(api_key)?)
         } else {
             None
@@ -358,15 +371,25 @@ impl McpServerService {
             .as_deref()
             .is_some_and(|name| !everruns_core::mcp_server::is_valid_mcp_server_name(name))
         {
-            anyhow::bail!("MCP server name has an ambiguous tool prefix");
+            return Err(crate::errors::BadRequestError::new(
+                "MCP server name has an ambiguous tool prefix",
+            )
+            .into());
         }
         if let Some(existing) = self.db.get_mcp_server(caller.org_id, id).await?
             && !matches!(existing.status.as_str(), "active" | "disabled")
         {
-            anyhow::bail!("Archived or deleted MCP servers cannot be edited");
+            return Err(crate::errors::BadRequestError::new(
+                "Archived or deleted MCP servers cannot be edited",
+            )
+            .with_code(&everruns_contracts::error_codes::RESOURCE_NOT_ACTIVE)
+            .into());
         }
         if req.transport_type.as_ref().is_some_and(|t| t.is_local()) {
-            anyhow::bail!("stdio MCP servers are not supported for organization MCP servers");
+            return Err(crate::errors::BadRequestError::new(
+                "stdio MCP servers are not supported for organization MCP servers",
+            )
+            .into());
         }
         let existing_row = self.db.get_mcp_server(caller.org_id, id).await?;
         let existing_row =
@@ -385,9 +408,10 @@ impl McpServerService {
             // The row id is the OAuth provider id. Retargeting it would make
             // existing refresh tokens flow to newly discovered metadata. Keep
             // the identity immutable, including against a mode-toggle bypass.
-            anyhow::bail!(
-                "OAuth MCP server authority cannot be changed; create a new server instead"
-            );
+            return Err(crate::errors::BadRequestError::new(
+                "OAuth MCP server authority cannot be changed; create a new server instead",
+            )
+            .into());
         }
         if let Some(auth_mode) = req.auth_mode.clone() {
             settings.auth_mode = auth_mode;
@@ -416,7 +440,10 @@ impl McpServerService {
         )
         .map_err(|message| anyhow!(crate::errors::BadRequestError::new(message)))?;
         if req.api_key.is_some() && settings.auth_mode != McpServerAuthMode::ApiKey {
-            anyhow::bail!("Only API key MCP servers can store an API key");
+            return Err(crate::errors::BadRequestError::new(
+                "Only API key MCP servers can store an API key",
+            )
+            .into());
         }
         if settings.auth_mode == McpServerAuthMode::ApiKey
             && !existing_row.api_key_set
@@ -426,7 +453,10 @@ impl McpServerService {
                 .filter(|value| !value.is_empty())
                 .is_none()
         {
-            anyhow::bail!("API key auth mode requires an API key");
+            return Err(crate::errors::BadRequestError::new(
+                "API key auth mode requires an API key",
+            )
+            .into());
         }
 
         // Encrypt API key if provided
@@ -434,9 +464,12 @@ impl McpServerService {
             let encryption = self
                 .encryption
                 .as_ref()
-                .ok_or_else(|| anyhow!("Encryption not configured. Cannot store API key."))?;
+                .ok_or_else(crate::domains::common::encryption_not_configured)?;
             if api_key.is_empty() {
-                anyhow::bail!("API key auth mode requires a non-empty API key");
+                return Err(crate::errors::BadRequestError::new(
+                    "API key auth mode requires a non-empty API key",
+                )
+                .into());
             }
             Some(encryption.encrypt_string(api_key)?)
         } else if req.auth_mode == Some(McpServerAuthMode::None)
@@ -484,7 +517,11 @@ impl McpServerService {
             return Ok(false);
         };
         if existing.status != "archived" {
-            anyhow::bail!("MCP server must be archived before deletion");
+            return Err(crate::errors::BadRequestError::new(
+                "MCP server must be archived before deletion",
+            )
+            .with_code(&everruns_contracts::error_codes::ARCHIVE_FIRST)
+            .into());
         }
         self.db.destroy_mcp_server(caller.org_id, id).await
     }
@@ -516,7 +553,7 @@ impl McpServerService {
                 let encryption = self
                     .encryption
                     .as_ref()
-                    .ok_or_else(|| anyhow!("Encryption not configured"))?;
+                    .ok_or_else(crate::domains::common::encryption_not_configured)?;
                 Some(encryption.decrypt_to_string(encrypted)?)
             } else {
                 None
@@ -531,9 +568,10 @@ impl McpServerService {
 
         if settings.auth_mode == McpServerAuthMode::OAuth {
             self.clear_legacy_oauth_tools(caller.org_id, &row).await?;
-            anyhow::bail!(
-                "OAuth MCP servers require an identity-scoped attachment and connection grant"
-            );
+            return Err(crate::errors::BadRequestError::new(
+                "OAuth MCP servers require an identity-scoped attachment and connection grant",
+            )
+            .into());
         }
 
         let listed = fetch_mcp_tools_with_cache_hints(
@@ -660,9 +698,10 @@ impl McpServerService {
             .await?
             .ok_or_else(|| crate::errors::ResourceNotFoundError::new("MCP server"))?;
         if Self::settings_from_row(&row).auth_mode == McpServerAuthMode::OAuth {
-            anyhow::bail!(
-                "OAuth MCP tools require an identity-scoped attachment and connection grant"
-            );
+            return Err(crate::errors::BadRequestError::new(
+                "OAuth MCP tools require an identity-scoped attachment and connection grant",
+            )
+            .into());
         }
 
         if Self::cache_fresh(&row) {
@@ -810,7 +849,7 @@ impl McpServerService {
                 let encryption = self
                     .encryption
                     .as_ref()
-                    .ok_or_else(|| anyhow!("Encryption not configured"))?;
+                    .ok_or_else(crate::domains::common::encryption_not_configured)?;
                 Ok(Some(encryption.decrypt_to_string(encrypted)?))
             }
             None => Ok(None),

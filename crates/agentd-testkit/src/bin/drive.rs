@@ -730,10 +730,11 @@ fn follow(
                     let reason = if matches!(status.as_u16(), 404 | 503) {
                         tokio::time::timeout(
                             Duration::from_secs(2),
-                            everruns_contracts::http_body::capped_text(response, 96),
+                            everruns_contracts::http_body::refusal(response),
                         )
                         .await
                         .unwrap_or_default()
+                        .message
                     } else {
                         String::new()
                     };

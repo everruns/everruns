@@ -6,10 +6,12 @@
 
 use super::queries as q;
 use super::types::CreateSkillRow;
+use crate::domains::common::CommandError;
 use crate::kernel_imports::{Skill, contracts::typed_id::SkillId, parse_skill_md};
 use crate::storage::CreateSkillFileRow;
 use crate::storage::StorageBackend;
-use anyhow::{Result, anyhow};
+use anyhow::Result;
+use everruns_contracts::error_codes as codes;
 use std::io::Read;
 
 /// Max ZIP archive size (10 MB)
@@ -21,6 +23,18 @@ const MAX_FILE_COUNT: usize = 100;
 /// Max total decompressed size (10 MB)
 const MAX_DECOMPRESSED_SIZE: usize = 10 * 1024 * 1024;
 
+fn invalid_archive(message: impl Into<String>) -> anyhow::Error {
+    CommandError::unprocessable(message)
+        .with_code(&codes::INVALID_SKILL_ARCHIVE)
+        .into()
+}
+
+fn name_taken(message: impl Into<String>) -> anyhow::Error {
+    CommandError::conflict(message)
+        .with_code(&codes::ALREADY_EXISTS)
+        .into()
+}
+
 /// Create a skill from a ZIP archive.
 ///
 /// Validates archive size, extracts SKILL.md, parses frontmatter, creates the
@@ -31,11 +45,11 @@ pub async fn create_from_archive(
     archive_data: Vec<u8>,
 ) -> Result<Skill> {
     if archive_data.len() > MAX_ARCHIVE_SIZE {
-        return Err(anyhow!(
+        return Err(invalid_archive(format!(
             "Archive too large: {} bytes (max {})",
             archive_data.len(),
             MAX_ARCHIVE_SIZE
-        ));
+        )));
     }
 
     let extracted = extract_zip_archive(&archive_data)?;
@@ -43,14 +57,17 @@ pub async fn create_from_archive(
     let skill_md_content = extracted
         .skill_md
         .as_ref()
-        .ok_or_else(|| anyhow!("Archive must contain a SKILL.md file"))?;
+        .ok_or_else(|| invalid_archive("Archive must contain a SKILL.md file"))?;
 
     let parsed = parse_skill_md(skill_md_content)
-        .map_err(|errors| anyhow!("Invalid SKILL.md: {}", errors.join("; ")))?;
+        .map_err(|errors| invalid_archive(format!("Invalid SKILL.md: {}", errors.join("; "))))?;
 
     // Duplicate name check
     if db.get_skill_by_name(org_id, &parsed.name).await?.is_some() {
-        return Err(anyhow!("Skill with name '{}' already exists", parsed.name));
+        return Err(name_taken(format!(
+            "Skill with name '{}' already exists",
+            parsed.name
+        )));
     }
 
     let public_id = SkillId::new().to_string();
@@ -125,15 +142,15 @@ struct ExtractedFile {
 
 fn extract_zip_archive(data: &[u8]) -> Result<ExtractedArchive> {
     let cursor = std::io::Cursor::new(data);
-    let mut archive =
-        zip::ZipArchive::new(cursor).map_err(|e| anyhow!("Invalid ZIP archive: {e}"))?;
+    let mut archive = zip::ZipArchive::new(cursor)
+        .map_err(|e| invalid_archive(format!("Invalid ZIP archive: {e}")))?;
 
     if archive.len() > MAX_FILE_COUNT {
-        return Err(anyhow!(
+        return Err(invalid_archive(format!(
             "Archive contains too many files: {} (max {})",
             archive.len(),
             MAX_FILE_COUNT
-        ));
+        )));
     }
 
     let mut skill_md = None;
@@ -144,7 +161,9 @@ fn extract_zip_archive(data: &[u8]) -> Result<ExtractedArchive> {
     let prefix = detect_top_level_prefix(&mut archive);
 
     for i in 0..archive.len() {
-        let mut file = archive.by_index(i)?;
+        let mut file = archive
+            .by_index(i)
+            .map_err(|e| invalid_archive(format!("Invalid ZIP archive: {e}")))?;
         let raw_name = file.name()?.to_string();
 
         if file.is_dir() {
@@ -159,32 +178,33 @@ fn extract_zip_archive(data: &[u8]) -> Result<ExtractedArchive> {
 
         // Security: path traversal check
         if path.contains("..") || path.starts_with('/') {
-            return Err(anyhow!("Path traversal detected in archive: {}", raw_name));
+            return Err(invalid_archive(format!(
+                "Path traversal detected in archive: {}",
+                raw_name
+            )));
         }
 
         let size = file.size() as usize;
         if size > MAX_FILE_SIZE {
-            return Err(anyhow!(
+            return Err(invalid_archive(format!(
                 "File '{}' too large: {} bytes (max {})",
-                path,
-                size,
-                MAX_FILE_SIZE
-            ));
+                path, size, MAX_FILE_SIZE
+            )));
         }
         total_size += size;
         if total_size > MAX_DECOMPRESSED_SIZE {
-            return Err(anyhow!(
+            return Err(invalid_archive(format!(
                 "Total decompressed size exceeds {} bytes",
                 MAX_DECOMPRESSED_SIZE
-            ));
+            )));
         }
 
         let mut content = Vec::with_capacity(size);
         file.read_to_end(&mut content)?;
 
         if path == "SKILL.md" || path.ends_with("/SKILL.md") {
-            let text =
-                String::from_utf8(content).map_err(|_| anyhow!("SKILL.md must be valid UTF-8"))?;
+            let text = String::from_utf8(content)
+                .map_err(|_| invalid_archive("SKILL.md must be valid UTF-8"))?;
             skill_md = Some(text);
             continue;
         }

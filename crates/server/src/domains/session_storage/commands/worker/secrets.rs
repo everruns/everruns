@@ -47,11 +47,9 @@ async fn refuse_bound(
 }
 
 fn encryption(ctx: &Ctx) -> Result<&crate::storage::EncryptionService, CommandError> {
-    ctx.encryption.as_deref().ok_or_else(|| {
-        CommandError::bad_request(
-            "Encryption not configured. Set SECRETS_ENCRYPTION_KEY environment variable.",
-        )
-    })
+    ctx.encryption
+        .as_deref()
+        .ok_or_else(crate::domains::common::encryption_not_configured)
 }
 
 #[derive(Deserialize, ToSchema, Serialize)]

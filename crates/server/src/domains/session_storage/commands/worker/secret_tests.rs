@@ -150,9 +150,10 @@ async fn secrets_need_the_deployment_key() {
     .await
     .expect_err("no key");
     assert!(
-        matches!(error.kind, CommandErrorKind::BadRequest(_)),
+        matches!(error.kind, CommandErrorKind::Unavailable(_)),
         "{error:?}"
     );
+    assert_eq!(error.code, Some("encryption_not_configured"));
 }
 
 /// THREAT[TM-TENANT-001]: a worker acting for one org cannot write, read,

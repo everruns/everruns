@@ -253,7 +253,7 @@ async fn guarded_agent_restore_undoes_one_field_and_refuses_a_stale_revision() {
     )
     .await
     .unwrap_err();
-    assert_eq!(stale.code.as_deref(), Some("entity_revision_changed"));
+    assert_eq!(stale.code, Some("entity_revision_changed"));
     let entries = history(&ctx, id).await;
     assert_eq!(entries[0]["revision"], 3);
     assert_eq!(entries[0]["action"], "restored");
@@ -1037,7 +1037,7 @@ async fn guarded_undo_refuses_a_definition_changed_without_a_journal_revision() 
         .await
         .unwrap();
     let failure=run("restore_entity_revision",json!({"entity_ref":id,"kind":"organization_account","revision":1,"expected_revision":2,"fields":["name"]}),&ctx).await.unwrap_err();
-    assert_eq!(failure.code.as_deref(), Some("entity_revision_changed"));
+    assert_eq!(failure.code, Some("entity_revision_changed"));
     assert_eq!(
         ctx.db
             .get_organization_connection(ctx.org_id(), account.id)
@@ -1104,7 +1104,7 @@ async fn guarded_undo_bypasses_a_live_stale_configuration_cache() {
     )
     .await
     .unwrap_err();
-    assert_eq!(failure.code.as_deref(), Some("entity_revision_changed"));
+    assert_eq!(failure.code, Some("entity_revision_changed"));
     let actual: String =
         sqlx::query_scalar("SELECT description FROM agents WHERE public_id=$1 AND org_id=$2")
             .bind(id)
@@ -1253,7 +1253,7 @@ async fn organization_chat_default_undo_preserves_the_agent_default_and_rejects_
     )
     .await
     .unwrap_err();
-    assert_eq!(stale.code.as_deref(), Some("entity_revision_changed"));
+    assert_eq!(stale.code, Some("entity_revision_changed"));
 }
 
 #[test]

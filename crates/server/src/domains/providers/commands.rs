@@ -459,7 +459,8 @@ impl Command for SyncProviderModels {
             // The reason may quote an upstream body, so it is length-capped.
             crate::domains::models::SyncResult::Failed { error } => {
                 let error: String = error.chars().take(500).collect();
-                Err(CommandError::unprocessable(error).with_code("provider_sync_failed"))
+                Err(CommandError::unprocessable(error)
+                    .with_code(&everruns_contracts::error_codes::PROVIDER_SYNC_FAILED))
             }
         }
     }
@@ -526,7 +527,7 @@ mod tests {
         .unwrap_err();
 
         assert_eq!(err.status(), axum::http::StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(err.code.as_deref(), Some("provider_sync_failed"));
+        assert_eq!(err.code, Some("provider_sync_failed"));
         assert!(
             err.message().contains("No API key configured"),
             "{}",

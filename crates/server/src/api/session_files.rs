@@ -46,7 +46,7 @@ use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::Caller;
 use everruns_core::{FileStat, GrepResult, GrepSearchResult, SessionFile};
 
-use super::common::{ListResponse, impl_auth_state};
+use super::common::{ErrorResponse, ListResponse, impl_auth_state, problem};
 use std::sync::Arc;
 
 /// App state for session files routes
@@ -95,7 +95,7 @@ impl AppState {
 
 impl_auth_state!(AppState);
 
-fn file_error(error: CommandError) -> (StatusCode, String) {
+fn file_error(error: CommandError) -> (StatusCode, Json<ErrorResponse>) {
     let status = error.status();
     match error {
         CommandError {
@@ -103,9 +103,9 @@ fn file_error(error: CommandError) -> (StatusCode, String) {
             ..
         } => {
             tracing::error!(error = %inner.with_causes(), "Session files command failed");
-            (status, crate::middleware::internal_error_message())
+            problem(status, crate::middleware::internal_error_message())
         }
-        other => (status, other.to_string()),
+        other => other.into(),
     }
 }
 
@@ -200,16 +200,16 @@ pub(crate) async fn stream_file_response(
     path: &str,
     headers: &HeaderMap,
     attachment: bool,
-) -> Result<Response, (StatusCode, String)> {
+) -> Result<Response, (StatusCode, Json<ErrorResponse>)> {
     let open = |range| async move {
         match service.open_file(key, path, range).await {
             Ok(Some(file)) => Ok(Ok(file)),
-            Ok(None) => Err((StatusCode::NOT_FOUND, "File not found".to_string())),
+            Ok(None) => Err(problem(StatusCode::NOT_FOUND, "File not found".to_string())),
             Err(error) => match error.downcast_ref::<RangeNotSatisfiable>() {
                 Some(unsatisfiable) => Ok(Err(unsatisfiable.size)),
                 None => {
                     tracing::error!(%path, error = %error.with_causes(), "Failed to open session file");
-                    Err((
+                    Err(problem(
                         StatusCode::INTERNAL_SERVER_ERROR,
                         "Failed to read file".to_string(),
                     ))
@@ -264,9 +264,9 @@ pub(crate) async fn stream_file_response(
         .map_err(build_error)
 }
 
-fn build_error(error: axum::http::Error) -> (StatusCode, String) {
+fn build_error(error: axum::http::Error) -> (StatusCode, Json<ErrorResponse>) {
     tracing::error!(error = %error.with_causes(), "Failed to build raw file response");
-    (
+    problem(
         StatusCode::INTERNAL_SERVER_ERROR,
         "Failed to build file response".to_string(),
     )
@@ -308,14 +308,16 @@ pub(crate) fn is_html_preview_path(path: &str) -> bool {
 /// the global response layer would otherwise apply `DENY` (`if_not_present`) and
 /// block even same-origin framing. The CSP `sandbox` directive is the real
 /// isolation boundary; `X-Frame-Options` only governs who may frame it.
-pub(crate) fn sandboxed_html_response(file: SessionFile) -> Result<Response, (StatusCode, String)> {
-    let content = file.content.as_ref().ok_or((
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "File content missing".to_string(),
-    ))?;
+pub(crate) fn sandboxed_html_response(
+    file: SessionFile,
+) -> Result<Response, (StatusCode, Json<ErrorResponse>)> {
+    let content = file
+        .content
+        .as_ref()
+        .ok_or_else(|| problem(StatusCode::INTERNAL_SERVER_ERROR, "File content missing"))?;
     let bytes = SessionFile::decode_content(content, &file.encoding).map_err(|error| {
         tracing::error!(path = %file.path, error = %error.with_causes(), "Failed to decode HTML preview content");
-        (
+        problem(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Failed to decode file content".to_string(),
         )
@@ -329,7 +331,7 @@ pub(crate) fn sandboxed_html_response(file: SessionFile) -> Result<Response, (St
         .body(Body::from(bytes))
         .map_err(|error| {
             tracing::error!(path = %file.path, error = %error.with_causes(), "Failed to build HTML preview response");
-            (
+            problem(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Failed to build file response".to_string(),
             )
@@ -400,7 +402,7 @@ pub async fn get_root(
     State(state): State<AppState>,
     Path(session_id): Path<String>,
     Query(query): Query<GetQuery>,
-) -> Result<Json<GetResponse>, (StatusCode, String)> {
+) -> Result<Json<GetResponse>, (StatusCode, Json<ErrorResponse>)> {
     let response = ListWorkspaceFiles {
         session_id,
         recursive: query.recursive,
@@ -434,7 +436,7 @@ pub async fn get_path(
     Path((session_id, path)): Path<(String, String)>,
     headers: HeaderMap,
     Query(query): Query<GetQuery>,
-) -> Result<Response, (StatusCode, String)> {
+) -> Result<Response, (StatusCode, Json<ErrorResponse>)> {
     if wants_raw_file(&headers) {
         return stream_session_file(&state, &org, session_id, path, &headers, false).await;
     }
@@ -459,7 +461,7 @@ async fn stream_session_file(
     path: String,
     headers: &HeaderMap,
     attachment: bool,
-) -> Result<Response, (StatusCode, String)> {
+) -> Result<Response, (StatusCode, Json<ErrorResponse>)> {
     let ctx = state.ctx(org);
     // The stat command carries the read policy, the session check and the
     // private-memory check; the stream below only runs after it passed.
@@ -471,7 +473,7 @@ async fn stream_session_file(
     .await
     .map_err(file_error)?;
     if stat.is_directory {
-        return Err((
+        return Err(problem(
             StatusCode::BAD_REQUEST,
             "Cannot download a directory".to_string(),
         ));
@@ -514,13 +516,13 @@ pub async fn download_path(
     State(state): State<AppState>,
     Path((session_id, path)): Path<(String, String)>,
     headers: HeaderMap,
-) -> Result<Response, (StatusCode, String)> {
+) -> Result<Response, (StatusCode, Json<ErrorResponse>)> {
     stream_session_file(&state, &org, session_id, path, &headers, true).await
 }
 
 /// POST /fs - Create at root (not allowed)
-pub async fn create_root(_org: ResolvedOrg) -> (StatusCode, String) {
-    (
+pub async fn create_root(_org: ResolvedOrg) -> (StatusCode, Json<ErrorResponse>) {
+    problem(
         StatusCode::BAD_REQUEST,
         "Cannot create at root path, specify a path".to_string(),
     )
@@ -548,7 +550,7 @@ pub async fn create_path(
     State(state): State<AppState>,
     Path((session_id, path)): Path<(String, String)>,
     Json(req): Json<CreateFileRequest>,
-) -> Result<(StatusCode, Json<SessionFile>), (StatusCode, String)> {
+) -> Result<(StatusCode, Json<SessionFile>), (StatusCode, Json<ErrorResponse>)> {
     let file = CreateWorkspaceFile {
         session_id,
         path,
@@ -582,7 +584,7 @@ pub async fn update_path(
     State(state): State<AppState>,
     Path((session_id, path)): Path<(String, String)>,
     Json(req): Json<UpdateFileRequest>,
-) -> Result<Json<SessionFile>, (StatusCode, String)> {
+) -> Result<Json<SessionFile>, (StatusCode, Json<ErrorResponse>)> {
     let file = UpdateWorkspaceFile {
         session_id,
         path,
@@ -595,8 +597,8 @@ pub async fn update_path(
 }
 
 /// DELETE /fs - Delete root (not allowed)
-pub async fn delete_root(_org: ResolvedOrg) -> (StatusCode, String) {
-    (
+pub async fn delete_root(_org: ResolvedOrg) -> (StatusCode, Json<ErrorResponse>) {
+    problem(
         StatusCode::BAD_REQUEST,
         "Cannot delete root directory".to_string(),
     )
@@ -624,7 +626,7 @@ pub async fn delete_path(
     State(state): State<AppState>,
     Path((session_id, path)): Path<(String, String)>,
     Query(query): Query<DeleteQuery>,
-) -> Result<Json<DeleteResponse>, (StatusCode, String)> {
+) -> Result<Json<DeleteResponse>, (StatusCode, Json<ErrorResponse>)> {
     let response = DeleteWorkspaceFile {
         session_id,
         path,
@@ -658,7 +660,7 @@ pub async fn move_file(
     State(state): State<AppState>,
     Path(session_id): Path<String>,
     Json(req): Json<MoveFileRequest>,
-) -> Result<Json<SessionFile>, (StatusCode, String)> {
+) -> Result<Json<SessionFile>, (StatusCode, Json<ErrorResponse>)> {
     let file = MoveWorkspaceFile { session_id, req }
         .run(&state.ctx(&org))
         .await
@@ -688,7 +690,7 @@ pub async fn copy_file(
     State(state): State<AppState>,
     Path(session_id): Path<String>,
     Json(req): Json<CopyFileRequest>,
-) -> Result<(StatusCode, Json<SessionFile>), (StatusCode, String)> {
+) -> Result<(StatusCode, Json<SessionFile>), (StatusCode, Json<ErrorResponse>)> {
     let file = CopyWorkspaceFile { session_id, req }
         .run(&state.ctx(&org))
         .await
@@ -716,7 +718,7 @@ pub async fn grep_files(
     State(state): State<AppState>,
     Path(session_id): Path<String>,
     Json(req): Json<GrepRequest>,
-) -> Result<Json<ListResponse<GrepResult>>, (StatusCode, String)> {
+) -> Result<Json<ListResponse<GrepResult>>, (StatusCode, Json<ErrorResponse>)> {
     let results = GrepWorkspaceFiles { session_id, req }
         .run(&state.ctx(&org))
         .await
@@ -748,7 +750,7 @@ pub async fn search_files(
     State(state): State<AppState>,
     Path(session_id): Path<String>,
     Json(req): Json<SearchRequest>,
-) -> Result<Json<GrepSearchResult>, (StatusCode, String)> {
+) -> Result<Json<GrepSearchResult>, (StatusCode, Json<ErrorResponse>)> {
     let result = SearchWorkspaceFiles { session_id, req }
         .run(&state.ctx(&org))
         .await
@@ -777,7 +779,7 @@ pub async fn stat_file(
     State(state): State<AppState>,
     Path(session_id): Path<String>,
     Json(req): Json<StatRequest>,
-) -> Result<Json<FileStat>, (StatusCode, String)> {
+) -> Result<Json<FileStat>, (StatusCode, Json<ErrorResponse>)> {
     let stat = StatWorkspaceFile { session_id, req }
         .run(&state.ctx(&org))
         .await

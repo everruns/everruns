@@ -178,10 +178,10 @@ pub enum SessionCompletionError {
     StreamingUnsupported,
     /// Provider/runtime failure with safe classification context.
     Completion {
-        /// Formatted error chain.
-        error: String,
+        /// The failure itself, so its kind survives to the reader.
+        error: AgentLoopError,
         /// Credential-free provider/model identity.
-        context: UserFacingErrorContext,
+        context: Box<UserFacingErrorContext>,
     },
 }
 
@@ -195,7 +195,7 @@ impl SessionCompletionError {
                 "command host does not support streaming completions",
             )),
             Self::Completion { error, context } => {
-                let classified = classify_runtime_error_message(&error, &context);
+                let classified = error.user_facing_error(*context);
                 Ok(CommandResult {
                     success: false,
                     message: classified.fallback_message(),

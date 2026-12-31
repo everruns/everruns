@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use utoipa::ToSchema;
 
-use super::common::{impl_auth_state, verify_session_ownership};
+use super::common::{ErrorResponse, impl_auth_state, problem, verify_session_ownership};
 
 /// Request to create a commit
 #[derive(Debug, Clone, Deserialize, ToSchema)]
@@ -137,32 +137,21 @@ pub fn routes(state: AppState) -> Router {
 }
 
 /// Parse session ID string, returning 400 on failure.
-fn parse_session_id(s: &str) -> Result<SessionId, (StatusCode, String)> {
-    SessionId::parse(s).map_err(|_| (StatusCode::BAD_REQUEST, format!("invalid session_id: {s}")))
+fn parse_session_id(s: &str) -> Result<SessionId, (StatusCode, Json<ErrorResponse>)> {
+    SessionId::parse(s)
+        .map_err(|_| problem(StatusCode::BAD_REQUEST, format!("invalid session_id: {s}")))
 }
 
-/// Classify a git error into an appropriate HTTP status code.
-///
-/// Returns user-safe error messages — internal details are logged server-side.
-fn classify_git_error(e: &anyhow::Error) -> (StatusCode, String) {
-    let msg = e.to_string();
-    if msg.contains("not found") || msg.contains("unknown revision") {
-        (StatusCode::NOT_FOUND, "Resource not found".to_string())
-    } else if msg.contains("bad hex")
-        || msg.contains("invalid object id")
-        || msg.contains("invalid oid")
-    {
-        (
-            StatusCode::BAD_REQUEST,
-            "Invalid object identifier".to_string(),
-        )
-    } else {
-        tracing::error!("Git operation failed: {msg}");
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Internal server error".to_string(),
-        )
+/// The answer to a failed git operation: a refusal the service names, a
+/// revision git does not know, or a fault whose detail stays in the log.
+fn classify_git_error(e: anyhow::Error) -> (StatusCode, Json<ErrorResponse>) {
+    let unknown = e
+        .downcast_ref::<git2::Error>()
+        .is_some_and(|git| git.code() == git2::ErrorCode::NotFound);
+    if unknown {
+        return crate::domains::session_git::revision_not_found("Revision not found").into();
     }
+    crate::domains::common::classify_anyhow(e).into()
 }
 
 /// POST /v1/platform/sessions/{session_id}/git/commit
@@ -182,11 +171,11 @@ async fn commit(
     State(state): State<AppState>,
     Path(session_id_str): Path<String>,
     Json(body): Json<CommitRequest>,
-) -> Result<(StatusCode, Json<CommitResult>), (StatusCode, String)> {
+) -> Result<(StatusCode, Json<CommitResult>), (StatusCode, Json<ErrorResponse>)> {
     let session_id = parse_session_id(&session_id_str)?;
     verify_session_ownership(&state.db, org.org_id, session_id)
         .await
-        .map_err(|s| (s, "Session not found".to_string()))?;
+        .map_err(|status| problem(status, "Session not found"))?;
 
     let author_name = body.author_name.as_deref().unwrap_or("Agent");
     let author_email = body
@@ -201,7 +190,7 @@ async fn commit(
     .await
     .map_err(|e| {
         tracing::error!(error = %e.with_causes(), "data plane lookup failed");
-        (
+        problem(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Internal server error".to_string(),
         )
@@ -214,9 +203,9 @@ async fn commit(
                     let message = e.to_string();
                     tracing::warn!(error = %message, "session files not read from the data plane");
                     if message.contains("a commit takes at most") {
-                        (StatusCode::PAYLOAD_TOO_LARGE, message)
+                        problem(StatusCode::PAYLOAD_TOO_LARGE, message)
                     } else {
-                        (
+                        problem(
                             StatusCode::BAD_GATEWAY,
                             "The session's files could not be read".to_string(),
                         )
@@ -249,7 +238,7 @@ async fn commit(
     }
     .map_err(|e| {
         tracing::error!(error = %e.with_causes(), "git commit failed");
-        classify_git_error(&e)
+        classify_git_error(e)
     })?;
 
     Ok((StatusCode::CREATED, Json(result)))
@@ -275,11 +264,11 @@ async fn log(
     State(state): State<AppState>,
     Path(session_id_str): Path<String>,
     Query(query): Query<LogQuery>,
-) -> Result<Json<Vec<GitCommitInfo>>, (StatusCode, String)> {
+) -> Result<Json<Vec<GitCommitInfo>>, (StatusCode, Json<ErrorResponse>)> {
     let session_id = parse_session_id(&session_id_str)?;
     verify_session_ownership(&state.db, org.org_id, session_id)
         .await
-        .map_err(|s| (s, "Session not found".to_string()))?;
+        .map_err(|status| problem(status, "Session not found"))?;
 
     let limit = query.limit.unwrap_or(50).min(500);
 
@@ -287,20 +276,7 @@ async fn log(
         .git_service
         .log(session_id.uuid(), query.from_ref.as_deref(), Some(limit))
         .await
-        .map_err(|e| {
-            let msg = e.to_string();
-            // Return empty list for missing ref (no commits yet) instead of 500
-            if msg.contains("not found") {
-                tracing::debug!(error = %msg, "git log: ref not found (no commits yet)");
-                (StatusCode::NOT_FOUND, "Ref not found".to_string())
-            } else {
-                tracing::error!(error = %msg, "git log failed");
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "Internal server error".to_string(),
-                )
-            }
-        })?;
+        .map_err(classify_git_error)?;
 
     Ok(Json(commits))
 }
@@ -326,11 +302,11 @@ async fn diff(
     State(state): State<AppState>,
     Path(session_id_str): Path<String>,
     Query(query): Query<DiffQuery>,
-) -> Result<Json<GitDiff>, (StatusCode, String)> {
+) -> Result<Json<GitDiff>, (StatusCode, Json<ErrorResponse>)> {
     let session_id = parse_session_id(&session_id_str)?;
     verify_session_ownership(&state.db, org.org_id, session_id)
         .await
-        .map_err(|s| (s, "Session not found".to_string()))?;
+        .map_err(|status| problem(status, "Session not found"))?;
 
     let result = state
         .git_service
@@ -339,7 +315,7 @@ async fn diff(
         .map_err(|e| {
             // Fix: classify git errors into proper HTTP status codes
             tracing::warn!(error = %e.with_causes(), "git diff failed");
-            classify_git_error(&e)
+            classify_git_error(e)
         })?;
 
     Ok(Json(result))
@@ -361,11 +337,11 @@ async fn list_refs(
     org: ResolvedOrg,
     State(state): State<AppState>,
     Path(session_id_str): Path<String>,
-) -> Result<Json<Vec<GitRefInfo>>, (StatusCode, String)> {
+) -> Result<Json<Vec<GitRefInfo>>, (StatusCode, Json<ErrorResponse>)> {
     let session_id = parse_session_id(&session_id_str)?;
     verify_session_ownership(&state.db, org.org_id, session_id)
         .await
-        .map_err(|s| (s, "Session not found".to_string()))?;
+        .map_err(|status| problem(status, "Session not found"))?;
 
     let refs = state
         .git_service
@@ -373,7 +349,7 @@ async fn list_refs(
         .await
         .map_err(|e| {
             tracing::error!(error = %e.with_causes(), "git list refs failed");
-            (
+            problem(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Internal server error".to_string(),
             )
@@ -398,11 +374,11 @@ async fn create_branch(
     State(state): State<AppState>,
     Path(session_id_str): Path<String>,
     Json(body): Json<CreateBranchRequest>,
-) -> Result<(StatusCode, Json<SuccessResponse>), (StatusCode, String)> {
+) -> Result<(StatusCode, Json<SuccessResponse>), (StatusCode, Json<ErrorResponse>)> {
     let session_id = parse_session_id(&session_id_str)?;
     verify_session_ownership(&state.db, org.org_id, session_id)
         .await
-        .map_err(|s| (s, "Session not found".to_string()))?;
+        .map_err(|status| problem(status, "Session not found"))?;
 
     state
         .git_service
@@ -410,7 +386,7 @@ async fn create_branch(
         .await
         .map_err(|e| {
             tracing::error!(error = %e.with_causes(), "git create branch failed");
-            classify_git_error(&e)
+            classify_git_error(e)
         })?;
 
     Ok((StatusCode::CREATED, Json(SuccessResponse { ok: true })))
@@ -434,11 +410,11 @@ async fn delete_branch(
     org: ResolvedOrg,
     State(state): State<AppState>,
     Path((session_id_str, name)): Path<(String, String)>,
-) -> Result<Json<SuccessResponse>, (StatusCode, String)> {
+) -> Result<Json<SuccessResponse>, (StatusCode, Json<ErrorResponse>)> {
     let session_id = parse_session_id(&session_id_str)?;
     verify_session_ownership(&state.db, org.org_id, session_id)
         .await
-        .map_err(|s| (s, "Session not found".to_string()))?;
+        .map_err(|status| problem(status, "Session not found"))?;
 
     let deleted = state
         .git_service
@@ -446,14 +422,17 @@ async fn delete_branch(
         .await
         .map_err(|e| {
             tracing::error!(error = %e.with_causes(), "git delete branch failed");
-            (
+            problem(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Internal server error".to_string(),
             )
         })?;
 
     if !deleted {
-        return Err((StatusCode::NOT_FOUND, "Branch not found".to_string()));
+        return Err(problem(
+            StatusCode::NOT_FOUND,
+            "Branch not found".to_string(),
+        ));
     }
 
     Ok(Json(SuccessResponse { ok: true }))

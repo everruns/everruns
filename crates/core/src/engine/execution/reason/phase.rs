@@ -316,7 +316,9 @@ impl ReasonAtom {
                 if credit_wait {
                     source_error = source_error.with_field("credit_wait", true);
                 }
-                let user_error = source_error.apply_disclosure(error_disclosure, Some(&error_msg));
+                let user_error = source_error
+                    .apply_disclosure(error_disclosure, Some(&error_msg))
+                    .with_reference(context.turn_id);
                 let user_error_text = user_error.fallback_message();
 
                 let mut output_message_id = None;

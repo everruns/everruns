@@ -49,11 +49,10 @@ fn validate_mcp_name(name: &str) -> Result<(), CommandError> {
 // ============================================================================
 
 fn encrypt_api_key(ctx: &Ctx, api_key: &str) -> Result<Vec<u8>, CommandError> {
-    let encryption = ctx.encryption.as_ref().ok_or_else(|| {
-        CommandError::internal(anyhow::anyhow!(
-            "Encryption not configured. Cannot store API key."
-        ))
-    })?;
+    let encryption = ctx
+        .encryption
+        .as_ref()
+        .ok_or_else(crate::domains::common::encryption_not_configured)?;
     encryption
         .encrypt_string(api_key)
         .map_err(CommandError::internal)

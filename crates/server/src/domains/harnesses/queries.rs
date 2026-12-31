@@ -214,7 +214,11 @@ pub async fn find_unique_name(
             return Ok(candidate);
         }
     }
-    anyhow::bail!("Could not find a unique name for '{base_name}'")
+    Err(crate::errors::ConflictError::new(format!(
+        "Could not find a unique name for '{base_name}'"
+    ))
+    .with_code(&everruns_contracts::error_codes::ALREADY_EXISTS)
+    .into())
 }
 
 /// Validate default_model_id exists in the org.
@@ -324,7 +328,9 @@ pub async fn resolve_effective(
 
     while let Some(current_id) = cursor {
         if !visited.insert(current_id) {
-            anyhow::bail!("Harness inheritance cycle detected");
+            return Err(
+                crate::errors::BadRequestError::new("Harness inheritance cycle detected").into(),
+            );
         }
         let Some(harness) = load_raw_harness(db, org_id, current_id).await? else {
             if chain.is_empty() {
@@ -366,7 +372,9 @@ pub async fn execution_rule(
     let mut cursor = Some(id);
     while let Some(current_id) = cursor {
         if !visited.insert(current_id) {
-            anyhow::bail!("Harness inheritance cycle detected");
+            return Err(
+                crate::errors::BadRequestError::new("Harness inheritance cycle detected").into(),
+            );
         }
         let Some(harness) = load_raw_harness(db, org_id, current_id).await? else {
             break;
@@ -442,14 +450,20 @@ pub async fn validate_parent_harness(
         return Ok(None);
     };
     if current_harness_id == Some(parent_harness_id) {
-        anyhow::bail!("Harness cannot inherit from itself");
+        return Err(
+            crate::errors::BadRequestError::new("Harness cannot inherit from itself").into(),
+        );
     }
     let parent = db
         .get_harness(org_id, parent_harness_id)
         .await?
         .ok_or_else(|| crate::errors::ResourceNotFoundError::new("Parent harness"))?;
     if parent.status != "active" {
-        anyhow::bail!("Parent harness must be active");
+        return Err(
+            crate::errors::BadRequestError::new("Parent harness must be active")
+                .with_code(&everruns_contracts::error_codes::RESOURCE_NOT_ACTIVE)
+                .into(),
+        );
     }
     if let Some(current_id) = current_harness_id {
         ensure_no_parent_cycle(db, org_id, current_id, parent_harness_id).await?;
@@ -472,9 +486,12 @@ pub async fn ensure_no_child_harnesses(
         .map(|child| child.display_name.as_deref().unwrap_or(&child.name))
         .collect::<Vec<_>>()
         .join(", ");
-    anyhow::bail!(
-        "Cannot archive or delete harness while child harnesses still inherit from it: {child_names}"
-    );
+    Err(crate::errors::BadRequestError::new(format!(
+        "Cannot archive or delete harness while child harnesses still inherit from it: \
+         {child_names}"
+    ))
+    .with_code(&everruns_contracts::error_codes::RESOURCE_IN_USE)
+    .into())
 }
 
 /// Ensure deleting/archiving won't break org-level default harness settings.
@@ -510,10 +527,14 @@ async fn ensure_no_parent_cycle(
     let mut visited = std::collections::HashSet::new();
     while let Some(harness_id) = cursor {
         if harness_id == current_harness_id {
-            anyhow::bail!("Harness inheritance cycle detected");
+            return Err(
+                crate::errors::BadRequestError::new("Harness inheritance cycle detected").into(),
+            );
         }
         if !visited.insert(harness_id) {
-            anyhow::bail!("Harness inheritance cycle detected");
+            return Err(
+                crate::errors::BadRequestError::new("Harness inheritance cycle detected").into(),
+            );
         }
         let row = db
             .get_harness(org_id, harness_id)

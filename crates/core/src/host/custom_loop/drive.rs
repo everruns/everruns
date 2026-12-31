@@ -613,7 +613,9 @@ impl<A: RuntimeHostAdapter> Steps for CustomDrive<'_, A> {
         // classified message, the raw text stays in `reason.completed`.
         let disclosure = self.surface().await?.error_disclosure;
         let source = classify_runtime_error_message(&error, &UserFacingErrorContext::default());
-        let shown = source.apply_disclosure(disclosure, Some(&error));
+        let shown = source
+            .apply_disclosure(disclosure, Some(&error))
+            .with_reference(self.drive.turn_id);
         let mut message = RuntimeMessage::assistant(shown.fallback_message());
         let message_id = message.id;
         let mut metadata = HashMap::new();

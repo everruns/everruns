@@ -9,6 +9,7 @@
 use crate::storage::UpdateField;
 use axum::Json;
 use axum::http::StatusCode;
+use everruns_contracts::error_codes::{self, ErrorCode};
 use serde::{
     Deserialize, Deserializer, Serialize,
     de::{DeserializeOwned, Error as DeError},
@@ -25,7 +26,7 @@ use utoipa::ToSchema;
 pub struct ErrorResponse {
     /// RFC 9457 problem type URI. Optional; identifies the problem class.
     #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
-    #[schema(example = "https://everruns.com/docs/errors/session_not_found")]
+    #[schema(example = "https://everruns.com/docs/reference/errors/#not_found")]
     pub type_uri: Option<String>,
     /// Short, human-readable summary of the problem (e.g. "Not Found").
     #[schema(example = "Session not found")]
@@ -45,7 +46,7 @@ pub struct ErrorResponse {
     pub instance: Option<String>,
     /// Stable, machine-readable error code (snake_case).
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(example = "session_not_found")]
+    #[schema(example = "not_found")]
     pub code: Option<String>,
     /// Recovery actions the caller can take next.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -164,17 +165,39 @@ impl ErrorResponse {
         if self.request_id.is_none() {
             self.request_id = crate::middleware::current_request_id();
         }
+        self.explain(status);
         if self.title.is_empty() {
             self.title = status.canonical_reason().unwrap_or("Error").to_string();
         }
         (status, Json(self))
     }
 
+    /// Fill in what the code already says: the code for the status when the
+    /// caller gave none, the page that explains it, and the next step unless
+    /// the caller gave a better one. General codes get no next step, since
+    /// "check the ID" on every 404 is noise.
+    fn explain(&mut self, status: StatusCode) {
+        let entry = match &self.code {
+            Some(code) => error_codes::find(code),
+            None => Some(error_codes::for_status(status.as_u16())),
+        };
+        let Some(entry) = entry else { return };
+        self.code.get_or_insert_with(|| entry.code.to_string());
+        self.type_uri.get_or_insert_with(|| entry.reference_url());
+        if !entry.is_general() && self.allowed_actions.iter().all(|a| a.hint.is_none()) {
+            self.allowed_actions.push(
+                AllowedAction::new("help")
+                    .with_hint(entry.next_step)
+                    .with_href(entry.reference_url()),
+            );
+        }
+    }
+
     /// Create an internal server error response.
     pub fn internal_error() -> (StatusCode, Json<Self>) {
         Self {
             detail: Some("Internal server error".to_string()),
-            code: Some("internal_error".to_string()),
+            code: Some(error_codes::INTERNAL_ERROR.code.to_string()),
             ..Self::default()
         }
         .into_response(StatusCode::INTERNAL_SERVER_ERROR)
@@ -184,7 +207,7 @@ impl ErrorResponse {
     pub fn not_found(resource: &str) -> (StatusCode, Json<Self>) {
         Self {
             detail: Some(format!("{} not found", resource)),
-            code: Some("not_found".to_string()),
+            code: Some(error_codes::NOT_FOUND.code.to_string()),
             ..Self::default()
         }
         .into_response(StatusCode::NOT_FOUND)
@@ -194,7 +217,7 @@ impl ErrorResponse {
     pub fn feature_not_enabled(flag: &str) -> (StatusCode, Json<Self>) {
         Self {
             detail: Some(format!("Feature '{flag}' is not enabled")),
-            code: Some("feature_not_enabled".to_string()),
+            code: Some(error_codes::FEATURE_NOT_ENABLED.code.to_string()),
             ..Self::default()
         }
         .into_response(StatusCode::NOT_FOUND)
@@ -204,7 +227,7 @@ impl ErrorResponse {
     pub fn conflict(message: &str) -> (StatusCode, Json<Self>) {
         Self {
             detail: Some(message.to_string()),
-            code: Some("conflict".to_string()),
+            code: Some(error_codes::CONFLICT.code.to_string()),
             ..Self::default()
         }
         .into_response(StatusCode::CONFLICT)
@@ -214,7 +237,7 @@ impl ErrorResponse {
     pub fn bad_gateway() -> (StatusCode, Json<Self>) {
         Self {
             detail: Some("Bad gateway".to_string()),
-            code: Some("bad_gateway".to_string()),
+            code: Some(error_codes::BAD_GATEWAY.code.to_string()),
             ..Self::default()
         }
         .into_response(StatusCode::BAD_GATEWAY)
@@ -232,8 +255,10 @@ impl ErrorResponse {
         self
     }
 
-    pub fn with_code(mut self, code: impl Into<String>) -> Self {
-        self.code = Some(code.into());
+    /// Attach a stable error code. Only codes on the published list exist
+    /// (`everruns_contracts::error_codes`), so each has a next step.
+    pub fn with_code(mut self, code: &'static ErrorCode) -> Self {
+        self.code = Some(code.code.to_string());
         self
     }
 

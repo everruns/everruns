@@ -18240,7 +18240,7 @@ export interface components {
       allowed_actions?: components["schemas"]["AllowedAction"][];
       /**
        * @description Stable, machine-readable error code (snake_case).
-       * @example session_not_found
+       * @example not_found
        */
       code?: string | null;
       /**
@@ -18278,7 +18278,7 @@ export interface components {
       title: string;
       /**
        * @description RFC 9457 problem type URI. Optional; identifies the problem class.
-       * @example https://everruns.com/docs/errors/session_not_found
+       * @example https://everruns.com/docs/reference/errors/#not_found
        */
       type?: string | null;
     };
@@ -63735,11 +63735,11 @@ export interface operations {
         content: {
           /**
            * @example {
-           *       "code": "harness_not_found",
+           *       "code": "not_found",
            *       "detail": "Harness 'generic' not found in org org_00000000000000000000000000000001.",
            *       "status": 404,
            *       "title": "Not Found",
-           *       "type": "https://everruns.com/docs/errors/harness_not_found"
+           *       "type": "https://everruns.com/docs/reference/errors/#not_found"
            *     }
            */
           "application/json": components["schemas"]["ErrorResponse"];
@@ -64261,11 +64261,11 @@ export interface operations {
         content: {
           /**
            * @example {
-           *       "code": "session_not_found",
+           *       "code": "not_found",
            *       "detail": "Session session_01933b5a000070008000000000000001 not found in org org_00000000000000000000000000000001.",
            *       "status": 404,
            *       "title": "Not Found",
-           *       "type": "https://everruns.com/docs/errors/session_not_found"
+           *       "type": "https://everruns.com/docs/reference/errors/#not_found"
            *     }
            */
           "application/json": components["schemas"]["ErrorResponse"];

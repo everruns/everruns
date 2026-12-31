@@ -1,5 +1,6 @@
 //! Metadata-only workspace moves with the same authorization as file writes.
 use super::*;
+use crate::domains::session_files::refusal;
 
 impl WorkspaceFileService {
     /// Move/rename a file or directory
@@ -12,8 +13,8 @@ impl WorkspaceFileService {
         let src_path = Self::normalize_path(&req.src_path);
         let dst_path = Self::normalize_path(&req.dst_path);
 
-        Self::validate_path(&src_path)?;
-        Self::validate_path(&dst_path)?;
+        refusal::validate_path(&src_path)?;
+        refusal::validate_path(&dst_path)?;
         anyhow::ensure!(
             src_path != "/" && dst_path != "/",
             "Cannot move a filesystem root"
@@ -45,31 +46,37 @@ impl WorkspaceFileService {
         // Check source exists
         let source = self.db.get_session_file_info(session_id, &src_path).await?;
         if source.is_none() {
-            return Err(anyhow!("Source not found: {}", src_path));
+            return Err(refusal::not_found(format!(
+                "Source not found: {}",
+                src_path
+            )));
         }
         anyhow::ensure!(
             !self
                 .db
                 .has_readonly_session_files(session_id, &src_path)
                 .await?,
-            "Cannot move readonly files or directories"
+            refusal::read_only("Cannot move readonly files or directories")
         );
         for path in [&src_path, &dst_path] {
             anyhow::ensure!(
                 !self.is_mount_ancestor(session_id, path).await,
-                "Cannot move or replace Memory mount ancestors"
+                refusal::invalid_path("Cannot move or replace Memory mount ancestors")
             );
             if let Some(registry) = &self.virtual_registry {
                 anyhow::ensure!(
                     !registry.contains_mount(session_id, path),
-                    "Cannot move or replace virtual mounts"
+                    refusal::read_only("Cannot move or replace virtual mounts")
                 );
             }
         }
 
         // Check destination doesn't exist
         if self.db.session_file_exists(session_id, &dst_path).await? {
-            return Err(anyhow!("Destination already exists: {}", dst_path));
+            return Err(refusal::exists(format!(
+                "Destination already exists: {}",
+                dst_path
+            )));
         }
 
         // Ensure destination parent exists

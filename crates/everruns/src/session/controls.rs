@@ -1173,7 +1173,7 @@ fn completion_text(
             SessionControlError::Unsupported("streaming completion".into()),
         ),
         Err(everruns_core::SessionCompletionError::Completion { error, .. }) => {
-            Err(SessionControlError::Run(AgentLoopError::llm(error).into()))
+            Err(SessionControlError::Run(error.into()))
         }
     }
 }

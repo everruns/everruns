@@ -1409,7 +1409,9 @@ pub fn classify_mcp_execute_error(message: &str) -> McpExecuteError {
         // A personal access token scope refusal on `/mcp`
         // (knowledge/security/pat-scopes.md, Decision 6).
         McpErrorCode::InsufficientScope
-    } else if lower.starts_with("internal:") {
+    } else if lower.starts_with("rate_limited:") {
+        McpErrorCode::QuotaExceeded
+    } else if lower.starts_with("internal:") || lower.starts_with("unavailable:") {
         McpErrorCode::Internal
     // Order matters: more specific patterns first.
     } else if lower.contains("timed out") || lower.contains("timeout") {
@@ -1436,7 +1438,31 @@ pub fn classify_mcp_execute_error(message: &str) -> McpExecuteError {
     } else {
         McpErrorCode::Internal
     };
-    McpExecuteError::new(code, message)
+    let mut error = McpExecuteError::new(code, message);
+    // The lines a dispatch error ends in, read from the bottom so that a
+    // message of several lines cannot pass for one.
+    let mut steps = Vec::new();
+    for line in message
+        .trim_end()
+        .lines()
+        .skip(1)
+        .collect::<Vec<_>>()
+        .iter()
+        .rev()
+    {
+        if let Some(step) = line.strip_prefix("next: ") {
+            steps.push(step);
+        } else if let Some(seconds) = line.strip_prefix("retry_after_seconds: ") {
+            error.retry_after_seconds = seconds.parse().ok();
+        } else {
+            break;
+        }
+    }
+    if !steps.is_empty() {
+        steps.reverse();
+        error.hint = Some(steps.join(" "));
+    }
+    error
 }
 
 #[cfg(test)]
