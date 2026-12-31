@@ -18,7 +18,7 @@ use everruns_contracts::typed_id::{MessageId, SessionId};
 use everruns_core::mcp::injected_server::{
     InjectedCapabilityService, VerifiedSession, handle_injected_request,
 };
-use everruns_core::mcp::session_token::{SessionTokenSigner, SessionTokenVerifier};
+use everruns_core::mcp::session_token::SessionTokenVerifier;
 use everruns_core::tool_context::ToolContext;
 use everruns_core::tools::Tool;
 use everruns_core::{
@@ -272,11 +272,6 @@ pub(crate) struct Fixture {
 
 impl Fixture {
     pub(crate) fn new(name: &str, url: &str, tools: &[(&str, Value)]) -> Self {
-        let signer = SessionTokenSigner::from_pkcs8(
-            everruns_contracts::dataplane_seal::SESSION_TOKEN_ISSUER,
-            &everruns_contracts::dataplane_seal::session_token_pkcs8(&KEY),
-        )
-        .unwrap();
         let asked = Arc::new(Mutex::new(Vec::new()));
         let turns = Arc::new(Mutex::new(Vec::new()));
         let endpoint = Arc::new(Endpoint {
@@ -297,8 +292,11 @@ impl Fixture {
                 asked: asked.clone(),
                 turns: turns.clone(),
             },
-            verifier: SessionTokenVerifier::from_jwks(&signer.jwks(), vec![signer.issuer().into()])
-                .unwrap(),
+            verifier: SessionTokenVerifier::from_secret(
+                everruns_contracts::dataplane_seal::SESSION_TOKEN_ISSUER,
+                &everruns_contracts::dataplane_seal::session_token_secret(&KEY),
+            )
+            .unwrap(),
         });
         let executor = Arc::new(Executor {
             name: name.to_owned(),

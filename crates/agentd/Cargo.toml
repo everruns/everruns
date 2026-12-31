@@ -111,6 +111,8 @@ name = "agentd"
 path = "src/main.rs"
 
 [dev-dependencies]
+# Generates the P-384 keys org token tests verify with.
+aws-lc-rs = "1"
 everruns = { workspace = true, features = ["hosting-conformance"] }
 tokio = { workspace = true, features = ["test-util"] }
 # Exhaustive model checking of the shard protocols on the real state machine

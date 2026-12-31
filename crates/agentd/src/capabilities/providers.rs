@@ -195,7 +195,7 @@ pub trait OrgMaterial: Send + Sync {
     }
     /// The data plane's key, which session tokens for injected
     /// capabilities are signed with a key derived from
-    /// ([`session_token_pkcs8`](everruns_contracts::dataplane_seal::session_token_pkcs8));
+    /// ([`session_token_secret`](everruns_contracts::dataplane_seal::session_token_secret));
     /// `None` where no control plane wraps keys (a standalone shard).
     fn data_plane_key(&self) -> Option<everruns_contracts::dataplane_seal::Key> {
         None

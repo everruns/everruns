@@ -586,7 +586,7 @@ async fn a_data_plane_is_renamed_in_place() {
         serde_json::from_value(tokens::jwks(&cp).await.unwrap()).unwrap();
     let kid = jsonwebtoken::decode_header(&token).unwrap().kid.unwrap();
     let key = jsonwebtoken::DecodingKey::from_jwk(jwks.find(&kid).unwrap()).unwrap();
-    let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::EdDSA);
+    let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::ES384);
     validation.validate_aud = false;
     let claims = jsonwebtoken::decode::<dp::OrgTokenClaims>(&token, &key, &validation)
         .unwrap()
@@ -904,53 +904,6 @@ async fn allowances_never_overspend_under_concurrency_and_retries() {
         "spent {spent} + open {open} + new {} over {cap}",
         more.granted_micros
     );
-}
-
-#[tokio::test]
-async fn an_org_token_verifies_with_the_published_keys() {
-    let (cp, _, _) = control_plane().await;
-    let (token, exp) = tokens::issue(&cp, ORG, "user-1").await.unwrap();
-    assert!(exp > chrono::Utc::now().timestamp());
-    let jwks: jsonwebtoken::jwk::JwkSet =
-        serde_json::from_value(tokens::jwks(&cp).await.unwrap()).unwrap();
-    let kid = jsonwebtoken::decode_header(&token).unwrap().kid.unwrap();
-    let key = jsonwebtoken::DecodingKey::from_jwk(jwks.find(&kid).unwrap()).unwrap();
-    let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::EdDSA);
-    validation.validate_aud = false;
-    let claims = jsonwebtoken::decode::<dp::OrgTokenClaims>(&token, &key, &validation)
-        .unwrap()
-        .claims;
-    assert_eq!(claims.org, org_public(ORG));
-    assert_eq!(claims.dp, "dp-1");
-    assert_eq!(claims.scope, tokens::SESSIONS_SCOPE);
-    // One key, however many tokens.
-    tokens::issue(&cp, ORG, "user-2").await.unwrap();
-    assert_eq!(cp.db.dp_signing_keys().await.unwrap().len(), 1);
-    // An org that is not on a data plane gets none.
-    assert!(tokens::issue(&cp, 3, "user-1").await.is_err());
-}
-
-#[tokio::test]
-async fn revoking_an_org_signing_key_removes_it_and_creates_one_replacement() {
-    let (cp, _, _) = control_plane().await;
-    let (token, _) = tokens::issue(&cp, ORG, "user-1").await.unwrap();
-    let kid = jsonwebtoken::decode_header(&token).unwrap().kid.unwrap();
-    assert!(!cp.db.dp_revoke_signing_key("unknown").await.unwrap());
-    assert!(cp.db.dp_revoke_signing_key(&kid).await.unwrap());
-    assert!(cp.db.dp_revoke_signing_key(&kid).await.unwrap());
-
-    let (published, issued) = tokio::join!(tokens::jwks(&cp), tokens::issue(&cp, ORG, "user-1"));
-    let jwks: jsonwebtoken::jwk::JwkSet = serde_json::from_value(published.unwrap()).unwrap();
-    let (replacement, _) = issued.unwrap();
-    let replacement_kid = jsonwebtoken::decode_header(&replacement)
-        .unwrap()
-        .kid
-        .unwrap();
-    assert_ne!(replacement_kid, kid);
-    assert_eq!(jwks.keys.len(), 1);
-    assert!(jwks.find(&replacement_kid).is_some());
-    assert!(jwks.find(&kid).is_none());
-    assert_eq!(cp.db.dp_signing_keys().await.unwrap().len(), 2);
 }
 
 #[test]
@@ -1400,6 +1353,7 @@ mod follow;
 mod mcp;
 mod memory;
 mod org_settings;
+mod org_tokens;
 mod personal;
 mod routing;
 mod sandboxes;

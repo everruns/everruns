@@ -1016,13 +1016,21 @@ impl Database {
         .await?)
     }
 
-    /// Store a signing key only if none is active.
-    pub async fn dp_insert_signing_key(&self, row: &DpSigningKeyRow) -> Result<()> {
+    /// Store a signing key of algorithm `alg` only if none is active, retiring
+    /// active keys of any other algorithm.
+    pub async fn dp_insert_signing_key(&self, row: &DpSigningKeyRow, alg: &str) -> Result<()> {
         let mut tx = self.pool.begin().await?;
         // Concurrent first use after an emergency revocation must choose one key.
         sqlx::query("LOCK TABLE dp_signing_keys IN SHARE ROW EXCLUSIVE MODE")
             .execute(&mut *tx)
             .await?;
+        sqlx::query(
+            "UPDATE dp_signing_keys SET retired_at = now()
+              WHERE retired_at IS NULL AND public_jwk->>'alg' IS DISTINCT FROM $1",
+        )
+        .bind(alg)
+        .execute(&mut *tx)
+        .await?;
         sqlx::query(
             "INSERT INTO dp_signing_keys (kid, private_key_encrypted, public_jwk)
              SELECT $1, $2, $3

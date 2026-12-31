@@ -459,13 +459,11 @@ async fn an_injected_capabilitys_server_gets_a_session_token_naming_the_session_
         .and_then(|v| v.strip_prefix("Bearer "))
         .expect("a bearer token");
     // What the control plane derives from the same data plane key.
-    let signer = SessionTokenSigner::from_pkcs8(
+    let verifier = SessionTokenVerifier::from_secret(
         everruns_contracts::dataplane_seal::SESSION_TOKEN_ISSUER,
-        &everruns_contracts::dataplane_seal::session_token_pkcs8(&KEY),
+        &everruns_contracts::dataplane_seal::session_token_secret(&KEY),
     )
     .unwrap();
-    let verifier =
-        SessionTokenVerifier::from_jwks(&signer.jwks(), vec![signer.issuer().into()]).unwrap();
     let claims = verifier.verify(token, AUDIENCE, CAP).unwrap();
     assert_eq!(claims.sub, session.uuid().to_string());
     assert_eq!(claims.grp.as_deref(), Some(ORG));

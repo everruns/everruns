@@ -435,7 +435,9 @@ async fn endpoint_is_off_without_trusted_keys() {
 
 #[tokio::test]
 async fn the_linked_data_planes_tokens_are_trusted_from_its_key_alone() {
-    use everruns_contracts::dataplane_seal::{SESSION_TOKEN_ISSUER, session_token_pkcs8};
+    use everruns_contracts::dataplane_seal::{
+        SESSION_TOKEN_ISSUER, session_token_pkcs8, session_token_secret,
+    };
     let dp_key = [5u8; 32];
     let org = OrgId::new();
     let session = SessionId::new();
@@ -455,20 +457,27 @@ async fn the_linked_data_planes_tokens_are_trusted_from_its_key_alone() {
             .into(),
     };
     // What a shard's executor signs with (`mcp.rs` in everruns-agentd).
-    let executor =
-        SessionTokenSigner::from_pkcs8(SESSION_TOKEN_ISSUER, &session_token_pkcs8(&dp_key))
-            .unwrap();
-    let token = executor.sign(&request, Some(org.to_string())).unwrap();
-    assert_eq!(post(&router, path, Some(&token)).await, StatusCode::OK);
+    // The second is a node of the previous version, during an upgrade.
+    let signers = |key: &[u8; 32]| {
+        [
+            SessionTokenSigner::from_secret(SESSION_TOKEN_ISSUER, &session_token_secret(key))
+                .unwrap(),
+            SessionTokenSigner::from_pkcs8(SESSION_TOKEN_ISSUER, &session_token_pkcs8(key))
+                .unwrap(),
+        ]
+    };
+    for executor in signers(&dp_key) {
+        let token = executor.sign(&request, Some(org.to_string())).unwrap();
+        assert_eq!(post(&router, path, Some(&token)).await, StatusCode::OK);
+    }
     // Another data plane's key is not trusted.
-    let other =
-        SessionTokenSigner::from_pkcs8(SESSION_TOKEN_ISSUER, &session_token_pkcs8(&[6u8; 32]))
-            .unwrap();
-    let token = other.sign(&request, Some(org.to_string())).unwrap();
-    assert_eq!(
-        post(&router, path, Some(&token)).await,
-        StatusCode::UNAUTHORIZED
-    );
+    for other in signers(&[6u8; 32]) {
+        let token = other.sign(&request, Some(org.to_string())).unwrap();
+        assert_eq!(
+            post(&router, path, Some(&token)).await,
+            StatusCode::UNAUTHORIZED
+        );
+    }
 }
 
 #[test]
