@@ -165,6 +165,12 @@ set -eu
 if [ "$1" = pull ]; then
   case "$CASE" in
     absent) echo "manifest unknown" >&2; exit 1 ;;
+    absent_resolve) printf 'Error response from daemon: failed to resolve reference "%s": %s: not found\n' "$4" "$4" >&2; exit 1 ;;
+    other_absent) printf 'Error response from daemon: failed to resolve reference "%s-other": %s-other: not found\n' "$4" "$4" >&2; exit 1 ;;
+    denied) echo "denied: requested access to the resource is denied" >&2; exit 1 ;;
+    unauthorized) echo "unauthorized: authentication required" >&2; exit 1 ;;
+    rate_limited) echo "toomanyrequests: retry later" >&2; exit 1 ;;
+    tls_failure) echo "tls: certificate verification failed" >&2; exit 1 ;;
     outage) echo "network unavailable" >&2; exit 1 ;;
     *) exit 0 ;;
   esac
@@ -177,6 +183,9 @@ esac
 ''')
     docker.chmod(0o755)
     for case, success, reuse in (("exists", True, True), ("absent", True, False),
+                                 ("absent_resolve", True, False), ("other_absent", False, False),
+                                 ("denied", False, False), ("unauthorized", False, False),
+                                 ("rate_limited", False, False), ("tls_failure", False, False),
                                  ("outage", False, False), ("mismatch", False, False),
                                  ("malformed", False, False)):
         output = root / "output"
@@ -189,7 +198,7 @@ esac
         result = subprocess.run(["bash", "-c", body], env=env, capture_output=True, text=True)
         assert (result.returncode == 0) == success, (case, result.stderr, result.stdout)
         assert output.read_text() == (f"digest={digest}\n" if reuse else ""), case
-print("stock reuse: exact digest, absent, registry outage, mismatched revision, malformed digest")
+print("stock reuse: exact digest; both absent formats; other image/auth/rate/TLS/network errors refuse; revision/digest checks")
 PYTEST
 
 # Scheduled v2 deduplication must require a real successful suite, not a skipped
