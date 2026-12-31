@@ -74,14 +74,13 @@ and test there and reference the threat ID it guards.
   Remove the exception when the legacy upstream has
   a supported fix. Normal dependency updates retain the seven-day floor.
 - **Event stream parser exception**: `eventsource-stream` has no release that
-  fixes RUSTSEC-2026-0733, a panic on bytes a server controls. The exemption rests
-  on one constructor,
-  [`event_stream`](../../crates/contracts/src/event_stream_bytes.rs), that keeps
-  those bytes from the affected code. Clippy rejects any other constructor call in
-  the workspace, and the same scope check rejects a new dependent, another version
-  or a copied source in any committed lockfile. The published `everruns-sdk` calls
-  the parser directly, so it stays a dev-dependency, used by a load test against
-  our own server. Remove all of it once a fixed release exists.
+  fixes RUSTSEC-2026-0733, a panic on bytes a server controls. Everruns reads
+  server-sent events with its own parser,
+  [`everruns_contracts::sse`](../../crates/contracts/src/sse.rs), which also bounds
+  what one event may hold in memory. The exemption covers only the published
+  `everruns-sdk`, a dev-dependency used by a load test against our own server; the
+  same scope check rejects any other dependent in any committed lockfile. Remove
+  the exemption with the first `everruns-sdk` release that has its own parser.
 - **Alert visibility**: `.github/workflows/security-alerts.yml` publishes only
   aggregate code-scanning and Dependabot alert counts into a job log daily; alert
   details remain protected by the security-alert API's access control. The alert APIs are

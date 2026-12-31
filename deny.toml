@@ -20,14 +20,14 @@ ignore = [
     # scripts/test-nonworkspace-advisories.sh rejects older versions elsewhere
     # and a nightly production toolchain while this exception is present.
     { id = "RUSTSEC-2026-0620", reason = "Unreachable on stable for the unpatched nkeys 4.1.3 dependency; all 5.x locks upgraded to 5.1.0" },
-    # eventsource-stream panics on a stream that starts with a byte order mark;
-    # no release has the fix (jpopesculian/eventsource-stream#10). Our streams
-    # are all built by crates/contracts/src/event_stream_bytes.rs, which keeps
-    # server bytes away from that code. The published everruns-sdk calls the
-    # parser itself, but only everruns-server's load test benchmark uses it,
-    # against a server we run. clippy.toml and
-    # scripts/test-nonworkspace-advisories.sh enforce both.
-    { id = "RUSTSEC-2026-0733", reason = "No fixed release; one constructor keeps server bytes from the panic, and the SDK that lacks it is a dev-dependency only" },
+    # eventsource-stream panics on a stream that starts with a byte order mark,
+    # and has no fixed release. Our own code reads events with
+    # crates/contracts/src/sse.rs instead. What is left is the published
+    # everruns-sdk, a dev-dependency of everruns-server's load test, which reads
+    # from a server we run. scripts/test-nonworkspace-advisories.sh enforces
+    # that scope. Remove this with the first everruns-sdk release that has its
+    # own parser.
+    { id = "RUSTSEC-2026-0733", reason = "Only the published everruns-sdk uses it, as a dev-dependency of a load test against our own server" },
 ]
 
 [licenses]

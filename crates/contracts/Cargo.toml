@@ -33,7 +33,6 @@ chrono.workspace = true
 async-trait.workspace = true
 futures.workspace = true
 tokio = { version = "1.50", default-features = false, features = ["sync", "rt", "time"] }
-eventsource-stream = { version = "0.2", optional = true }
 http = { version = "1", optional = true }
 bytes = { version = "1", optional = true }
 
@@ -101,7 +100,7 @@ http = ["http-body", "event-stream", "dep:reqwest", "dep:hyper-util", "dep:http"
 # Bounded reads of response bodies (`http_body`), without the protocol stack.
 http-body = ["dep:reqwest"]
 # What a reader of server-sent events needs, without the HTTP client.
-event-stream = ["dep:bytes", "dep:eventsource-stream"]
+event-stream = ["dep:bytes"]
 # OpenAI Responses API WebSocket transport, an opt-in alternative to SSE for
 # the Responses driver (`openai/websocket` driver option). Kept out of `http`
 # so contract and custom-provider consumers do not compile a WebSocket stack.

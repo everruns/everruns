@@ -120,9 +120,9 @@ if "RUSTSEC-2026-0620" in ignored:
         raise SystemExit("Unfixed Curve25519 versions masked by the legacy exception:\n" + "\n".join(unsafe))
 PY
 
-# eventsource-stream panics on bytes a server controls. The exception holds only
-# while event_stream_bytes.rs builds every parser, so a new user of the crate, or
-# a copy of it that advisories cannot match, needs a review first.
+# eventsource-stream panics on bytes a server controls. The exception covers one
+# user, the published everruns-sdk in a load test. Everything else reads events
+# with crates/contracts/src/sse.rs.
 python3 - <<'PY' || fail "eventsource-stream advisory exception escaped its supported scope"
 import pathlib
 import subprocess
@@ -140,16 +140,6 @@ ignored = {
 }
 if "RUSTSEC-2026-0733" in ignored:
     errors = []
-    banned = {
-        item if isinstance(item, str) else item["path"]
-        for item in load("clippy.toml")["disallowed-methods"]
-    }
-    for path in ("eventsource_stream::Eventsource::eventsource", "eventsource_stream::EventStream::new"):
-        if path not in banned:
-            errors.append(f"clippy.toml must disallow {path}")
-
-    # everruns-sdk builds its own parser; the manifest check below bounds it.
-    users = {"everruns-contracts", "everruns-cli", "everruns-drivers", "everruns-sdk"}
     registry = "registry+https://github.com/rust-lang/crates.io-index"
     for lock in files("*Cargo.lock"):
         for package in load(lock)["package"]:
@@ -157,8 +147,8 @@ if "RUSTSEC-2026-0733" in ignored:
             if name == "eventsource-stream" and (version != "0.2.3" or package.get("source") != registry):
                 errors.append(f"{lock}: unreviewed eventsource-stream {version} from {package.get('source', 'a path')}")
             depends = {entry.split()[0] for entry in package.get("dependencies", [])}
-            if "eventsource-stream" in depends and name not in users:
-                errors.append(f"{lock}: {name} is a new user of eventsource-stream")
+            if "eventsource-stream" in depends and name != "everruns-sdk":
+                errors.append(f"{lock}: {name} must not use eventsource-stream; see crates/contracts/src/sse.rs")
             if "everruns-sdk" in depends and name != "everruns-server":
                 errors.append(f"{lock}: {name} is a new user of everruns-sdk")
 

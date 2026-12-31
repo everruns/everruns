@@ -42,7 +42,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use eventsource_stream::Event;
 use futures::{SinkExt, StreamExt, stream};
 use reqwest::header::HeaderMap;
 use serde::Deserialize;
@@ -58,6 +57,7 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use crate::driver_registry::LlmCallConfig;
 use crate::runtime_provider::ProviderEndpoint;
+use crate::sse::SseEvent;
 use crate::stream_reconnect::{SseItem, SseStream};
 use crate::url_validation::is_blocked_ip;
 
@@ -327,7 +327,7 @@ fn frame_type(text: &str) -> FrameHead {
 }
 
 fn sse_event(data: String) -> SseItem {
-    Ok(Event {
+    Ok(SseEvent {
         event: "message".to_string(),
         data,
         id: String::new(),

@@ -40,7 +40,7 @@ impl OpenResponsesProtocolChatDriver {
         let frames = resource_frames(resource)?;
         Ok((
             Box::pin(futures::stream::iter(frames.into_iter().map(|frame| {
-                Ok(eventsource_stream::Event {
+                Ok(crate::sse::SseEvent {
                     event: frame["type"].as_str().unwrap_or_default().to_string(),
                     data: frame.to_string(),
                     ..Default::default()

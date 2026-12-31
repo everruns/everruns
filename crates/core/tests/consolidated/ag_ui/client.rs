@@ -217,6 +217,18 @@ async fn http_status_content_type_and_size_are_checked() {
     );
 }
 
+/// Some agents close the connection right after the last event's data.
+#[tokio::test]
+async fn a_last_event_without_its_blank_line_still_counts() {
+    let body = sse(&[
+        json!({"type": "RUN_STARTED", "threadId": "thread-1", "runId": "run-1"}),
+        json!({"type": "RUN_FINISHED", "threadId": "thread-1", "runId": "run-1"}),
+    ]);
+    let (url, _) = mock_agent(200, "text/event-stream", body.trim_end().into()).await;
+    let stream = AgUiClient::new(url).run(&input()).await.unwrap();
+    stream.into_result().await.unwrap();
+}
+
 /// A sample of the conformance corpus over real HTTP, so the SSE path and
 /// the in-memory replay in `tests/conformance.rs` agree.
 #[tokio::test]
