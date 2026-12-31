@@ -34,10 +34,18 @@ impl Tool for Echo {
     fn parameters_schema(&self) -> Value {
         json!({"type":"object","properties":{"value":{"type":"integer"}},"required":["value"],"additionalProperties":false})
     }
+    fn output_schema(&self) -> Option<Value> {
+        Some(json!({"type":"object","properties":{"value":{"type":"integer"}}}))
+    }
     async fn execute(&self, _: Value) -> ToolExecutionResult {
         panic!("must receive context")
     }
     async fn execute_with_context(&self, args: Value, ctx: &ToolContext) -> ToolExecutionResult {
+        assert!(
+            ctx.extensions
+                .get::<everruns_contracts::runtime::mcp_proxy::ScriptedToolCall>()
+                .is_some()
+        );
         assert!(ctx.tool_registry.is_none());
         assert!(ctx.idempotency_key.is_some());
         self.calls.fetch_add(1, Ordering::SeqCst);
@@ -133,6 +141,10 @@ fn discovery_and_execution_share_turn_authority() {
     let catalog = nested::catalog(&ctx, "").unwrap();
     assert_eq!(catalog["tools"].as_array().unwrap().len(), 1);
     assert_eq!(catalog["tools"][0]["name"], "echo");
+    assert_eq!(
+        catalog["tools"][0]["output_schema"]["properties"]["value"]["type"],
+        "integer"
+    );
     ctx.visible_tool_names = None;
     assert!(
         nested::catalog(&ctx, "").unwrap()["tools"]
@@ -140,6 +152,37 @@ fn discovery_and_execution_share_turn_authority() {
             .unwrap()
             .is_empty()
     );
+}
+#[test]
+fn an_output_schema_that_does_not_fit_never_hides_its_tool() {
+    struct Wordy;
+    #[async_trait]
+    impl Tool for Wordy {
+        fn name(&self) -> &str {
+            "wordy"
+        }
+        fn description(&self) -> &str {
+            "Has a very long result description"
+        }
+        fn parameters_schema(&self) -> Value {
+            json!({"type":"object"})
+        }
+        fn output_schema(&self) -> Option<Value> {
+            Some(json!({"type":"object","description":"x".repeat(value::MAX_VALUE_BYTES)}))
+        }
+        async fn execute(&self, _: Value) -> ToolExecutionResult {
+            unreachable!("only listed")
+        }
+    }
+    let mut ctx = context();
+    let mut registry = ToolRegistry::new();
+    registry.register(Wordy);
+    ctx.tool_registry = Some(Arc::new(registry));
+    ctx.visible_tool_names = Some(Arc::new(["wordy".to_string()].into()));
+    let catalog = nested::catalog(&ctx, "").unwrap();
+    assert_eq!(catalog["truncated"], false);
+    assert_eq!(catalog["tools"][0]["name"], "wordy");
+    assert!(catalog["tools"][0].get("output_schema").is_none());
 }
 #[tokio::test]
 async fn journal_is_private_and_persistent() {

@@ -16,7 +16,7 @@ use base64::Engine as _;
 use bashkit::ExecResult;
 use everruns_contracts::runtime::mcp_deferred::reveal_deferred_mcp_server;
 use everruns_contracts::runtime::mcp_proxy::{
-    McpServerTools, ScopedMcpToolInvoker, build_mcp_proxy_tools,
+    McpServerTools, ScopedMcpToolInvoker, ScriptedToolCall, build_mcp_proxy_tools,
 };
 use everruns_contracts::runtime::saved_scripts::{SavedScript, SavedScripts};
 use everruns_contracts::runtime::tool_context::ToolContext;
@@ -557,6 +557,7 @@ impl ToolsBuiltin {
 
         let mut child = self.context.clone();
         child.tool_registry = None;
+        child.extensions.insert(Arc::new(ScriptedToolCall));
         child.tool_call_id = Some(call_id.clone());
         let started = std::time::Instant::now();
         let mut result = entry

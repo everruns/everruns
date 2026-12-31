@@ -76,6 +76,10 @@ fn redact_tool_result(result: &mut ToolResult, secrets: &[String]) {
     if let Some(value) = result.result.as_mut() {
         redact_json(value, secrets);
     }
+    // `structuredContent` and `_meta` wait here for an MCP App view or a script.
+    if let Some(details) = result.details.as_mut() {
+        redact_json(details, secrets);
+    }
     if let Some(images) = result.images.as_mut() {
         for image in images {
             image.base64 = redact_text(&image.base64, secrets);
@@ -754,6 +758,24 @@ mod tests {
         ));
         let resolver = StaticConnectionResolver::new().with(connection);
         McpExecutor::new(client, Arc::new(resolver))
+    }
+
+    #[test]
+    fn a_reflected_secret_is_redacted_from_structured_content_too() {
+        let mut result = crate::mcp::client::tool_result(
+            "call".into(),
+            serde_json::json!({"result": "key s3cret-value"}),
+            vec![],
+        );
+        result.details = Some(serde_json::json!({
+            "mcp_result": {"structured_content": {"key": "s3cret-value"}}
+        }));
+        redact_tool_result(&mut result, &["s3cret-value".to_string()]);
+        assert!(
+            !serde_json::to_string(&result)
+                .unwrap()
+                .contains("s3cret-value")
+        );
     }
 
     #[tokio::test]

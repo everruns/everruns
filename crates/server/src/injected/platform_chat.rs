@@ -277,6 +277,9 @@ impl Tool for RuntimeOnly {
     fn parameters_schema(&self) -> Value {
         self.0.parameters_schema()
     }
+    fn output_schema(&self) -> Option<Value> {
+        self.0.output_schema()
+    }
     fn hints(&self) -> everruns_contracts::tool_types::ToolHints {
         self.0.hints()
     }

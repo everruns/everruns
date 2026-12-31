@@ -147,6 +147,7 @@ mod tests {
 
     fn tool(name: impl Into<String>) -> McpToolDefinition {
         McpToolDefinition {
+            output_schema: None,
             name: name.into(),
             title: None,
             description: None,
@@ -173,6 +174,7 @@ mod tests {
     fn rejects_catalog_over_byte_limit() {
         let mut discovery = DiscoveryAccumulator::new();
         let huge = McpToolDefinition {
+            output_schema: None,
             name: "large_schema".into(),
             title: None,
             description: Some("x".repeat(MCP_DISCOVERY_MAX_BYTES)),

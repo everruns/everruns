@@ -102,6 +102,7 @@ fn user_cache_evicts_by_entry_count_and_payload_bytes() {
     fn entry(name: &str, cached_at: DateTime<Utc>) -> CachedScopedTools {
         CachedScopedTools {
             tools: vec![everruns_core::McpToolDefinition {
+                output_schema: None,
                 name: name.to_string(),
                 title: None,
                 description: None,
@@ -838,6 +839,7 @@ async fn cache_past_maximum_age_is_omitted_without_blocking() {
         },
         CachedScopedTools {
             tools: vec![everruns_core::McpToolDefinition {
+                output_schema: None,
                 name: "expired".to_string(),
                 title: None,
                 description: None,
