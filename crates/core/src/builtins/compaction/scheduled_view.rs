@@ -12,7 +12,8 @@
 //!   view);
 //! - the last [`RECENT_FIRE_MESSAGES`] messages of earlier fires of the same
 //!   schedule, as whole fires, so the agent knows what its previous runs found;
-//! - the current fire and everything after it in this turn.
+//! - the current fire, any other fires that arrived with it (schedules on the
+//!   same minute share one turn), and everything after them in this turn.
 //!
 //! Everything else (the chat around the schedule, other schedules' fires) is
 //! left out of the prompt only. Storage stays lossless, and the fire message
@@ -28,6 +29,7 @@ use crate::builtins::message::{ContentPart, RuntimeMessage, RuntimeMessageRole};
 use crate::builtins::message::{
     MESSAGE_ORIGIN_METADATA_KEY, MessageOrigin, MessageOriginKind, TextContentPart,
 };
+use everruns_contracts::runtime::wake_check::is_check_call;
 use std::ops::Range;
 
 /// How many messages of earlier fires of the same schedule a scheduled run sees.
@@ -69,15 +71,16 @@ pub(crate) fn apply(messages: Vec<RuntimeMessage>) -> Vec<RuntimeMessage> {
     let Some(schedule_id) = fire_schedule_id(&messages[current]) else {
         return messages;
     };
+    let current = together(&messages, current);
+    // Someone wrote next to the fire: their message needs the conversation.
+    if messages[current..].iter().any(|message| {
+        message.role == RuntimeMessageRole::User && fire_schedule_id(message).is_none()
+    }) {
+        return messages;
+    }
     let leading = messages[..current]
         .iter()
-        .take_while(|message| {
-            message.role == RuntimeMessageRole::System
-                || message.metadata.as_ref().is_some_and(|metadata| {
-                    metadata.get(crate::message::PORTABLE_CONTINUITY_METADATA_KEY)
-                        == Some(&serde_json::json!(true))
-                })
-        })
+        .take_while(|message| message.role == RuntimeMessageRole::System || is_continuity(message))
         .count();
 
     let kept = earlier_fires(&messages, leading..current, &schedule_id);
@@ -107,6 +110,28 @@ pub(crate) fn apply(messages: Vec<RuntimeMessage>) -> Vec<RuntimeMessage> {
         "CompactionCapability: scheduled run sees a short model view"
     );
     view
+}
+
+/// The first of the unanswered messages `current` arrived with. Only the calls
+/// of their wake checks may stand between them.
+fn together(messages: &[RuntimeMessage], current: usize) -> usize {
+    let mut first = current;
+    for (index, message) in messages[..current].iter().enumerate().rev() {
+        match message.role {
+            RuntimeMessageRole::User if !is_continuity(message) => first = index,
+            RuntimeMessageRole::ToolResult => {}
+            RuntimeMessageRole::Agent if is_check_call(message) => {}
+            _ => break,
+        }
+    }
+    first
+}
+
+fn is_continuity(message: &RuntimeMessage) -> bool {
+    message.metadata.as_ref().is_some_and(|metadata| {
+        metadata.get(crate::message::PORTABLE_CONTINUITY_METADATA_KEY)
+            == Some(&serde_json::json!(true))
+    })
 }
 
 /// The index ranges of earlier fires of `schedule_id` within `span` to keep,
@@ -201,6 +226,25 @@ mod tests {
     }
 
     #[test]
+    fn fires_that_arrive_together_are_all_shown() {
+        let messages = vec![
+            user("chat"),
+            agent("ok"),
+            fire("s1", "poll one"),
+            fire("s2", "poll two"),
+            agent("checking"),
+        ];
+        let note = format!("poll one|{SCHEDULED_VIEW_NOTE}");
+        assert_eq!(
+            texts(&apply(messages)),
+            vec![note.as_str(), "poll two", "checking"]
+        );
+        // A person's unanswered message keeps the whole conversation.
+        let messages = vec![user("chat"), agent("ok"), user("this?"), fire("s1", "p")];
+        assert_eq!(texts(&apply(messages.clone())), texts(&messages));
+    }
+
+    #[test]
     fn a_fire_sees_the_summary_its_earlier_fires_and_itself() {
         let messages = vec![
             RuntimeMessage::system("[CONVERSATION_SUMMARY]s[/CONVERSATION_SUMMARY]"),
@@ -240,6 +284,7 @@ mod tests {
         let view = apply(vec![
             continuity,
             user("[CONVERSATION_SUMMARY] user quotation"),
+            agent("answered"),
             fire("s1", "poll"),
         ]);
         assert_eq!(view.len(), 2);

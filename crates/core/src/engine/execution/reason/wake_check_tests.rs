@@ -190,7 +190,7 @@ fn a_check_counts_only_for_the_turns_own_newest_message() {
     let message = asking(&check);
     let own = [message.clone()];
     assert!(requested(&own, message.id).is_some());
-    // It joined a turn another message started.
+    // Its turn's message is not in the history.
     assert!(requested(&own, MessageId::new()).is_none());
     // A person wrote meanwhile.
     let answered = [message.clone(), RuntimeMessage::user("hello")];
@@ -206,6 +206,42 @@ fn a_check_counts_only_for_the_turns_own_newest_message() {
         ),
         Step::Woken
     );
+}
+
+#[test]
+fn messages_that_arrive_together_are_each_checked() {
+    let first = asking(&when(json!({"pull_request": "acme/api#1"})));
+    let second = asking(&when(json!({"pull_request": "acme/api#2"})));
+    let now = chrono::Utc::now();
+    let Step::Call(call) = step(
+        &when(json!({"pull_request": "acme/api#1"})),
+        &first,
+        std::slice::from_ref(&second),
+        TOOLS,
+        now,
+    ) else {
+        panic!("a call");
+    };
+    let history = [
+        first.clone(),
+        second.clone(),
+        RuntimeMessage::assistant_with_tools("", vec![call.clone()]),
+        RuntimeMessage::tool_result(
+            call.id,
+            Some(json!({"total_count": 1, "check_runs": [{"status": "in_progress"}]})),
+            None,
+        ),
+    ];
+    let (asked, after) = requested(&history, first.id).expect("both are checked");
+    assert_eq!(asked.len(), 2);
+    assert!(matches!(
+        step(&asked[0].0, asked[0].1, after, TOOLS, now),
+        Step::Found(Found::Quiet(_))
+    ));
+    assert!(matches!(
+        step(&asked[1].0, asked[1].1, after, TOOLS, now),
+        Step::Call(call) if call.arguments["pullNumber"] == 2
+    ));
 }
 
 #[test]

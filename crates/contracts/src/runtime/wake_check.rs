@@ -23,6 +23,19 @@ use super::saved_scripts::ScriptRun;
 /// metadata loses it (`strip_reserved_message_metadata`).
 pub const WAKE_CHECK_METADATA_KEY: &str = "everruns_wake_check";
 
+/// How the id of a check's own tool call starts. Its result is read by the
+/// check, not only by a model, so it is never replaced by a shortened view.
+pub const WAKE_CHECK_CALL_PREFIX: &str = "wake_check_";
+
+/// Whether `message` is the tool call a check made, not an answer of the model.
+pub fn is_check_call(message: &super::message::RuntimeMessage) -> bool {
+    let calls = message.tool_calls();
+    !calls.is_empty()
+        && calls
+            .iter()
+            .all(|call| call.id.starts_with(WAKE_CHECK_CALL_PREFIX))
+}
+
 /// Threshold when the author gives none.
 pub const DEFAULT_WAKE_THRESHOLD: f64 = 0.5;
 

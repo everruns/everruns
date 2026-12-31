@@ -35,6 +35,7 @@
 use std::{io, sync::Arc};
 
 use async_trait::async_trait;
+use everruns_contracts::runtime::wake_check::WAKE_CHECK_CALL_PREFIX;
 use serde_json::{Value, json};
 
 use super::tool_output_persistence::{annotate_truncated_output, persist_output};
@@ -125,6 +126,12 @@ impl AfterToolHook for DistillOutputHook {
         // tool_output_persistence. Distilling their budgeted inline view would
         // fight that design, so leave them alone.
         if tool_def.hints().persist_output == Some(true) {
+            return;
+        }
+
+        // A wake check reads its own call's result as data. A shortened list of
+        // CI checks cannot be read, which would wake the agent on every poll.
+        if tool_call.id.starts_with(WAKE_CHECK_CALL_PREFIX) {
             return;
         }
 
@@ -756,6 +763,26 @@ mod tests {
         // Untouched: exec/sandbox path is handled by budget + persistence.
         assert!(result.result.as_ref().unwrap().get("distilled").is_none());
         assert!(store.content("/outputs/call_123.stdout").is_none());
+    }
+
+    #[tokio::test]
+    async fn test_hook_leaves_a_wake_checks_result_whole() {
+        let store = Arc::new(MockFileStore::default());
+        let mut call = tool_call();
+        call.id = format!("{WAKE_CHECK_CALL_PREFIX}1");
+        let mut result = big_result();
+        let original = result.result.clone();
+
+        DistillOutputHook
+            .after_exec(
+                &call,
+                &mcp_tool_def(false),
+                &mut result,
+                &ctx_with_store(store),
+            )
+            .await;
+
+        assert_eq!(result.result, original);
     }
 
     #[tokio::test]
