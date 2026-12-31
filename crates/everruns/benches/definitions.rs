@@ -18,7 +18,10 @@
 //!   revision is never cached (a one-revision cache over two agents), which
 //!   adds the authority read and the cache churn.
 //! - Warm compares turns of a defined agent with turns of the same agent
-//!   registered as code, in alternating rounds so drift hits both.
+//!   registered as code. The paths take turns one session at a time and the
+//!   medians are compared: with blocks of 100 turns and means, one slow
+//!   second of a shared CI machine landed on a single path and failed the
+//!   budget (warm measured slower than cold).
 //! - `cargo test` runs a smoke with the same budgets; `cargo bench` more
 //!   sessions.
 //!
@@ -40,11 +43,10 @@ const COLD_HYDRATION_BUDGET_SMOKE: Duration = Duration::from_millis(5);
 /// registered agent's turn.
 const COLD_TURN_OVERHEAD_SHARE: f64 = 0.25;
 /// Extra time per turn of a cached revision, as a share of a registered
-/// agent's turn. The expected value is a lookup; the margin is noise.
+/// agent's turn. The expected value is a lookup; the margin is noise. An
+/// uncached revision costs about 6%, so this catches a cache that stopped
+/// working, in the smoke too.
 const WARM_TURN_OVERHEAD_SHARE: f64 = 0.03;
-/// The smoke runs 100 unoptimized turns per round, where run-to-run noise
-/// alone reaches 3%; it only catches a warm path that stopped being a lookup.
-const WARM_TURN_OVERHEAD_SHARE_SMOKE: f64 = 0.10;
 
 fn args() -> (bool, usize) {
     let mut smoke = true;
@@ -97,22 +99,21 @@ fn hydrate(definition: &AgentDefinition) -> Result<Hydrated, everruns::AgentLoop
     })
 }
 
-async fn turns(
-    engine: &Engine,
-    sessions: usize,
-    mut create: impl FnMut(SessionId) -> AgentBuild,
-) -> Duration {
+/// One new session and its one turn.
+async fn turn(engine: &Engine, build: &AgentBuild) -> Duration {
     let started = Instant::now();
-    for _ in 0..sessions {
-        let id = SessionId::new();
-        let session = engine
-            .create_registered(id, &create(id))
-            .await
-            .expect("create session");
-        let turn = session.send_and_wait("hi").await.expect("turn");
-        assert!(turn.success, "{turn:?}");
-    }
-    started.elapsed() / sessions as u32
+    let session = engine
+        .create_registered(SessionId::new(), build)
+        .await
+        .expect("create session");
+    let turn = session.send_and_wait("hi").await.expect("turn");
+    assert!(turn.success, "{turn:?}");
+    started.elapsed()
+}
+
+fn median(mut samples: Vec<Duration>) -> Duration {
+    samples.sort_unstable();
+    samples[samples.len() / 2]
 }
 
 fn main() {
@@ -163,27 +164,32 @@ fn main() {
         for definition in &pair {
             cold_engine.publish_definition(definition).await.unwrap();
         }
+        // Session `n` of path 0 (registered), 1 (warm) or 2 (cold).
+        let sample = async |path: usize, n: usize| match path {
+            0 => turn(&registered_engine, &registered_build).await,
+            1 => turn(&warm_engine, &support.build).await,
+            _ => turn(&cold_engine, &pair[n % 2].build).await,
+        };
         // Warm up lazy statics on every path.
-        turns(&registered_engine, 5, |_| registered_build.clone()).await;
-        turns(&warm_engine, 5, |_| support.build.clone()).await;
-        let (mut registered, mut warm, mut cold) = (Duration::ZERO, Duration::ZERO, Duration::ZERO);
-        let round = sessions / 3;
-        for _ in 0..3 {
-            registered += turns(&registered_engine, round, |_| registered_build.clone()).await;
-            warm += turns(&warm_engine, round, |_| support.build.clone()).await;
-            let mut flip = false;
-            cold += turns(&cold_engine, round, |_| {
-                flip = !flip;
-                pair[flip as usize].build.clone()
-            })
-            .await;
+        for n in 0..5 {
+            for path in 0..3 {
+                sample(path, n).await;
+            }
         }
-        (registered / 3, warm / 3, cold / 3)
+        let mut samples = [Vec::new(), Vec::new(), Vec::new()];
+        for n in 0..sessions {
+            // Rotate who goes first, so no path always follows the same one.
+            for step in 0..3 {
+                let path = (n + step) % 3;
+                samples[path].push(sample(path, n).await);
+            }
+        }
+        samples.map(median).into()
     });
 
     let micros = |d: Duration| d.as_secs_f64() * 1e6;
     println!(
-        "definitions ({}): {sessions} sessions per path, one llmsim turn each",
+        "definitions ({}): {sessions} sessions per path, one llmsim turn each, medians",
         if smoke { "smoke" } else { "full" }
     );
     println!(
@@ -217,17 +223,12 @@ fn main() {
     } else {
         COLD_HYDRATION_BUDGET
     };
-    let warm_share = if smoke {
-        WARM_TURN_OVERHEAD_SHARE_SMOKE
-    } else {
-        WARM_TURN_OVERHEAD_SHARE
-    };
     assert!(
         hydration <= hydration_budget,
         "hydration {hydration:?}, budget {hydration_budget:?}"
     );
     assert!(
-        warm_overhead.as_secs_f64() <= registered.as_secs_f64() * warm_share,
+        warm_overhead.as_secs_f64() <= registered.as_secs_f64() * WARM_TURN_OVERHEAD_SHARE,
         "warm overhead {warm_overhead:?} over a {registered:?} turn"
     );
     assert!(
