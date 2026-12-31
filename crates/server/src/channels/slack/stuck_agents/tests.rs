@@ -278,6 +278,21 @@ impl Run {
         handle(&self.slack.state, 1, channel, Some(ROOM), value, clicker).await
     }
 
+    /// The turn a click started runs as the agent. As the person who clicked
+    /// it would lose the agent's own connections.
+    async fn works_as_itself(&self, session: SessionId) {
+        let who: (Option<Uuid>, Option<Uuid>, Option<Uuid>) = sqlx::query_as(
+            "SELECT actor_id, management_user_id, responder_agent_id FROM runtime_invocations \
+             WHERE session_id = $1 ORDER BY input_message_id DESC LIMIT 1",
+        )
+        .bind(session.uuid())
+        .fetch_one(self.slack.db.pool())
+        .await
+        .unwrap();
+        assert_eq!((who.0, who.1), (None, None));
+        assert!(who.2.is_some());
+    }
+
     async fn messages(&self, session: SessionId) -> Vec<String> {
         crate::domains::sessions::events::list(
             &self.slack.db,
@@ -481,6 +496,7 @@ async fn a_stop_is_posted_and_continue_asks_the_agent_that_gave_out_the_work() {
     let told = run.messages(run.root).await;
     assert!(told.last().unwrap().contains(&run.helper.to_string()));
     assert!(run.messages(run.helper).await.is_empty());
+    run.works_as_itself(run.root).await;
 }
 
 #[tokio::test]
@@ -569,6 +585,7 @@ async fn stop_and_try_again_starts_the_silent_run_again() {
             .unwrap()
             .contains("Nothing happened for a long time")
     );
+    run.works_as_itself(run.helper).await;
 }
 
 #[tokio::test]

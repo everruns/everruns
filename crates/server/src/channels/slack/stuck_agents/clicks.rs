@@ -4,21 +4,24 @@
 //! the action fails, so two people pressing at once start one action. Allowing
 //! or refusing follows the same rules as a permission card
 //! (`permission_cards::answer`); Continue and Stop run as the Everruns user
-//! linked to the Slack account, with that user's rights.
-
-use std::sync::Arc;
+//! linked to the Slack account, with that user's rights, but the work goes on
+//! as the agent (`tell`).
 
 use everruns_contracts::typed_id::SessionId;
-use serde_json::Value;
+use everruns_core::message::{MessageOrigin, MessageOriginKind};
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::message::{self, Press, PressKind, Stop};
 use super::{PERMISSION, SILENT, STOPPED};
 use crate::channels::slack::events::SlackState;
 use crate::channels::slack::permission_cards::{PermissionBinding, answer, said};
-use crate::domains::common::{Command, CommandError, CommandErrorKind, Ctx};
-use crate::domains::messages::commands::CreateMessage;
-use crate::domains::messages::types::InputMessage;
+use crate::domains::common::{Command, CommandError, CommandErrorKind, Ctx, classify_anyhow};
+use crate::domains::messages::CreateMessageContext;
+use crate::domains::messages::queries::message_service;
+use crate::domains::messages::types::{CreateMessageRequest, InputMessage, MessageRole};
+use crate::domains::roles::steer;
+use crate::domains::sessions::SESSION_MANAGE;
 use crate::domains::sessions::commands::CancelSession;
 use crate::storage::StuckNoticeRow;
 
@@ -206,24 +209,73 @@ async fn restart(ctx: &Ctx, session: SessionId) -> Result<(), CommandError> {
     .await
 }
 
+/// Send `text` to `session` as a notice of the platform, after checking that
+/// the person who clicked may give this agent work.
+///
+/// Decision: the turn it starts is the agent's own, not the clicker's. A turn
+/// that runs as a person uses that person's connections only, so an agent
+/// started again as whoever clicked would lose its own sign-ins (GitHub, a
+/// sandbox provider) halfway through its work.
+///
+/// THREAT[TM-AUTHZ]: a platform message skips the checks of a person's
+/// message, so the right to manage chats and the agent's roles are checked
+/// here, against the clicker.
 async fn tell(ctx: &Ctx, session: SessionId, text: String) -> Result<(), CommandError> {
-    CreateMessage {
-        session_id: session.to_string(),
-        message: InputMessage {
-            role: crate::api::messages::MessageRole::User,
-            content: vec![everruns_core::InputContentPart::text(text)],
-        },
-        addressed_participant_id: None,
-        controls: None,
-        metadata: None,
-        tags: None,
-        external_actor: None,
-        request_id: None,
-        client_message_id: None,
+    let caller = &ctx.caller;
+    SESSION_MANAGE
+        .evaluate_with(ctx.permission_resolver.as_ref(), caller)
+        .map_err(|e| CommandError::forbidden(e.message))?;
+    let row = ctx
+        .db
+        .get_session(caller.org_id, session)
+        .await?
+        .ok_or_else(|| CommandError::not_found("This work was deleted."))?;
+    let harness_id = row
+        .harness_id
+        .ok_or_else(|| CommandError::conflict("This work cannot be started again."))?;
+    let agent_id = row.agent_id.map(|id| id.uuid());
+    if let (Some(agent), Some(user)) = (agent_id, caller.user_id)
+        && steer::uses_roles(&ctx.db, agent).await?
+    {
+        let speaker = ctx.db.default_actor(caller.org_id, user).await?.id;
+        if let Some(refused) = steer::refusal(&ctx.db, caller.org_id, agent, Some(speaker)).await? {
+            return Err(CommandError::forbidden(refused));
+        }
     }
-    .run(ctx)
-    .await
-    .map(|_| ())
+    let origin = MessageOrigin::new(MessageOriginKind::System);
+    message_service(ctx)?
+        .create_with_origin(
+            CreateMessageContext {
+                runtime_subject_principal_id: None,
+                org_id: caller.org_id,
+                user_id: None,
+                harness_id: harness_id.uuid(),
+                agent_id,
+                session_id: session.uuid(),
+                event_metadata: Some(json!({
+                    "type": "stuck_agent_notice",
+                    "operator_user_id": caller.user_id,
+                })),
+                request_id: None,
+            },
+            CreateMessageRequest {
+                message: InputMessage {
+                    role: MessageRole::User,
+                    content: vec![everruns_core::InputContentPart::text(text)],
+                },
+                addressed_participant_id: None,
+                controls: None,
+                metadata: None,
+                tags: None,
+                external_actor: None,
+                client_message_id: None,
+            },
+            origin,
+            None,
+        )
+        .await
+        .map_err(classify_anyhow)?;
+    Ok(())
 }
 
 fn failed(error: anyhow::Error) -> String {

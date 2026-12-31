@@ -64,8 +64,11 @@ says that a permission is needed, without saying what for.
 ## Who may press
 
 - **Allow and Don't allow** follow the rules of a Slack permission card.
-- **Continue** and **Stop and try again** run as the Everruns user linked to the
-  Slack account, with that user's rights.
+- **Continue** and **Stop and try again** need a Slack account linked to an
+  Everruns user who may manage chats and give this agent work. The work then
+  goes on as the agent, not as that person: a turn that runs as a person uses
+  only that person's connections, so the agent would lose its own GitHub or
+  sandbox sign-in halfway.
 - Continue on a helper is a message to the agent that handed out the work, not
   to the helper: that agent holds the thread and has to know that it goes on.
 

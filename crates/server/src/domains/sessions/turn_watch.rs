@@ -60,12 +60,11 @@ impl TurnWatchListener {
     }
 }
 
-/// What `event_type` says a turn is doing, why it stopped, and when to look.
-fn reading(
-    event_type: &str,
-    data: &Value,
-    at: DateTime<Utc>,
-) -> Option<(&'static str, Option<Value>, Option<DateTime<Utc>>)> {
+/// What a turn is doing, why it stopped, and when to look.
+type Reading = (&'static str, Option<Value>, Option<DateTime<Utc>>);
+
+/// What `event_type` says about its turn.
+fn reading(event_type: &str, data: &Value, at: DateTime<Utc>) -> Option<Reading> {
     Some(match event_type {
         TURN_STARTED => ("running", None, Some(at + silent_after())),
         TOOL_CALL_REQUESTED => ("waiting", None, Some(at)),
