@@ -360,7 +360,7 @@ async fn no_token_reaches_another_orgs_session() {
         s.cp.signer
             .token(ORG, "dp-local", "sessions:write", -10)
             .unwrap();
-    let forged = everruns_agentd_testkit::signer::Signer::new("cp-key-1")
+    let forged = everruns_agentd_testkit::signer::Signer::new("dpk_cp-key-1")
         .unwrap()
         .token(ORG, "dp-local", "admin", 600)
         .unwrap();

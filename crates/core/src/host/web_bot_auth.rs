@@ -30,9 +30,9 @@
 //!   its own signature; Everruns does not overwrite a user's RFC 9421
 //!   signature for an API that expects one.
 
+use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
-use ed25519_dalek::{Signer, SigningKey};
 use sha2::{Digest, Sha256};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -81,9 +81,9 @@ pub struct SignedDirectory {
 /// Platform Web Bot Auth signer and key directory.
 pub struct WebBotAuth {
     /// The key that signs requests.
-    signing: SigningKey,
+    signing: Ed25519KeyPair,
     /// Keys published alongside the signing key during a rotation.
-    published: Vec<SigningKey>,
+    published: Vec<Ed25519KeyPair>,
     /// `Signature-Agent` value, already a serialized sf-string.
     signature_agent: String,
     validity: Duration,
@@ -127,11 +127,11 @@ impl WebBotAuth {
     ) -> Result<Self, WebBotAuthError> {
         for seed in seeds {
             let key = signing_key_from_seed(seed)?;
-            if key.verifying_key() != self.signing.verifying_key()
+            if key.public_key().as_ref() != self.signing.public_key().as_ref()
                 && !self
                     .published
                     .iter()
-                    .any(|known| known.verifying_key() == key.verifying_key())
+                    .any(|known| known.public_key().as_ref() == key.public_key().as_ref())
             {
                 self.published.push(key);
             }
@@ -284,7 +284,7 @@ impl WebBotAuth {
     }
 
     fn directory_with(&self, authority: &str, created: u64, expires: u64) -> SignedDirectory {
-        let keys: Vec<&SigningKey> = std::iter::once(&self.signing)
+        let keys: Vec<&Ed25519KeyPair> = std::iter::once(&self.signing)
             .chain(self.published.iter())
             .collect();
         let body = directory_body(&keys);
@@ -324,18 +324,18 @@ impl WebBotAuth {
         "{\"keys\":[]}"
     }
 
-    fn sign(&self, key: &SigningKey, base: &str) -> String {
+    fn sign(&self, key: &Ed25519KeyPair, base: &str) -> String {
         // RFC 8941 byte sequences are standard base64 with padding.
-        STANDARD.encode(key.sign(base.as_bytes()).to_bytes())
+        STANDARD.encode(key.sign(base.as_bytes()))
     }
 }
 
-fn signing_key_from_seed(seed: &str) -> Result<SigningKey, WebBotAuthError> {
+fn signing_key_from_seed(seed: &str) -> Result<Ed25519KeyPair, WebBotAuthError> {
     let bytes = URL_SAFE_NO_PAD
         .decode(seed.trim_end_matches('='))
         .map_err(|_| WebBotAuthError::InvalidSeed)?;
     let seed: [u8; 32] = bytes.try_into().map_err(|_| WebBotAuthError::InvalidSeed)?;
-    Ok(SigningKey::from_bytes(&seed))
+    Ed25519KeyPair::from_seed_unchecked(&seed).map_err(|_| WebBotAuthError::InvalidSeed)
 }
 
 /// Serialize the agent URL as an sf-string, origin only.
@@ -361,12 +361,12 @@ fn authority(url: &url::Url) -> Result<String, WebBotAuthError> {
     })
 }
 
-fn public_x(key: &SigningKey) -> String {
-    URL_SAFE_NO_PAD.encode(key.verifying_key().as_bytes())
+fn public_x(key: &Ed25519KeyPair) -> String {
+    URL_SAFE_NO_PAD.encode(key.public_key())
 }
 
 /// RFC 7638 / RFC 8037 appendix A.3 thumbprint of an Ed25519 key.
-fn jwk_thumbprint(key: &SigningKey) -> String {
+fn jwk_thumbprint(key: &Ed25519KeyPair) -> String {
     let canonical = format!(
         "{{\"crv\":\"Ed25519\",\"kty\":\"OKP\",\"x\":\"{}\"}}",
         public_x(key)
@@ -374,7 +374,7 @@ fn jwk_thumbprint(key: &SigningKey) -> String {
     URL_SAFE_NO_PAD.encode(Sha256::digest(canonical.as_bytes()))
 }
 
-fn directory_body(keys: &[&SigningKey]) -> String {
+fn directory_body(keys: &[&Ed25519KeyPair]) -> String {
     let entries: Vec<String> = keys
         .iter()
         .map(|key| {

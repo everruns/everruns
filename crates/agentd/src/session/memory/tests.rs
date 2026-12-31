@@ -43,7 +43,7 @@ mod files_server {
     use everruns_core::mcp::injected_server::{
         InjectedCapabilityService, VerifiedSession, handle_injected_request,
     };
-    use everruns_core::mcp::session_token::{SessionTokenSigner, SessionTokenVerifier};
+    use everruns_core::mcp::session_token::SessionTokenVerifier;
     use everruns_core::session_files::SessionFileSystem;
     use everruns_core::tool_context::ToolContext;
     use everruns_core::tools::Tool;
@@ -237,15 +237,13 @@ mod files_server {
 
     fn setup() -> (Arc<Files>, Arc<ControlPlane>, Arc<Executor>) {
         let files = Arc::new(Files::default());
-        let signer = SessionTokenSigner::from_pkcs8(
-            everruns_contracts::dataplane_seal::SESSION_TOKEN_ISSUER,
-            &everruns_contracts::dataplane_seal::session_token_pkcs8(&KEY),
-        )
-        .unwrap();
         let cp = Arc::new(ControlPlane {
             service: Service(files.clone(), definition()),
-            verifier: SessionTokenVerifier::from_jwks(&signer.jwks(), vec![signer.issuer().into()])
-                .unwrap(),
+            verifier: SessionTokenVerifier::from_secret(
+                everruns_contracts::dataplane_seal::SESSION_TOKEN_ISSUER,
+                &everruns_contracts::dataplane_seal::session_token_secret(&KEY),
+            )
+            .unwrap(),
             bearers: Mutex::default(),
         });
         let executor = Arc::new(Executor {

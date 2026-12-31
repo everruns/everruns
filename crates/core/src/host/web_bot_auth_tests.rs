@@ -1,5 +1,5 @@
 use super::*;
-use ed25519_dalek::{Signature, Verifier};
+use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
 
 /// Ed25519 test key from RFC 9421 appendix B.1.4, used by every Web Bot Auth
 /// test vector. Test keys must never be used in production (draft 6.8).
@@ -20,11 +20,9 @@ fn header<'a>(headers: &'a SignatureHeaders, name: &str) -> &'a str {
 
 fn verify(base: &str, signature_b64: &str) {
     let bytes = STANDARD.decode(signature_b64).expect("standard base64");
-    let signature = Signature::from_slice(&bytes).unwrap();
-    signing_key_from_seed(TEST_SEED)
-        .unwrap()
-        .verifying_key()
-        .verify(base.as_bytes(), &signature)
+    let key = signing_key_from_seed(TEST_SEED).unwrap();
+    UnparsedPublicKey::new(&ED25519, key.public_key())
+        .verify(base.as_bytes(), &bytes)
         .expect("signature verifies");
 }
 

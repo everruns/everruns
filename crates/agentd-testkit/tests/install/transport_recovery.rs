@@ -275,7 +275,7 @@ async fn cli_tls_keeps_api_key_and_jwks_auth_and_rejects_wrong_trust_and_scope()
         .signer
         .token("install", "dp-local", "admin", -60)
         .unwrap();
-    let impostor = everruns_agentd_testkit::signer::Signer::new("cp-key-1")
+    let impostor = everruns_agentd_testkit::signer::Signer::new("dpk_cp-key-1")
         .unwrap()
         .token("install", "dp-local", "admin", 600)
         .unwrap();

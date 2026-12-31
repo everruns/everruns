@@ -121,7 +121,7 @@ async fn post(
 }
 
 fn signer(key: &seal::Key) -> SessionTokenSigner {
-    SessionTokenSigner::from_pkcs8(seal::SESSION_TOKEN_ISSUER, &seal::session_token_pkcs8(key))
+    SessionTokenSigner::from_secret(seal::SESSION_TOKEN_ISSUER, &seal::session_token_secret(key))
         .unwrap()
 }
 
@@ -130,8 +130,12 @@ async fn hosted_endpoint_verifies_the_organization_owners_key_even_without_a_kid
     let f = fixture().await;
     // Exercise production startup wiring: no opt-in verifier can bypass the
     // placement-bound provider installed by from_env.
-    let state =
-        everruns_server::injected::from_env(f.cp.db.clone(), None, "http://localhost/api").await;
+    let state = everruns_server::injected::from_env(
+        f.cp.db.clone(),
+        Some(Arc::new(f.cp.encryption().unwrap().clone())),
+        "http://localhost/api",
+    )
+    .await;
     let definition = state
         .definitions()
         .into_iter()
@@ -155,36 +159,40 @@ async fn hosted_endpoint_verifies_the_organization_owners_key_even_without_a_kid
     let claims = jsonwebtoken::dangerous::insecure_decode::<SessionTokenClaims>(&forged)
         .unwrap()
         .claims;
+    // A node of the previous version signs with the derived Ed25519 key.
+    let previous = SessionTokenSigner::from_pkcs8(
+        seal::SESSION_TOKEN_ISSUER,
+        &seal::session_token_pkcs8(&f.keys[0]),
+    )
+    .unwrap();
+    let kid_b = jsonwebtoken::decode_header(&correct_b).unwrap().kid;
+    let secret_a =
+        jsonwebtoken::EncodingKey::from_secret(&seal::session_token_secret(&f.keys[0])).unwrap();
     let mut tokens = vec![
+        (
+            previous.sign(&request, Some(org_public(2))).unwrap(),
+            StatusCode::OK,
+        ),
+        (
+            previous.sign(&request, Some(org_public(3))).unwrap(),
+            StatusCode::UNAUTHORIZED,
+        ),
         (correct_a, StatusCode::OK),
         (correct_b, StatusCode::OK),
         (forged, StatusCode::UNAUTHORIZED),
     ];
-    let mut no_kid = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::EdDSA);
+    let mut no_kid = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256);
     no_kid.typ = Some(SESSION_TOKEN_TYP.into());
     tokens.push((
-        jsonwebtoken::encode(
-            &no_kid,
-            &claims_a,
-            &jsonwebtoken::EncodingKey::from_ed_der(a.pkcs8()),
-        )
-        .unwrap(),
+        jsonwebtoken::encode(&no_kid, &claims_a, &secret_a).unwrap(),
         StatusCode::OK,
     ));
-    for kid in [
-        None,
-        b.jwks()["keys"][0]["kid"].as_str().map(str::to_string),
-    ] {
-        let mut header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::EdDSA);
+    for kid in [None, kid_b] {
+        let mut header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256);
         header.typ = Some(SESSION_TOKEN_TYP.into());
         header.kid = kid;
         tokens.push((
-            jsonwebtoken::encode(
-                &header,
-                &claims,
-                &jsonwebtoken::EncodingKey::from_ed_der(a.pkcs8()),
-            )
-            .unwrap(),
+            jsonwebtoken::encode(&header, &claims, &secret_a).unwrap(),
             StatusCode::UNAUTHORIZED,
         ));
     }

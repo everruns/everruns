@@ -158,7 +158,7 @@ impl FakeCp {
                 exchanges: AtomicUsize::new(0),
                 api_calls: AtomicUsize::new(0),
             }),
-            signer: Arc::new(crate::signer::Signer::new("cp-key-1")?),
+            signer: Arc::new(crate::signer::Signer::new("dpk_cp-key-1")?),
         };
         let app = Router::new()
             .route("/dp/v1/tenants/{org}/allowances", post(allowance))
