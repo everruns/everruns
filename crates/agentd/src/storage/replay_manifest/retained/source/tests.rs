@@ -42,3 +42,5 @@ async fn cancelled_preparation_wakes_a_pending_blocking_wal_reader() {
         }
     }
 }
+
+mod workspace;

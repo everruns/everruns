@@ -55,14 +55,51 @@ pub(crate) async fn transport_test_actors(root: &std::path::Path) -> (CustodyOwn
 }
 
 mod profile;
+pub use catalog::BackupReceipt as NativeBackupReceipt;
 pub use catalog::Phase as NativeIntentPhase;
 pub use checkpoints::ArchiveCadence;
 pub use profile::{
-    NativeActivation, NativeHandoff, NativePrepared, NativePrimary, NativeRecovery, NativeSeeded,
-    NativeStatus,
+    NativeActivation, NativeBackup, NativeHandoff, NativePrepared, NativePrimary, NativeRecovery,
+    NativeSeeded, NativeStatus, StockMigrationReceipt, StockRecoveryReceipt,
 };
 
+// Explicit quiesced stock migration; never selected by opening a legacy store.
+mod migration_clone;
+
+#[cfg(test)]
+mod migration_seal;
+
+mod backup_guard;
+mod backup_read;
+pub use backup_read::NativeBackupReader;
+mod legacy_source;
+mod migration_metadata;
+mod migration_stage;
+
+// Shared bounded capacity query; not a migration/activation capability.
+pub(crate) fn migration_checkpoint_free(file: &std::fs::File) -> anyhow::Result<u64> {
+    filesystem::free_bytes(file)
+}
+
+mod migration_journal;
 #[cfg(unix)]
 pub(in crate::storage) fn require_archive_filesystem(file: &std::fs::File) -> anyhow::Result<()> {
     filesystem::require_native(file)
 }
+
+mod migration_history;
+mod migration_history_header;
+
+#[cfg(test)]
+pub(crate) struct TestBackupLease(backup_guard::Lease);
+#[cfg(test)]
+impl TestBackupLease {
+    pub(crate) fn open(path: &std::path::Path, backup: bool) -> anyhow::Result<Option<Self>> {
+        backup_guard::Lease::open(path, backup).map(|lease| lease.map(Self))
+    }
+    pub(crate) fn stamp(&self) -> anyhow::Result<[u8; 16]> {
+        self.0.stamp()
+    }
+}
+#[cfg(test)]
+pub(crate) use legacy_source::tests::historical::fixture as historical_stock_fixture;

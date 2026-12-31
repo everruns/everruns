@@ -391,3 +391,28 @@ async fn applied_base_covers_legacy_refs_and_resolves_shared_runtime_definitions
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn applied_failure_reports_only_fixed_class_and_numeric_index() {
+    let (store, copy, _) = base(false, false).await;
+    let entries = [row(1, Command::FeedAcked { through: (0, 0) })];
+    store
+        .put_log(0, 0, 1, 1, serde_json::to_vec(&entries).unwrap())
+        .await
+        .unwrap();
+    let mut limits = read_budget();
+    limits.replay.entries = 0;
+    let error = observe_applied(&store, 0, &copy, tip(1), limits)
+        .await
+        .err()
+        .unwrap();
+    let diagnostic = error
+        .downcast_ref::<SourceFailure>()
+        .expect("typed sanitized failure must survive decoder");
+    assert_eq!(diagnostic.class(), "budget");
+    assert_eq!(diagnostic.index(), 1);
+    assert_eq!(
+        error.to_string(),
+        "retained applied source failed (budget) at_index=1"
+    );
+}

@@ -163,6 +163,7 @@ impl Gate {
             if expired {
                 self.reap_closed_intents(&scope, &mut budget)?;
             }
+            self.reap_legacy_history(&scope, 512)?;
         }
         Ok(done)
     }

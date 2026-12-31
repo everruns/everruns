@@ -31,6 +31,17 @@ unchanged. Selection and fallback regression tests live in
 [`scripts/test-pre-push-rust.sh`](../../scripts/test-pre-push-rust.sh) and the
 [`pre-push context test`](../../scripts/test-pre-push-context.sh).
 
+## Native migration filesystem fixtures
+
+Positive native migration tests require same-volume reflink semantics. Existing
+agentd affected tests and the main `llm-core` unit leg use a disposable 8 GiB sparse
+XFS image, with no extra job or larger runner. The helper verifies mount UUID and
+loop-image association before unmounting, resets TMPDIR for subsequent actions,
+and refuses a foreign or changed mount. Its control-path tests use fake tools;
+only the actual Linux CI run proves the positive storage behavior. Unsupported
+filesystems still exercise primitive refusal without weakening the positive
+migration assertions.
+
 ## Validation policy
 
 Pull requests run formatting, linting, repository guards, affected workspace tests,

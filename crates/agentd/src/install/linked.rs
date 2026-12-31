@@ -58,6 +58,7 @@ pub struct Linked {
     /// The linked plane's configured JWKS and accepted data-plane identities.
     pub tokens: Arc<crate::org_token::OrgTokens>,
     executor: Arc<crate::executor::Executor>,
+    migration_checkpoint: Option<tokio::sync::oneshot::Receiver<Arc<crate::node::Node>>>,
     tasks: Vec<tokio::task::JoinHandle<anyhow::Result<()>>>,
 }
 
@@ -71,6 +72,20 @@ impl Linked {
     /// Let running turns hand off, then stop the node.
     pub async fn shutdown(&mut self) {
         crate::install::single_node::drain(&self.executor).await;
+        if let Some(receiver) = self.migration_checkpoint.take() {
+            match tokio::time::timeout(std::time::Duration::from_secs(5), receiver).await {
+                Ok(Ok(node)) => {
+                    if node.checkpoint_legacy_migration().await.is_err() {
+                        tracing::error!(
+                            "legacy migration checkpoint failed; migration must remain blocked"
+                        );
+                    }
+                }
+                _ => tracing::error!(
+                    "legacy migration node unavailable; migration must remain blocked"
+                ),
+            }
+        }
         for task in &self.tasks {
             task.abort();
         }
@@ -90,6 +105,15 @@ pub use crate::install::single_node::node_listener;
 
 /// Start the node, the executor and the edge.
 pub async fn start(cfg: LinkedConfig, host: Arc<dyn Host>) -> anyhow::Result<Linked> {
+    let prepare_migration = match std::env::var("AGENTD_PREPARE_NATIVE_MIGRATION")
+        .ok()
+        .as_deref()
+    {
+        None | Some("0") => false,
+        Some("1") => true,
+        _ => anyhow::bail!("AGENTD_PREPARE_NATIVE_MIGRATION must be 0 or 1"),
+    };
+    let (migration_tx, migration_rx) = tokio::sync::oneshot::channel();
     std::fs::create_dir_all(&cfg.data)?;
     let control_plane = format!(
         "{}{}",
@@ -155,7 +179,12 @@ pub async fn start(cfg: LinkedConfig, host: Arc<dyn Host>) -> anyhow::Result<Lin
             node_listener,
             false,
             node_gateway,
-            move |gateway| crate::serve::install_on_node(gateway, install_store),
+            move |gateway, node| {
+                if prepare_migration {
+                    let _ = migration_tx.send(node);
+                }
+                crate::serve::install_on_node(gateway, install_store)
+            },
         )
         .await
     }));
@@ -167,6 +196,7 @@ pub async fn start(cfg: LinkedConfig, host: Arc<dyn Host>) -> anyhow::Result<Lin
         gateway,
         tokens,
         executor,
+        migration_checkpoint: prepare_migration.then_some(migration_rx),
         tasks,
     })
 }

@@ -222,6 +222,7 @@ pub struct Store {
 pub use crate::storage::archive_write::ArchiveEncoding;
 
 mod cache;
+mod file_lists;
 pub use cache::ByteCache;
 
 impl std::fmt::Debug for Store {
@@ -336,7 +337,7 @@ impl Store {
     /// `native-v1+file:///new-private-dir` profile adds native recovery custody.
     pub fn open(url: &str) -> anyhow::Result<Self> {
         #[cfg(unix)]
-        if url.starts_with("native-v1+") {
+        if url.starts_with("native-v1+") || url.starts_with("native-v2+") {
             return crate::NativePrimary::open_or_initialize(url)?.view();
         }
         let parsed = url::Url::parse(url)?;
@@ -443,36 +444,8 @@ impl Store {
         &self,
         list: &crate::files::ListRef,
     ) -> anyhow::Result<crate::files::StoredList> {
-        use sha2::Digest;
         let bytes = self.get(self.key(&list.key)).await?;
-        let fault = |why: String| {
-            anyhow::Error::new(ListFault(format!("workspace list {}: {why}", list.key)))
-        };
-        if hex::encode(sha2::Sha256::digest(&bytes)) != list.sha256 {
-            return Err(fault("failed SHA-256 verification".into()));
-        }
-        // Lists stored before they held replies are a bare entry map.
-        let stored = serde_json::from_slice::<crate::files::StoredList>(&bytes)
-            .or_else(|_| {
-                serde_json::from_slice(&bytes).map(|entries| crate::files::StoredList {
-                    entries,
-                    ops: Default::default(),
-                })
-            })
-            .map_err(|e| fault(e.to_string()))?;
-        if stored.entries.len() != list.count {
-            return Err(fault(format!(
-                "holds {} entries, not {}",
-                stored.entries.len(),
-                list.count
-            )));
-        }
-        if list.last_op.is_some()
-            && stored.ops.back().map(|(op, _)| op.as_str()) != list.last_op.as_deref()
-        {
-            return Err(fault("latest reply does not match".into()));
-        }
-        Ok(stored)
+        file_lists::decode(list, &bytes)
     }
 
     /// One part of `session`'s model-call prompts stored as an object of its

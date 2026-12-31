@@ -27,7 +27,20 @@ impl Gate {
                     .try_into()
                     .map_err(|_| anyhow::anyhow!("invalid native handoff source"))?;
                 anyhow::ensure!(old[..4] == scope[..4], "native handoff shard differs");
+                let has_points: bool = self.db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='recovery_points')", [], |r| r.get(0))?;
+                let selected_at_ms = if has_points {
+                    self.db
+                        .query_row(
+                            "SELECT at_ms FROM recovery_points WHERE owner=?1",
+                            params![&owner],
+                            |r| r.get(0),
+                        )
+                        .optional()?
+                } else {
+                    None
+                };
                 Some(NativeHandoff {
+                    selected_at_ms,
                     owner: Uuid::from_slice(&owner)?,
                     previous_incarnation: u64::from_le_bytes(old[4..].try_into()?),
                     incarnation,

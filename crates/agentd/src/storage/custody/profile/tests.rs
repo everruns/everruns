@@ -1,4 +1,6 @@
 //! Public opt-in API with the real Node/HTTP/rebuild paths, synthetic only.
+mod cold;
+mod stock_recovery;
 use super::*;
 use crate::store::ArchiveEncoding;
 use axum::{body::Body, http::Request};
@@ -324,4 +326,51 @@ fn encoded_native_file_uri_uses_exactly_one_private_namespace() {
         .map(|entry| entry.unwrap().file_name())
         .collect();
     assert_eq!(names, vec![std::ffi::OsString::from(name)]);
+}
+
+#[tokio::test]
+async fn v2_backup_contract_is_explicit_and_cannot_be_opened_as_v1_or_initialized_by_config_flip() {
+    let parent = tempfile::tempdir().unwrap();
+    let root = parent.path().join("prepared");
+    let v2 = format!(
+        "native-v2+{}",
+        url::Url::from_directory_path(&root).unwrap()
+    );
+    assert!(Store::open(&v2).is_err());
+    assert!(!root.exists());
+    let primary = NativePrimary::initialize_empty(&v2).unwrap();
+    assert!(Store::open(&v2).is_ok());
+    assert!(NativePrimary::open(&uri(&root)).is_err());
+    assert!(
+        object_store::parse_url_opts(
+            &url::Url::parse(&v2).unwrap(),
+            std::iter::empty::<(String, String)>()
+        )
+        .is_err(),
+        "old generic URI parser must reject v2 rather than silently open it as legacy"
+    );
+    let output = private_dir();
+    let capture = primary
+        .capture_backup(output.path(), 1 << 20)
+        .await
+        .unwrap();
+    capture.check().unwrap();
+    drop(capture);
+    let other = parent.path().join("v1");
+    let v1 = NativePrimary::initialize_empty(&uri(&other)).unwrap();
+    assert!(
+        v1.capture_backup(private_dir().path(), 1 << 20)
+            .await
+            .is_err(),
+        "v1 cannot advertise a backup contract against mixed old collectors"
+    );
+    std::fs::write(
+        root.join(".native-preparation-pending"),
+        b"owned preparation",
+    )
+    .unwrap();
+    assert!(
+        Store::open(&v2).is_err(),
+        "partial copied data can never become an empty serving group"
+    );
 }

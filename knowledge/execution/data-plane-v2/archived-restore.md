@@ -44,7 +44,10 @@ The snapshot seal remains authoritative inside the envelope.
 
 Default archive creation remains plain. The separate opt-in local writer in
 [`archive_write`](../../../crates/agentd/src/storage/archive_write.rs) is selected
-per Store instance; there is no environment or CLI activation. Only natural
+per Store instance. The stock all-in-one entry point can explicitly select the
+codec through the shared [archive options](../../../crates/cli-contract/src/archive.rs);
+an unset option remains plain. This does not select a native namespace or change
+custody, cadence or retention. Only natural
 file-backed copies use it. Local Raft checkpoints and rebuild's generated base
 remain in their existing format. Ordinary archive cadence, retention and GC
 remain unchanged. The separate [native-local custody profile](replay-reference-custody.md)
@@ -110,6 +113,12 @@ wall-clock silence or recovered state. Without an independent watermark, tail
 loss remains indistinguishable from a quiet shard; a visible missing middle
 range still fails ordinary replay.
 
+The legacy [shipper](../../../crates/agentd/src/storage/ship.rs) can bridge an
+empty bounded local WAL window only through a supported sealed archived boundary.
+It verifies the complete stream before advancing its cursor and publishing the
+suffix. Compatibility reads of unsealed legacy restore points do not grant that
+new cursor authority. This does not prove coverage of older invisible tails.
+
 ## Qualification
 
 The real state/seed tests cover legacy byte preservation, current seals,
@@ -122,3 +131,32 @@ time. These are local synthetic tests, not production or remote/NFS proofs.
 See [streaming tests](../../../crates/agentd/src/storage/restore_points/streaming_tests.rs),
 [archive/replay test](../../../crates/agentd/src/raft/sm/archive_transport_tests.rs)
 and [tail tests](../../../crates/agentd/src/storage/restore/tail_tests.rs).
+
+### Inherited recovery reservations
+
+The qualification-only stock legacy migration records the greatest canonical
+legacy incarnation claim alongside the active incarnation. A failed legacy
+rebuild may have claimed a later generation without publishing state. Migration
+preserves the current state incarnation; subsequent native rebuilds allocate
+strictly above both the active incarnation and this inherited reservation floor.
+The bounded reservation-directory witness is rechecked while source exclusion is
+held. Missing migration reservation metadata fails closed rather than assuming
+that unobserved claims are free. Native-only stores retain their existing rule.
+
+### Managed recovered-host qualification
+
+The local stock recovery fixture reconstructs a catalogue from its immutable
+capture in a separate physical domain, preserves the captured actor census and
+unfinished intent rows, and seeds a fresh node-1 cache. The publisher holds the
+stock process lease plus actual native actor and cache leases. It rechecks the
+current handoff after acquiring the actor, verifies the complete sealed seed and
+unstarted WAL, and binds the same single loopback topology. An immutable bounded
+profile journal preserves previous and next selections before replacing the host
+profile. Pending state is cleared only after durable selection readback. A retry
+must name the same handoff; started WAL or conflicting metadata is refused.
+
+The production/backup consumer checks the resulting version-2 profile against
+that journal and the current catalogue epoch, physical fingerprint and generation.
+This is tested through the real local helper and HTTP admission/archived-prefix
+path. It remains qualification-only: no public migration command or production
+profile is activated, and pre-cutover historical routing is a separate gate.

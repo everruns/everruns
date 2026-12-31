@@ -69,6 +69,8 @@ pub struct Shared {
     calibration: parking_lot::Mutex<Option<(u64, u64)>>,
     /// How long the last snapshot took to build and write, in ms.
     pub snapshot_ms: AtomicU64,
+    /// Shared with explicit stopped-node migration checkpoint writes.
+    pub(crate) snapshot_writer: Arc<tokio::sync::Mutex<()>>,
     /// When this replica last built a snapshot (or started).
     last_snapshot: parking_lot::Mutex<Instant>,
     /// Whether this replica leads its shard, as the ship loop last saw it
@@ -161,6 +163,7 @@ impl Shared {
             event_bytes: AtomicU64::new(4096),
             calibration: Default::default(),
             snapshot_ms: AtomicU64::new(0),
+            snapshot_writer: Default::default(),
             last_snapshot: parking_lot::Mutex::new(Instant::now()),
             leading: Default::default(),
             archiver: Default::default(),
@@ -779,8 +782,8 @@ pub use snapshot_format::decode_archived;
 pub(crate) use snapshot_format::split_snapshot;
 pub(crate) use snapshot_format::{
     archived_parts, decode_archived_reader, open_snapshot_file, project_archived_reader,
-    read_snapshot_file, stage_archived_reader, stage_archived_reader_to, write_snapshot_file,
-    write_snapshot_stream,
+    project_sealed_archived_reader, read_snapshot_file, stage_archived_reader,
+    stage_archived_reader_to, write_snapshot_file, write_snapshot_stream,
 };
 #[cfg(unix)]
 pub(crate) use snapshot_format::{encode_snapshot_file, write_snapshot_using};
@@ -903,10 +906,10 @@ impl StateMachine {
         fs::create_dir_all(&dir)?;
         let _ = shared.snapshot_dir.set(dir.clone());
         let machine = Self {
+            snapshot_writer: shared.snapshot_writer.clone(),
             shared,
             dir,
             snapshot_seq: Default::default(),
-            snapshot_writer: Default::default(),
         };
         if let Some((meta, mut state)) = snapshot_format::decode_snapshot_file(&machine.dir)? {
             crate::protocol::ensure_supported(state.active_protocol_version())?;

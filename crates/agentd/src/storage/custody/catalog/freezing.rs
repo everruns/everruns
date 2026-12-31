@@ -110,6 +110,55 @@ impl Frozen {
         Ok(restored)
     }
 
+    /// A historical image is read under the same all-owner fence. Prove the
+    /// independently witnessed newest prefix first (including a missing final
+    /// WAL range), then release that state before allocating the older image.
+    /// Cross-format activation requires an explicit forward-conversion contract;
+    /// never silently downgrade a previously committed protocol here.
+    pub(in crate::storage::custody) async fn restore_point(
+        &self,
+        raw: &crate::store::Store,
+        at_ms: Option<i64>,
+    ) -> anyhow::Result<crate::restore::Restored> {
+        let newest = self.restore_prefix(raw).await?;
+        let Some(at_ms) = at_ms else {
+            return Ok(newest);
+        };
+        let source = (newest.state.incarnation, newest.last);
+        let protocol = newest.state.active_protocol_version();
+        let fences: std::collections::HashMap<_, _> = newest
+            .state
+            .sessions
+            .iter()
+            .map(|(id, session)| (*id, session.authority.fence))
+            .collect();
+        drop(newest);
+        let view = super::super::backend::guarded(raw, &self.catalog)?;
+        let shard = u32::from_le_bytes(
+            self.catalog
+                .scope
+                .ok_or_else(|| anyhow::anyhow!("native recovery scope absent"))?[..4]
+                .try_into()?,
+        );
+        let mut restored = crate::restore::state_at(&view, shard, Some(at_ms)).await?;
+        anyhow::ensure!(
+            restored.state.last_applied.is_some()
+                && restored.state.incarnation == source.0
+                && restored.last <= source.1
+                && restored.state.clock_ms <= at_ms,
+            "historical native point has no qualified source boundary"
+        );
+        super::historical_protocol::retain_committed(&mut restored.state, protocol)?;
+        // Rewinding payloads must never rewind a still-witnessed execution
+        // fence. The ordinary renewal checks overflow and adds FENCE_GAP.
+        for (id, session) in &mut restored.state.sessions {
+            if let Some(fence) = fences.get(id) {
+                session.authority.fence = session.authority.fence.max(*fence);
+            }
+        }
+        Ok(restored)
+    }
+
     pub(in crate::storage::custody) async fn abort(self) -> anyhow::Result<()> {
         let gate = self.catalog.acquire().await?;
         tokio::task::spawn_blocking(move || {

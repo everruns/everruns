@@ -220,10 +220,24 @@ pub(super) fn decode_snapshot_file(dir: &Path) -> io::Result<Option<(Meta, Shard
 }
 
 fn decode_snapshot_reader<T: serde::de::DeserializeOwned>(
-    mut input: impl BufRead,
+    input: impl BufRead,
     buffer: usize,
 ) -> io::Result<(Meta, T)> {
+    decode_snapshot_with_policy(input, buffer, false)
+}
+
+fn decode_snapshot_with_policy<T: serde::de::DeserializeOwned>(
+    mut input: impl BufRead,
+    buffer: usize,
+    require_seal: bool,
+) -> io::Result<(Meta, T)> {
     let (meta, seal) = read_header(&mut input)?;
+    if require_seal && seal.is_none() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "shipping gap requires a sealed archive; archive a verified current checkpoint before retrying",
+        ));
+    }
     let mut body = io::BufReader::with_capacity(
         buffer,
         HashingReader {
@@ -258,6 +272,15 @@ pub(crate) fn project_archived_reader<T: serde::de::DeserializeOwned>(
     input: impl BufRead,
 ) -> anyhow::Result<(Meta, T)> {
     decode_snapshot_reader(input, 64 << 10).map_err(Into::into)
+}
+
+/// Stronger authority than compatibility restoration: a new shipping cursor
+/// must not bridge absent WAL with an unsealed historical body. Ordinary legacy
+/// restore/projection keeps its existing weaker, read-only compatibility.
+pub(crate) fn project_sealed_archived_reader<T: serde::de::DeserializeOwned>(
+    input: impl BufRead,
+) -> anyhow::Result<(Meta, T)> {
+    decode_snapshot_with_policy(input, 64 << 10, true).map_err(Into::into)
 }
 
 /// Seed preserves the exact body and metadata, including unknown legacy fields.
