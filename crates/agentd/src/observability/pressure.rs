@@ -930,12 +930,63 @@ pub fn limit_bytes(configured_mb: u64, budget: u64) -> u64 {
     if configured_mb > 0 {
         return configured_mb << 20;
     }
-    container_limit().unwrap_or(budget / 3 * 4)
+    container_limit().unwrap_or_else(|| limit_for_budget(budget))
+}
+
+fn limit_for_budget(budget: u64) -> u64 {
+    budget / 3 * 4
+}
+
+/// The limit of a node that shares its process with other servers (the
+/// all-in-one install), in bytes; 0 leaves [`limit_bytes`] to decide.
+///
+/// Decision: that process holds the API server, the executor and the edge
+/// besides the shard, so a third over the session budget says nothing about
+/// how much of the machine is left. On a 15 GiB machine with a 4 GiB budget the
+/// limit was 5.3 GiB: a three-minute burst that peaked at 6 GiB after a restart
+/// had the shard refuse messages and report "out of memory" with half of the
+/// machine free (prod, 2026-12-30). Three quarters of the machine leaves room
+/// for the database beside it. A container's own limit still decides.
+pub fn shared_process_limit(budget: u64) -> u64 {
+    if container_limit().is_some() {
+        return 0;
+    }
+    std::fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|text| machine_memory(&text))
+        .map_or(0, |machine| machine_share(machine, budget))
+}
+
+fn machine_share(machine: u64, budget: u64) -> u64 {
+    (machine / 4 * 3).max(limit_for_budget(budget))
+}
+
+/// `MemTotal` of `/proc/meminfo`, in bytes.
+fn machine_memory(meminfo: &str) -> Option<u64> {
+    let kib = meminfo
+        .lines()
+        .find_map(|line| line.strip_prefix("MemTotal:"))?
+        .trim()
+        .strip_suffix("kB")?;
+    kib.trim().parse::<u64>().ok().map(|kib| kib << 10)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shared_process_is_measured_against_its_machine() {
+        let meminfo = "MemTotal:       15987712 kB\nMemFree:         6618112 kB\n";
+        let machine = machine_memory(meminfo).unwrap();
+        assert_eq!(machine, 15_987_712 << 10);
+        // The burst of 2026-12-30 (6 GiB) stays under the first level.
+        let limit = machine_share(machine, 4 << 30);
+        assert!((6u64 << 30) * 1000 / limit < FULL_AT, "{limit}");
+        // Never below what the session budget alone would give.
+        assert_eq!(machine_share(2 << 30, 4 << 30), limit_for_budget(4 << 30));
+        assert_eq!(machine_memory("MemFree: 1 kB\n"), None);
+    }
 
     #[test]
     fn restart_readiness_counts_voters_but_not_learners() {

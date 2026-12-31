@@ -633,10 +633,8 @@ async fn metrics(State(edge): State<Arc<Edge>>) -> String {
 /// An org token the caller sent itself.
 fn explicit(headers: &HeaderMap) -> Option<&str> {
     let token = agentd::org_token::bearer(headers)?;
-    // An API key or a console session token is not an org token: only an
-    // EdDSA JWT can be.
-    let header = jsonwebtoken::decode_header(token).ok()?;
-    (header.alg == jsonwebtoken::Algorithm::EdDSA).then_some(token)
+    // An API key, a console session token or another issuer's JWT is not one.
+    agentd::org_token::looks_like_org_token(token).then_some(token)
 }
 
 /// What identifies a caller's credential, hashed: the token exchange
@@ -988,5 +986,27 @@ mod tests {
             HeaderValue::from_static("Bearer evr_abc"),
         );
         assert_eq!(explicit(&headers), None);
+    }
+
+    #[test]
+    fn only_a_jwt_signed_like_an_org_token_is_taken_for_one() {
+        use base64::Engine as _;
+        for (alg, kid, org_token) in [
+            ("ES384", "dpk_1", true),
+            // Control planes of earlier versions.
+            ("EdDSA", "dpk_1", true),
+            ("ES384", "another-issuer", false),
+            ("HS256", "dpk_1", false),
+        ] {
+            let jose = base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .encode(serde_json::json!({ "alg": alg, "kid": kid }).to_string());
+            let token = format!("{jose}.e30.c2ln");
+            let mut headers = HeaderMap::new();
+            headers.insert(
+                header::AUTHORIZATION,
+                HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
+            );
+            assert_eq!(explicit(&headers).is_some(), org_token, "{alg} {kid}");
+        }
     }
 }

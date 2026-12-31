@@ -625,6 +625,27 @@ impl ProviderConfig {
         self
     }
 
+    /// Set the driver's credential fields, for a driver that needs more than an
+    /// API key (such as Bedrock's `access_key_id` and `secret_access_key`).
+    ///
+    /// Replaces any earlier credential, and empty values are dropped. A lone
+    /// `api_key` is the same as [`ProviderConfig::with_api_key`]. Names are not
+    /// checked here; the driver's credential schema lists the ones it reads.
+    pub fn with_credentials<K, V>(mut self, fields: impl IntoIterator<Item = (K, V)>) -> Self
+    where
+        K: Into<String>,
+        V: Into<String>,
+    {
+        // Stored as the same document the server keeps, so every driver reads
+        // it through `DriverConfig::from_provider_config`.
+        let fields = fields
+            .into_iter()
+            .map(|(name, value)| (name.into(), value.into()))
+            .collect();
+        self.api_key = crate::credential_schema::assemble_credential_document(&fields);
+        self
+    }
+
     /// Set the base URL
     pub fn with_base_url(mut self, base_url: impl Into<String>) -> Self {
         self.base_url = Some(base_url.into());

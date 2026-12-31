@@ -178,12 +178,22 @@ impl InjectedCapabilities {
 pub fn linked_data_plane_verifier(
     dp_key: &everruns_contracts::dataplane_seal::Key,
 ) -> anyhow::Result<SessionTokenVerifier> {
-    use everruns_contracts::dataplane_seal::{SESSION_TOKEN_ISSUER, session_token_pkcs8};
-    let signer = everruns_core::mcp::session_token::SessionTokenSigner::from_pkcs8(
+    use everruns_contracts::dataplane_seal::{
+        SESSION_TOKEN_ISSUER, session_token_pkcs8, session_token_secret,
+    };
+    let mut verifier =
+        SessionTokenVerifier::from_secret(SESSION_TOKEN_ISSUER, &session_token_secret(dp_key))?;
+    // Nodes of the previous version sign with the derived Ed25519 key until
+    // the install has finished upgrading.
+    let previous = everruns_core::mcp::session_token::SessionTokenSigner::from_pkcs8(
         SESSION_TOKEN_ISSUER,
         &session_token_pkcs8(dp_key),
     )?;
-    SessionTokenVerifier::from_jwks(&signer.jwks(), vec![SESSION_TOKEN_ISSUER.to_string()])
+    verifier.extend(SessionTokenVerifier::from_jwks(
+        &previous.jwks(),
+        vec![SESSION_TOKEN_ISSUER.to_string()],
+    )?);
+    Ok(verifier)
 }
 
 /// Trusted data planes: the linked one, then any configured in the
@@ -239,10 +249,13 @@ pub async fn from_env(
             db.clone(),
         )),
     );
+    let mut plane = crate::domains::data_plane::ControlPlane::from_env(db.clone());
+    // Verifying a session token opens the plane's stored key.
+    if encryption.is_some() {
+        plane.encryption = encryption.clone();
+    }
     let capabilities = InjectedCapabilities::new(base_url, verifier)
-        .with_data_plane_trust(crate::domains::data_plane::ControlPlane::from_env(
-            db.clone(),
-        ))
+        .with_data_plane_trust(plane)
         .await;
     let calls = capabilities.calls();
     let [model_scout, openrouter_workspace] =

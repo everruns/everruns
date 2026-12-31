@@ -41,12 +41,12 @@ EXPECTED_NORMAL='a2a-client-lf
 a2a-lf
 anyhow
 async-trait
+aws-lc-rs
 base64
 bytes
 chrono
 chrono-tz
 crc32fast
-ed25519-dalek
 everruns-contracts
 fs2
 futures
@@ -95,10 +95,10 @@ fi
 OPTIONAL=$(printf '%s' "$CORE_PACKAGE" | jq -r '.dependencies[] | select((.kind // "normal") == "normal" and .optional) | .name' | LC_ALL=C sort -u)
 EXPECTED_OPTIONAL='a2a-client-lf
 a2a-lf
+aws-lc-rs
 bytes
 chrono-tz
 crc32fast
-ed25519-dalek
 fs2
 futures-util
 http

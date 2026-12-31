@@ -138,7 +138,7 @@ impl Capability for BrowserlessCapability {
     }
 
     fn name(&self) -> &str {
-        "Browserless"
+        "[Experimental] Browserless"
     }
 
     fn description(&self) -> &str {
@@ -279,7 +279,7 @@ impl Capability for BrowserlessCapability {
     fn localizations(&self) -> Vec<CapabilityLocalization> {
         vec![CapabilityLocalization::text(
             "uk",
-            "Browserless",
+            "[Експериментально] Browserless",
             "Хмарна автоматизація браузера на основі Browserless. Робіть знімки екрана, \
              читайте вміст DOM, збирайте структуровані дані та взаємодійте з вебсторінками \
              (кліки, введення тексту, клавіатура, миша, дотики). Підтримує постійні сесії \

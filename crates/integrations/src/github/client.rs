@@ -745,14 +745,25 @@ impl GitHubClient {
     /// the branch holds a commit `sha` does not.
     pub async fn fast_forward(&self, repo: &str, branch: &str, sha: &str) -> Result<(), String> {
         let url = format!("{}/repos/{repo}/git/refs/heads/{}", self.api_base, branch);
-        self.send(
-            self.http
-                .patch(&url)
-                .json(&serde_json::json!({ "sha": sha, "force": false })),
-            "application/vnd.github+json",
-        )
-        .await
-        .map(|_| ())
+        let response = self
+            .request(
+                self.http
+                    .patch(&url)
+                    .json(&serde_json::json!({ "sha": sha, "force": false })),
+                "application/vnd.github+json",
+            )
+            .await?;
+        let status = response.status();
+        if status.is_success() {
+            return Ok(());
+        }
+        let needs = response
+            .headers()
+            .get("x-accepted-github-permissions")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string);
+        let body = everruns_contracts::http_body::error_text(response).await;
+        Err(update_refusal(status, needs.as_deref(), &body))
     }
 
     /// Take a pull request out of draft. GraphQL only: REST has no way to do it.
@@ -816,15 +827,23 @@ impl GitHubClient {
         parse_json(&body)
     }
 
-    async fn send(&self, request: reqwest::RequestBuilder, accept: &str) -> Result<String, String> {
-        let response = request
+    async fn request(
+        &self,
+        request: reqwest::RequestBuilder,
+        accept: &str,
+    ) -> Result<reqwest::Response, String> {
+        request
             .bearer_auth(&self.token)
             .header("Accept", accept)
             .header("X-GitHub-Api-Version", "2022-11-28")
             .header("User-Agent", "everruns-github")
             .send()
             .await
-            .map_err(|e| format!("Failed to connect to GitHub API: {e}"))?;
+            .map_err(|e| format!("Failed to connect to GitHub API: {e}"))
+    }
+
+    async fn send(&self, request: reqwest::RequestBuilder, accept: &str) -> Result<String, String> {
+        let response = self.request(request, accept).await?;
 
         let status = response.status();
         let body = response
@@ -838,6 +857,35 @@ impl GitHubClient {
         }
         Ok(body)
     }
+}
+
+/// Why GitHub would not move a branch, in our words: its text is untrusted, so
+/// it only picks one of these sentences and is never passed on.
+fn update_refusal(status: reqwest::StatusCode, needs: Option<&str>, body: &str) -> String {
+    let body = body.to_lowercase();
+    let says = |words: &[&str]| words.iter().any(|word| body.contains(word));
+    let reason = if says(&["fast forward", "fast-forward"]) {
+        "the branch has moved, so this is no longer a fast-forward"
+    } else if says(&["workflow"]) {
+        "the token may not change files under .github/workflows/"
+    } else if says(&["rule violation", "protected branch", "ruleset"]) {
+        "a branch rule blocks it"
+    } else if says(&["not accessible by"]) {
+        "the token lacks a permission this update needs"
+    } else {
+        "GitHub gave no reason this tool knows"
+    };
+    // Permission names only: `contents=write; contents=write,workflows=write`.
+    let needs = needs
+        .filter(|needs| {
+            needs.len() <= 200
+                && needs
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || "_=,; ".contains(c))
+        })
+        .map(|needs| format!("; GitHub accepts {needs}"))
+        .unwrap_or_default();
+    format!("GitHub API error ({status}): {reason}{needs}")
 }
 
 fn parse_json<T>(body: &str) -> Result<T, String>

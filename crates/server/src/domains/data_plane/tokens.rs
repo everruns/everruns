@@ -1,4 +1,4 @@
-//! Org tokens (cp-dp-protocol.md, "Org tokens"): short EdDSA JWTs that tell
+//! Org tokens (cp-dp-protocol.md, "Org tokens"): short ES384 JWTs that tell
 //! a data plane's gateways which org a caller acts for, checked there with
 //! this server's JWKS and no call back.
 //!
@@ -7,6 +7,10 @@
 //!   server's secrets key. A retired key stays in the JWKS for a day, longer
 //!   than any token it signed lives. An emergency-revoked key is omitted
 //!   immediately and is never selected for signing again.
+//! - ES384 (P-384): Ed25519 and P-256 are on the list NIST and CISA ask to
+//!   replace (2026-12-30), and `jsonwebtoken` cannot sign ML-DSA yet. A key of
+//!   another algorithm left by an earlier version is retired on first use, so
+//!   its tokens still verify until they expire.
 //! - A token lives ten minutes. A caller (the console, the CLI, an API key
 //!   at the edge) exchanges its own credential for one at
 //!   `POST /v1/platform/auth/token` and refreshes it before it ends, so a revoked
@@ -16,9 +20,9 @@
 //!   minted here.
 
 use aws_lc_rs::rand::SystemRandom;
-use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
+use aws_lc_rs::signature::{ECDSA_P384_SHA384_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
 use base64::Engine as _;
-use everruns_contracts::dataplane::OrgTokenClaims;
+use everruns_contracts::dataplane::{ORG_TOKEN_KID_PREFIX, OrgTokenClaims};
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
 use serde_json::{Value, json};
 
@@ -41,16 +45,31 @@ pub const SESSIONS_SCOPE: &str = "sessions:write";
 /// How long a retired key stays published.
 const RETIRED_KEPT: chrono::Duration = chrono::Duration::hours(24);
 
+/// The JWK `alg` of the keys this server signs with.
+const ALG: &str = "ES384";
+
+fn usable(key: &DpSigningKeyRow) -> bool {
+    key.retired_at.is_none() && key.revoked_at.is_none() && key.public_jwk["alg"] == ALG
+}
+
 fn generate(encryption: &EncryptionService) -> anyhow::Result<DpSigningKeyRow> {
-    let pkcs8 = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new())
-        .map_err(|_| anyhow::anyhow!("could not generate an Ed25519 key"))?;
-    let pair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref())
-        .map_err(|_| anyhow::anyhow!("could not read the generated Ed25519 key"))?;
-    let x = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(pair.public_key().as_ref());
-    let kid = format!("dpk_{}", uuid::Uuid::new_v4().simple());
+    let algorithm = &ECDSA_P384_SHA384_FIXED_SIGNING;
+    let pkcs8 = EcdsaKeyPair::generate_pkcs8(algorithm, &SystemRandom::new())
+        .map_err(|_| anyhow::anyhow!("could not generate a P-384 key"))?;
+    let pair = EcdsaKeyPair::from_pkcs8(algorithm, pkcs8.as_ref())
+        .map_err(|_| anyhow::anyhow!("could not read the generated P-384 key"))?;
+    // SEC 1 uncompressed point: 0x04, then x and y of 48 bytes each.
+    let point = pair.public_key().as_ref();
+    anyhow::ensure!(
+        point.len() == 97 && point[0] == 4,
+        "unexpected P-384 public key encoding"
+    );
+    let b64 = |bytes: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
+    let kid = format!("{ORG_TOKEN_KID_PREFIX}{}", uuid::Uuid::new_v4().simple());
     Ok(DpSigningKeyRow {
         public_jwk: json!({
-            "kty": "OKP", "crv": "Ed25519", "alg": "EdDSA", "use": "sig", "kid": kid, "x": x,
+            "kty": "EC", "crv": "P-384", "alg": ALG, "use": "sig", "kid": kid,
+            "x": b64(&point[1..49]), "y": b64(&point[49..]),
         }),
         kid,
         private_key_encrypted: encryption.encrypt(pkcs8.as_ref())?,
@@ -61,23 +80,17 @@ fn generate(encryption: &EncryptionService) -> anyhow::Result<DpSigningKeyRow> {
 
 /// The current signing key, made on first use.
 async fn current(cp: &ControlPlane) -> anyhow::Result<DpSigningKeyRow> {
-    if let Some(row) = cp
-        .db
-        .dp_signing_keys()
-        .await?
-        .into_iter()
-        .find(|k| k.retired_at.is_none() && k.revoked_at.is_none())
-    {
+    if let Some(row) = cp.db.dp_signing_keys().await?.into_iter().find(usable) {
         return Ok(row);
     }
     cp.db
-        .dp_insert_signing_key(&generate(cp.encryption()?)?)
+        .dp_insert_signing_key(&generate(cp.encryption()?)?, ALG)
         .await?;
     cp.db
         .dp_signing_keys()
         .await?
         .into_iter()
-        .find(|k| k.retired_at.is_none() && k.revoked_at.is_none())
+        .find(usable)
         .ok_or_else(|| anyhow::anyhow!("no org token signing key"))
 }
 
@@ -119,8 +132,8 @@ pub async fn issue(cp: &ControlPlane, org_id: i64, sub: &str) -> anyhow::Result<
         exp: now + token_ttl_secs(),
         jti: uuid::Uuid::new_v4().to_string(),
     };
-    let mut header = Header::new(Algorithm::EdDSA);
+    let mut header = Header::new(Algorithm::ES384);
     header.kid = Some(key.kid);
-    let token = jsonwebtoken::encode(&header, &claims, &EncodingKey::from_ed_der(&pkcs8))?;
+    let token = jsonwebtoken::encode(&header, &claims, &EncodingKey::from_ec_der(&pkcs8))?;
     Ok((token, claims.exp))
 }

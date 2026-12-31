@@ -120,6 +120,32 @@ impl<A: RuntimeHostAdapter> RuntimeDreamingHost<A> {
         self.adapter.file_store(self.org)
     }
 }
+/// Whether `session` may write `d`: its Memory, or why not. A refusal is the
+/// answer (no such Memory, read-only, or private experience headed for shared
+/// Memory), so repeating the question does not help; a failed lookup is `Err`.
+/// Needs no assembled session, so a host can ask before it loads history.
+pub async fn destination_scope(
+    files: &dyn crate::session_files::SessionFileSystem,
+    session: SessionId,
+    d: &DreamDestination,
+) -> Result<std::result::Result<DreamMemoryScope, &'static str>> {
+    let Some(scope) = files.dreaming_scope(session, &d.mount).await? else {
+        return Ok(Err(
+            "dreaming destination is not an authorized writable Memory mount",
+        ));
+    };
+    if !scope.private
+        && files
+            .dreaming_scope(session, "/memory/user")
+            .await?
+            .is_some()
+    {
+        return Ok(Err(
+            "private user experience cannot be promoted into shared Memory",
+        ));
+    }
+    Ok(Ok(scope))
+}
 #[async_trait]
 impl<A: RuntimeHostAdapter> DreamingHost for RuntimeDreamingHost<A> {
     async fn cancelled(&self, job: &DreamJob) -> Result<bool> {
@@ -146,27 +172,9 @@ impl<A: RuntimeHostAdapter> DreamingHost for RuntimeDreamingHost<A> {
                 "dreaming destination configuration was revoked",
             ));
         }
-        let scope = self
-            .files()
-            .dreaming_scope(session, &d.mount)
+        destination_scope(self.files().as_ref(), session, d)
             .await?
-            .ok_or_else(|| {
-                AgentLoopError::config(
-                    "dreaming destination is not an authorized writable Memory mount",
-                )
-            })?;
-        if !scope.private
-            && self
-                .files()
-                .dreaming_scope(session, "/memory/user")
-                .await?
-                .is_some()
-        {
-            return Err(AgentLoopError::config(
-                "private user experience cannot be promoted into shared Memory",
-            ));
-        }
-        Ok(scope)
+            .map_err(AgentLoopError::config)
     }
     async fn existing(&self, session: SessionId, d: &DreamDestination) -> Result<String> {
         let root = format!("{}{}", d.mount, d.path.trim_end_matches('/'));

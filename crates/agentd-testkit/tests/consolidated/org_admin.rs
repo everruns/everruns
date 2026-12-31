@@ -94,7 +94,7 @@ async fn the_link_and_the_gateway_take_only_tokens_they_trust() {
     let create = json!({ "agent": everruns_agentd_testkit::definition("worker").unwrap() });
     let mine = cp.org_token(ORG, "sessions:write").unwrap();
     let theirs = cp.org_token("org-b", "sessions:write").unwrap();
-    let forged = everruns_agentd_testkit::signer::Signer::new("cp-key-1")
+    let forged = everruns_agentd_testkit::signer::Signer::new("dpk_cp-key-1")
         .unwrap()
         .token(ORG, "dp-local", "admin", 600)
         .unwrap();

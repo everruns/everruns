@@ -13,8 +13,13 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::rc::Rc;
 
-pub const PAGE_RECORDS: usize = 256;
-pub const PAGE_BYTES: usize = 1 << 20;
+// Decision (2026-12-30): a page is as large as one feed ingest batch. At 256
+// records and 1 MiB, a reader that fell behind re-read each archive once per
+// 256-record slice and needed about 160 requests per 40k records; a 12-hour
+// backlog took about an hour to replay (prod 2026-12-18). Pages stay bounded
+// by bytes, so memory per read is unchanged in kind.
+pub const PAGE_RECORDS: usize = crate::dp::FEED_INGEST_MAX_RECORDS;
+pub const PAGE_BYTES: usize = crate::dp::FEED_INGEST_MAX_BYTES;
 const RECORD_BYTES: usize = crate::dp::FEED_INGEST_MAX_BYTES;
 const RANGE_BYTES: u64 = 1 << 20;
 const ARCHIVE_RECORDS: usize = crate::dp::FEED_INGEST_MAX_RECORDS;

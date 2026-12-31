@@ -2,8 +2,11 @@
 //! capability's server.
 //!
 //! Decisions:
-//! - EdDSA (Ed25519), the key type of the data plane's org tokens, so a
-//!   data plane verifies and publishes both with one JWKS shape.
+//! - HS256 with a secret both sides derive from the data plane's key
+//!   ([`SessionTokenSigner::from_secret`]). A host whose verifier must not be
+//!   able to sign uses an Ed25519 key and its JWKS instead.
+//! - Each trusted key verifies only its own algorithm, so a token cannot pick
+//!   how it is checked.
 //! - One token per call, minted just before the request and never stored.
 //!   The TTL ([`SESSION_TOKEN_TTL_SECS`]) only has to cover one request and
 //!   clock skew.
@@ -12,15 +15,14 @@
 //!   claim the server serves, so a token for one capability cannot be
 //!   replayed at another, and no address change invalidates one.
 //! - The signer and the verifier never share a process in production: the
-//!   data plane signs, the server verifies against the data plane's published
-//!   JWKS. Both live here so every host and test uses the same code.
+//!   data plane signs, the server verifies. Both live here so every host and test uses the same code.
 
 use crate::McpServerAuthMode;
 use crate::mcp::auth::{McpAuthProvider, McpAuthRequest, McpCredential};
 use anyhow::{Context, Result, anyhow, bail};
 use async_trait::async_trait;
+use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use base64::Engine as _;
-use ed25519_dalek::SigningKey;
 use everruns_contracts::runtime::capabilities::injected::{
     SESSION_TOKEN_AUDIENCE, SESSION_TOKEN_TTL_SECS, SESSION_TOKEN_TYP, SessionActor,
     SessionTokenClaims, injected_capability_id,
@@ -63,13 +65,24 @@ pub trait SessionTokenMinter: Send + Sync {
     async fn mint(&self, request: &SessionTokenRequest) -> Result<String>;
 }
 
-/// An Ed25519 signing key and the JWKS that verifies it.
+/// A signing key: a shared secret, or an Ed25519 key and the JWKS that
+/// verifies it.
 pub struct SessionTokenSigner {
     issuer: String,
     kid: String,
+    algorithm: Algorithm,
     encoding: EncodingKey,
-    public_jwk: Value,
+    /// Empty for a shared secret, which has no public half.
+    public_jwks: Vec<Value>,
     pkcs8: Vec<u8>,
+}
+
+/// Names a shared secret without revealing it.
+fn secret_kid(secret: &[u8; 32]) -> String {
+    let mut hash = Sha256::new();
+    hash.update(b"everruns/session-token/kid\0");
+    hash.update(secret);
+    b64(&hash.finalize())
 }
 
 /// PKCS#8 v1 (RFC 8410) wrapping of a 32-byte Ed25519 seed: the DER header
@@ -79,7 +92,19 @@ const PKCS8_ED25519_PREFIX: [u8; 16] = [
 ];
 
 impl SessionTokenSigner {
-    /// A fresh key.
+    /// A secret the verifier holds too ([`SessionTokenVerifier::from_secret`]).
+    pub fn from_secret(issuer: impl Into<String>, secret: &[u8; 32]) -> Result<Self> {
+        Ok(Self {
+            issuer: issuer.into(),
+            kid: secret_kid(secret),
+            algorithm: Algorithm::HS256,
+            encoding: EncodingKey::from_secret(secret)?,
+            public_jwks: Vec::new(),
+            pkcs8: Vec::new(),
+        })
+    }
+
+    /// A fresh Ed25519 key.
     pub fn generate(issuer: impl Into<String>) -> Result<Self> {
         let seed: [u8; 32] = rand::random();
         let mut pkcs8 = PKCS8_ED25519_PREFIX.to_vec();
@@ -93,24 +118,27 @@ impl SessionTokenSigner {
             .strip_prefix(PKCS8_ED25519_PREFIX.as_slice())
             .and_then(|seed| seed.try_into().ok())
             .ok_or_else(|| anyhow!("not an Ed25519 PKCS#8 key"))?;
-        let public = SigningKey::from_bytes(&seed).verifying_key();
-        let x = b64(public.as_bytes());
+        let pair = Ed25519KeyPair::from_seed_unchecked(&seed)
+            .map_err(|_| anyhow!("not an Ed25519 key"))?;
+        let x = b64(pair.public_key().as_ref());
         // RFC 7638 thumbprint: required members in lexicographic order.
         let thumbprint = format!(r#"{{"crv":"Ed25519","kty":"OKP","x":"{x}"}}"#);
         let kid = b64(&Sha256::digest(thumbprint.as_bytes()));
         Ok(Self {
             issuer: issuer.into(),
-            public_jwk: json!({
+            public_jwks: vec![json!({
                 "kty": "OKP", "crv": "Ed25519", "alg": "EdDSA", "use": "sig",
                 "kid": kid, "x": x,
-            }),
+            })],
             kid,
+            algorithm: Algorithm::EdDSA,
             encoding: EncodingKey::from_ed_der(pkcs8),
             pkcs8: pkcs8.to_vec(),
         })
     }
 
-    /// The private key, for the host to store encrypted.
+    /// The Ed25519 private key, for the host to store encrypted. Empty for a
+    /// shared secret.
     pub fn pkcs8(&self) -> &[u8] {
         &self.pkcs8
     }
@@ -119,9 +147,10 @@ impl SessionTokenSigner {
         &self.issuer
     }
 
-    /// The JWKS to publish at the data plane's `/.well-known/jwks.json`.
+    /// The public keys that verify this signer's tokens. None for a shared
+    /// secret.
     pub fn jwks(&self) -> Value {
-        json!({ "keys": [self.public_jwk] })
+        json!({ "keys": self.public_jwks })
     }
 
     /// Sign a token for one call.
@@ -181,7 +210,7 @@ impl SessionTokenSigner {
             exp: now + SESSION_TOKEN_TTL_SECS,
             jti: uuid::Uuid::now_v7().to_string(),
         };
-        let mut header = Header::new(Algorithm::EdDSA);
+        let mut header = Header::new(self.algorithm);
         header.kid = Some(self.kid.clone());
         header.typ = Some(SESSION_TOKEN_TYP.to_string());
         Ok(jsonwebtoken::encode(&header, &claims, &self.encoding)?)
@@ -212,14 +241,33 @@ impl SessionTokenMinter for LocalSessionTokenMinter {
     }
 }
 
-/// Verifies session tokens against a data plane's JWKS.
+/// Verifies session tokens against the keys of the data planes it trusts.
 #[derive(Clone)]
 pub struct SessionTokenVerifier {
-    keys: Vec<(Option<String>, DecodingKey)>,
+    keys: Vec<TrustedKey>,
     issuers: Vec<String>,
 }
 
+#[derive(Clone)]
+struct TrustedKey {
+    kid: Option<String>,
+    algorithm: Algorithm,
+    key: DecodingKey,
+}
+
 impl SessionTokenVerifier {
+    /// Trust the secret a data plane signs with, from `issuer`.
+    pub fn from_secret(issuer: impl Into<String>, secret: &[u8; 32]) -> Result<Self> {
+        Ok(Self {
+            keys: vec![TrustedKey {
+                kid: Some(secret_kid(secret)),
+                algorithm: Algorithm::HS256,
+                key: DecodingKey::from_secret(secret)?,
+            }],
+            issuers: vec![issuer.into()],
+        })
+    }
+
     /// Trust the EdDSA keys in `jwks`, from any of `issuers`.
     pub fn from_jwks(jwks: &Value, issuers: Vec<String>) -> Result<Self> {
         let set: JwkSet = serde_json::from_value(jwks.clone()).context("invalid JWKS")?;
@@ -244,8 +292,11 @@ impl SessionTokenVerifier {
     }
 
     fn add_jwk(&mut self, jwk: &Jwk) -> Result<()> {
-        self.keys
-            .push((jwk.common.key_id.clone(), DecodingKey::from_jwk(jwk)?));
+        self.keys.push(TrustedKey {
+            kid: jwk.common.key_id.clone(),
+            algorithm: Algorithm::EdDSA,
+            key: DecodingKey::from_jwk(jwk)?,
+        });
         Ok(())
     }
 
@@ -263,24 +314,18 @@ impl SessionTokenVerifier {
         capability_id: &str,
     ) -> Result<SessionTokenClaims> {
         let header = jsonwebtoken::decode_header(token).context("malformed token")?;
-        if header.alg != Algorithm::EdDSA || header.typ.as_deref() != Some(SESSION_TOKEN_TYP) {
+        if header.typ.as_deref() != Some(SESSION_TOKEN_TYP) {
             bail!("not a session token");
         }
-        let candidates: Vec<&DecodingKey> = match header.kid.as_deref() {
-            Some(kid) => self
-                .keys
-                .iter()
-                .filter(|(key_id, _)| key_id.as_deref() == Some(kid))
-                .map(|(_, key)| key)
-                .collect(),
-            None => self.keys.iter().map(|(_, key)| key).collect(),
-        };
-        let mut validation = Validation::new(Algorithm::EdDSA);
+        let candidates = self.keys.iter().filter(|trusted| {
+            trusted.algorithm == header.alg && (header.kid.is_none() || trusted.kid == header.kid)
+        });
+        let mut validation = Validation::new(header.alg);
         validation.leeway = LEEWAY_SECS;
         validation.set_audience(&[audience]);
         validation.set_issuer(&self.issuers);
         validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
-        for key in candidates {
+        for TrustedKey { key, .. } in candidates {
             if let Ok(data) = jsonwebtoken::decode::<SessionTokenClaims>(token, key, &validation) {
                 if data.claims.cap != capability_id {
                     bail!("token is for another capability");
@@ -417,6 +462,55 @@ mod tests {
         assert!(verifier_for(&stranger).verify(&token, AUD, CAP).is_err());
 
         assert!(verifier.verify("not.a.token", AUD, CAP).is_err());
+    }
+
+    #[test]
+    fn a_shared_secret_signs_and_verifies_and_publishes_nothing() {
+        let signer = SessionTokenSigner::from_secret("https://dp.example", &[7; 32]).unwrap();
+        let token = signer.sign(&request(), Some("org_1".into())).unwrap();
+        assert_eq!(
+            jsonwebtoken::decode_header(&token).unwrap().alg,
+            Algorithm::HS256
+        );
+        let verifier = SessionTokenVerifier::from_secret("https://dp.example", &[7; 32]).unwrap();
+        let claims = verifier.verify(&token, AUD, CAP).unwrap();
+        assert_eq!(claims.grp.as_deref(), Some("org_1"));
+        assert_eq!(signer.jwks(), json!({ "keys": [] }));
+
+        let stranger = SessionTokenVerifier::from_secret("https://dp.example", &[8; 32]).unwrap();
+        assert!(stranger.verify(&token, AUD, CAP).is_err());
+        let other_issuer = SessionTokenVerifier::from_secret("https://other", &[7; 32]).unwrap();
+        assert!(other_issuer.verify(&token, AUD, CAP).is_err());
+    }
+
+    #[test]
+    fn a_public_key_never_verifies_as_a_shared_secret() {
+        let signer = SessionTokenSigner::generate("https://dp.example").unwrap();
+        let mut verifier = verifier_for(&signer);
+        verifier.extend(SessionTokenVerifier::from_secret("https://dp.example", &[7; 32]).unwrap());
+        let token = signer.sign(&request(), None).unwrap();
+        let claims = jsonwebtoken::dangerous::insecure_decode::<SessionTokenClaims>(&token)
+            .unwrap()
+            .claims;
+        let public = signer.jwks()["keys"][0]["x"].as_str().unwrap().to_owned();
+        let raw = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(&public)
+            .unwrap();
+        for secret in [public.as_bytes(), raw.as_slice()] {
+            for kid in [None, Some(signer.kid.clone())] {
+                let mut header = Header::new(Algorithm::HS256);
+                header.typ = Some(SESSION_TOKEN_TYP.into());
+                header.kid = kid;
+                let forged = jsonwebtoken::encode(
+                    &header,
+                    &claims,
+                    &EncodingKey::from_secret(secret).unwrap(),
+                )
+                .unwrap();
+                assert!(verifier.verify(&forged, AUD, CAP).is_err());
+            }
+        }
+        assert!(verifier.verify(&token, AUD, CAP).is_ok());
     }
 
     #[test]

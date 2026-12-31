@@ -38,8 +38,9 @@ const LEASE_SECS: i64 = 45;
 const WAIT_SECS: u64 = 20;
 /// How often the supervisor looks for planes and shards to read.
 const SCAN: Duration = Duration::from_secs(15);
-/// Records asked for in one read.
-const PAGE: usize = 1000;
+/// Records asked for in one read: one feed ingest batch, the most agentd
+/// answers. A reader catching up after an outage then needs few requests.
+const PAGE: usize = FEED_INGEST_MAX_RECORDS;
 
 /// Read every data plane shard this instance can lease, until the process
 /// stops.

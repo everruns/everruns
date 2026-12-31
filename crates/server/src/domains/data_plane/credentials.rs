@@ -8,7 +8,7 @@ use anyhow::{Context, Result, anyhow, ensure};
 use base64::Engine as _;
 use everruns_contracts::dataplane_seal as seal;
 use everruns_contracts::runtime::capabilities::injected::SessionTokenClaims;
-use everruns_core::mcp::session_token::{SessionTokenSigner, SessionTokenVerifier};
+use everruns_core::mcp::session_token::SessionTokenSigner;
 use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -276,21 +276,13 @@ pub async fn verify_session(
         .dp_org(org_id)
         .await?
         .ok_or_else(|| anyhow!("session organization is not on a data plane"))?;
-    let jwks = if let Some(row) = cp.db.dp_link_credentials(&org.data_plane_id).await? {
-        row.signing_jwks
-    } else {
-        ensure!(
-            legacy_plane(cp).await?.as_deref() == Some(org.data_plane_id.as_str()),
-            "organization has no unambiguous data-plane signing authority"
-        );
-        signing_jwks(
-            &cp.link
-                .dp_key
-                .ok_or_else(|| anyhow!("no legacy signing key"))?,
-        )?
-    };
-    let verifier =
-        SessionTokenVerifier::from_jwks(&jwks, vec![seal::SESSION_TOKEN_ISSUER.to_string()])?;
+    // Refuses a plane with neither its own credentials nor the unambiguous
+    // legacy link.
+    let key = link_for(cp, &org.data_plane_id)
+        .await?
+        .dp_key
+        .ok_or_else(|| anyhow!("no data-plane key to verify session tokens with"))?;
+    let verifier = crate::injected::linked_data_plane_verifier(&key)?;
     let claims = verifier.verify(token, audience, capability)?;
     ensure!(
         claims.grp.as_deref() == Some(group.as_str()),

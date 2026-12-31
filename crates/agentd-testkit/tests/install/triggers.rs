@@ -137,18 +137,28 @@ async fn a_pushed_schedule_trigger_fires_without_a_controller() {
     for session in &sessions {
         assert_eq!(session["labels"]["agentd.agent"], "ticker", "{session}");
         let id = session["id"].as_str().unwrap();
+        // A fire creates the session, admits the message, then starts the turn,
+        // and the newest session listed may be at any of those points.
+        // `turn.started` names the origin; the public `input.message` does not.
+        until("the fire's turn names its origin", || async {
+            let (_, events) = client
+                .call(
+                    Method::GET,
+                    &format!("/v1/sessions/{id}/events?limit=100"),
+                    None,
+                )
+                .await;
+            events["data"].as_array().is_some_and(|events| {
+                events
+                    .iter()
+                    .any(|e| e["type"] == "turn.started" && e.to_string().contains("agent_trigger"))
+            })
+        })
+        .await;
         let messages = inputs(&client, id).await;
         assert_eq!(messages.len(), 1, "{messages:?}");
         let text = messages[0].to_string();
         assert!(text.contains("each tick"), "{text}");
-        let (_, events) = client
-            .call(
-                Method::GET,
-                &format!("/v1/sessions/{id}/events?limit=100"),
-                None,
-            )
-            .await;
-        assert!(events.to_string().contains("agent_trigger"), "{events}");
     }
     // Shared: one session, a message per fire.
     until("two shared fires", || async {

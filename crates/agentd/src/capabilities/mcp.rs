@@ -481,9 +481,9 @@ impl OrgMcp {
         {
             return Ok(signer.clone());
         }
-        let signer = Arc::new(SessionTokenSigner::from_pkcs8(
+        let signer = Arc::new(SessionTokenSigner::from_secret(
             everruns_contracts::dataplane_seal::SESSION_TOKEN_ISSUER,
-            &everruns_contracts::dataplane_seal::session_token_pkcs8(&key),
+            &everruns_contracts::dataplane_seal::session_token_secret(&key),
         )?);
         *kept = Some((key, signer.clone()));
         Ok(signer)
