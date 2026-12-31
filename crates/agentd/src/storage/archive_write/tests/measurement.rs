@@ -126,3 +126,63 @@ fn file_writer_measurements_on_bounded_synthetic_cases() {
         }
     }
 }
+
+/// The ordinary writer's unselected stage/readback path. An operator may supply
+/// an explicitly marked private offline copy; no source store or provider is
+/// contacted, no selectable archive is published, and no payload is logged.
+#[test]
+fn offline_file_stage_verifies_exact_input_without_publication() {
+    use std::io::Read;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let rt = runtime();
+    rt.block_on(async {
+        let generated = tempfile::tempdir().unwrap();
+        let (file, inc, index, clock, expected) = if let Some(root) = std::env::var_os("EVERRUNS_OFFLINE_ARCHIVE_CASE") {
+            let root = std::path::PathBuf::from(root).canonicalize().unwrap();
+            let meta = std::fs::symlink_metadata(&root).unwrap();
+            assert!(meta.is_dir() && meta.mode() & 0o077 == 0);
+            let mut marker = Vec::new();
+            std::fs::OpenOptions::new().read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                .open(root.join("offline-case.json")).unwrap().take(4097)
+                .read_to_end(&mut marker).unwrap();
+            assert!(marker.len() <= 4096);
+            let marker: serde_json::Value = serde_json::from_slice(&marker).unwrap();
+            assert_eq!(marker["scope"], "authorized-offline-copy");
+            let file = std::fs::OpenOptions::new().read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                .open(root.join("input.snap")).unwrap();
+            let metadata = file.metadata().unwrap();
+            assert!(metadata.is_file() && metadata.mode() & 0o077 == 0);
+            let bytes = metadata.len();
+            assert!(bytes > 0 && bytes <= 1 << 30);
+            assert_eq!(marker["bytes"].as_u64(), Some(bytes));
+            (file, marker["incarnation"].as_u64().unwrap(), marker["index"].as_u64().unwrap(),
+                marker["clock_ms"].as_i64().unwrap(), marker["sha256"].as_str().unwrap().to_owned())
+        } else {
+            let source = local(generated.path());
+            let node = tempfile::tempdir().unwrap();
+            let (_, _, mut file) = snapshot(node.path(), &source, 1024).await;
+            use std::io::{Read, Seek, SeekFrom};
+            file.seek(SeekFrom::Start(0)).unwrap();
+            let mut hash = sha2::Sha256::new();
+            let mut buffer = [0; 64 << 10];
+            loop { let count = file.read(&mut buffer).unwrap(); if count == 0 { break; } hash.update(&buffer[..count]); }
+            (file, 1, 1, 1000, hex::encode(hash.finalize()))
+        };
+        let target = tempfile::tempdir().unwrap();
+        let store = local(target.path()).with_archive_encoding(ArchiveEncoding::Zstd).unwrap();
+        let start = std::time::Instant::now();
+        let before = usage();
+        let staged = store.stage_compressed_snapshot(inc, index, clock, &file).await.unwrap();
+        let encoded = store.inner.head(&staged.staged.key).await.unwrap().size;
+        assert!(staged.content == expected, "offline content digest differs");
+        assert!(hex::encode(staged.verified.sha256) == expected, "offline readback digest differs");
+        assert_eq!(staged.verified.bytes, file.metadata().unwrap().len());
+        assert!(store.snapshot_copies(0).await.unwrap().is_empty());
+        let after = usage();
+        println!("{}", serde_json::json!({"scope":"unselected actual Store archive writer/readback", "plain_bytes":staged.verified.bytes,"encoded_bytes":encoded,"elapsed_ms":start.elapsed().as_millis(),"cpu_us":after.1-before.1,"process_peak_rss_bytes":after.0,"selectable_archives":0}));
+        drop(staged);
+        no_staging(target.path());
+    });
+}
