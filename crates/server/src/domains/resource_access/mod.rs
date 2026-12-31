@@ -116,9 +116,19 @@ pub async fn actor(
         // A dedicated workspace and a single known speaker are necessary, but a
         // channel delivery surface can have an audience before another speaker
         // appears. Without a proved private audience, personal use fails closed.
+        // THREAT[TM-AUTHZ-031]: a Slack direct message is that proof: Slack
+        // admits only the person and the agent.
+        let audience = match session.source.as_str() {
+            "chat" | "api" => session.channel_id.is_none(),
+            "slack" => {
+                ctx.db
+                    .only_slack_direct_messages(invocation.session_id.uuid())
+                    .await?
+            }
+            _ => false,
+        };
         !ctx.db.is_playground_session(invocation.session_id).await?
-            && matches!(session.source.as_str(), "chat" | "api")
-            && session.channel_id.is_none()
+            && audience
             && workspace_sessions == 1
             && consumers <= 1
     } else {

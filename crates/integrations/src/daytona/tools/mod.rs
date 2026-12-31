@@ -190,11 +190,13 @@ fn normalize_session_path(path: &str) -> String {
     }
 }
 
+mod copy_in;
 mod exec;
 mod files;
 mod git;
 mod lifecycle;
 
+pub use copy_in::DaytonaCopyInTool;
 pub use exec::{DAYTONA_OPENAPI_MOUNT_PATH, DaytonaApiCallTool, DaytonaExecTool};
 pub use files::{DaytonaDownloadWorkspaceTool, DaytonaReadFileTool, DaytonaWriteFileTool};
 pub use git::{DaytonaGitCloneTool, DaytonaGitCredentialsTool};

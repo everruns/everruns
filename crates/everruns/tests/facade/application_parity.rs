@@ -112,6 +112,62 @@ async fn agent_plugin_with_dotted_name_contributes_to_the_inspected_context() {
     assert!(context.instructions.contains("PLUGIN_CONTEXT_SENTINEL"));
 }
 
+/// Read from the plugin, with nothing written to the workspace.
+#[tokio::test]
+async fn an_agent_reads_the_skills_a_plugin_brings() {
+    let plugin = tempfile::tempdir().expect("plugin dir");
+    let skill = plugin.path().join("skills/notes");
+    fs::create_dir_all(&skill).expect("skill dir");
+    fs::write(
+        plugin.path().join("plugin.json"),
+        r#"{
+          "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+          "name": "notes",
+          "version": "0.1.0",
+          "description": "Offline fixture"
+        }"#,
+    )
+    .expect("manifest");
+    fs::write(
+        skill.join("SKILL.md"),
+        "---\nname: notes\ndescription: Write notes\n---\nPLUGIN_SKILL_SENTINEL\n",
+    )
+    .expect("skill");
+
+    let workspace = tempfile::tempdir().expect("workspace");
+    let call = |id: &str, name: &str, arguments| everruns::ToolCall {
+        id: id.into(),
+        name: name.into(),
+        arguments,
+    };
+    let model = Model::simulated_with_config(
+        everruns::LlmSimConfig::fixed("ok").with_tool_call_sequence(vec![
+            vec![call("list", "list_skills", serde_json::json!({}))],
+            vec![call(
+                "read",
+                "activate_skill",
+                serde_json::json!({"name": "notes"}),
+            )],
+            vec![],
+        ]),
+    );
+    let agent = Agent::builder()
+        .instructions("Use configured plugins.")
+        .model(model)
+        .workspace(workspace.path())
+        .capability("skills")
+        .plugin(plugin.path())
+        .expect("plugin compiles")
+        .build()
+        .expect("agent builds");
+    let session = InMemoryEngine::new().create(agent);
+    session.send_and_wait("hello").await.expect("turn");
+    let log = format!("{:?}", session.events_after(0).await.expect("events"));
+    assert!(log.contains("Write notes"), "{log}");
+    assert!(log.contains("PLUGIN_SKILL_SENTINEL"), "{log}");
+    assert!(!workspace.path().join(".agents").exists());
+}
+
 #[cfg(feature = "mcp-stdio")]
 #[tokio::test]
 async fn stdio_mcp_is_discovered_through_the_framework() {

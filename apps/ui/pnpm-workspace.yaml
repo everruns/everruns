@@ -8,16 +8,17 @@ overrides:
   # deps, jest tooling).
   hono: 4.13.26
   '@hono/node-server': 2.1.8
-  # glob 15.0.5 is the first release outside GHSA-ph72-6qx5-m2gq
-  # (10.4.0..15.0.4), GHSA-c2rc-mfgr-7g6v (14.0.0..14.0.8) and
-  # GHSA-hp5p-9wvv-f553 (14.0.6..14.0.7), all covering the ignore-pattern
-  # handling; transitive via jest tooling and test-exclude.
-  'glob@>=9.0.0 <15.0.5': 15.0.5
-  # minimatch 11.0.25 is the first release outside GHSA-p9q2-3w37-w9wr
+  # glob 15.0.14 is the first release outside GHSA-w4g8-mp59-hhc3
+  # (9.2.0..15.0.13, childrenIgnored() bypass for literal path prefixes); it
+  # also covers GHSA-ph72-6qx5-m2gq (10.4.0..15.0.4), GHSA-c2rc-mfgr-7g6v
+  # (14.0.0..14.0.8) and GHSA-hp5p-9wvv-f553 (14.0.6..14.0.7), all in the
+  # ignore-pattern handling; transitive via jest tooling and test-exclude.
+  'glob@>=9.0.0 <15.0.14': 15.0.14
+  # glob 15.0.14 requires minimatch 11.0.26. 11.0.25 is the first outside GHSA-p9q2-3w37-w9wr
   # (superlinear mergeRows compile time, 11.0.0..11.0.24); it also covers the
   # cache-key fixes from 11.0.11 and 11.0.12 (GHSA-2mvf-44v5-7m6v,
   # GHSA-49wm-jrhm-7jr8). Transitive via glob, test-exclude and the MCP SDK.
-  'minimatch@>=7.0.0 <11.0.25': 11.0.25
+  'minimatch@>=7.0.0 <11.0.26': 11.0.26
   zod: 4.6.7
   source-map-js: 1.2.2
   # parse5 8.1.1 is the first release outside GHSA-wp8c-jm64-5g84
@@ -81,7 +82,8 @@ minimumReleaseAgeExclude:
   - "fast-uri@3.1.9"
   # Security fix published inside the age window (see the override above), and
   # the exact release of its own matcher package that it requires.
-  - "minimatch@11.0.25"
+  - "minimatch@11.0.26"
+  - "glob@15.0.14"
   - "@isaacs/nonrecursive-glob-match@1.1.13"
   # A2UI 1.0 standard catalog selected for shared chat rendering.
   - "@copilotkit/a2ui-renderer@1.83.0"

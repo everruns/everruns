@@ -20,6 +20,8 @@
 //!   does: a clone token reads only the repositories asked for, a push token
 //!   writes contents of exactly one. Personal tokens and session secrets are
 //!   never delivered to the sandbox. THREAT[TM-GITHUB-009].
+//! - Without a sandbox the same tools work over the session's files
+//!   (`repository_files`), where the Bashkit shell edits them.
 //! - Clones are shallow, not blobless. A blobless clone fetches file contents
 //!   later, on an ordinary `git diff` or `git checkout`, and those fetches
 //!   would fail without a credential.
@@ -45,6 +47,7 @@ use serde_json::{Value, json};
 
 use super::GitHubActsAs;
 use super::fix_pull_requests::is_valid_branch;
+use super::repository_files::Files;
 use super::tools::{enforce_github_network_access, is_valid_owner_repo, required_str};
 
 pub const REPOSITORIES_CAPABILITY_ID: &str = "repositories";
@@ -53,7 +56,7 @@ const DEFAULT_DEPTH: u64 = 200;
 const MAX_DEPTH: u64 = 10_000;
 const MAX_REPOSITORIES: usize = 20;
 const MAX_ERROR_BYTES: usize = 1_500;
-const MAX_INSTRUCTIONS_BYTES: usize = 16 * 1024;
+pub(super) const MAX_INSTRUCTIONS_BYTES: usize = 16 * 1024;
 /// Session feature this capability contributes.
 pub const REPOSITORIES_FEATURE: &str = "repositories";
 pub(super) const STATUS_TIMEOUT_MS: u64 = 60_000;
@@ -80,7 +83,7 @@ pub enum RepositoryAccess {
 }
 
 impl RepositoryAccess {
-    fn as_str(self) -> &'static str {
+    pub(super) fn as_str(self) -> &'static str {
         match self {
             Self::Read => "read",
             Self::Write => "write",
@@ -126,8 +129,9 @@ pub struct RepositoryEntry {
 #[schemars(crate = "everruns_contracts::capability::schemars")]
 pub struct RepositoriesConfig {
     /// Whose GitHub identity clones and pushes. Only a GitHub App installation
-    /// can be narrowed to the repositories below, so `agent` (default) is the
-    /// setting that works; a person's own sign-in is never handed to a sandbox.
+    /// can be narrowed to the repositories below, so with a sandbox `agent`
+    /// (default) is the setting that works: a person's own sign-in is never
+    /// handed to a sandbox. Without a sandbox `person` works too.
     #[schemars(title = "Act on GitHub as")]
     pub acts_as: GitHubActsAs,
     /// Repositories checked out when the session starts work.
@@ -248,7 +252,7 @@ impl RepositoriesConfig {
         Ok(())
     }
 
-    fn entry(&self, repo: &str) -> Option<&RepositoryEntry> {
+    pub(super) fn entry(&self, repo: &str) -> Option<&RepositoryEntry> {
         self.repositories
             .iter()
             .find(|entry| entry.repo.eq_ignore_ascii_case(repo))
@@ -256,7 +260,7 @@ impl RepositoriesConfig {
 
     /// What the session may do with `repo`: its listed access, else what the
     /// add policy gives a repository the agent brought in.
-    fn access(&self, repo: &str) -> Option<RepositoryAccess> {
+    pub(super) fn access(&self, repo: &str) -> Option<RepositoryAccess> {
         match self.entry(repo) {
             Some(entry) => Some(entry.access),
             None => match self.add_repositories {
@@ -289,7 +293,7 @@ impl Capability for RepositoriesCapability {
     }
 
     fn description(&self) -> &str {
-        "Work on several GitHub repositories in one sandbox: check them out side by side, see what changed in each, and push one work branch per session. The sandbox never keeps a GitHub credential."
+        "Work on several GitHub repositories in one session: check them out side by side, see what changed in each, and push one work branch per session. With a sandbox they are git checkouts, and the sandbox never keeps a GitHub credential. Without one they are plain files to read, edit and push."
     }
 
     fn status(&self) -> CapabilityStatus {
@@ -317,17 +321,7 @@ impl Capability for RepositoriesCapability {
         // Invalid config is rejected on write; anything that still fails here
         // gets the defaults: no listed repositories, added ones read-only.
         let config = RepositoriesConfig::parse(config).unwrap_or_default();
-        let mut tools: Vec<Box<dyn Tool>> = vec![
-            Box::new(RepoTool::new(RepoAction::Status, &config)),
-            Box::new(RepoTool::new(RepoAction::Sync, &config)),
-        ];
-        if config.add_repositories != AddRepositories::Off {
-            tools.push(Box::new(RepoTool::new(RepoAction::Add, &config)));
-        }
-        if config.can_push() {
-            tools.push(Box::new(RepoTool::new(RepoAction::Push, &config)));
-        }
-        tools
+        repo_tools(&config, super::GITHUB_API_BASE)
     }
 
     async fn system_prompt_contribution(
@@ -358,11 +352,30 @@ impl Capability for RepositoriesCapability {
         vec![CapabilityLocalization::text(
             "uk",
             "Репозиторії",
-            "Робота з кількома репозиторіями GitHub в одній пісочниці: вони лежать поруч, \
-             видно зміни в кожному, і на сесію є одна робоча гілка. Пісочниця не зберігає \
-             облікових даних GitHub.",
+            "Робота з кількома репозиторіями GitHub в одній сесії: вони лежать поруч, \
+             видно зміни в кожному, і на сесію є одна робоча гілка. У пісочниці це git-копії, \
+             і вона не зберігає облікових даних GitHub. Без неї це звичайні файли, які можна \
+             читати, змінювати й надсилати.",
         )]
     }
+}
+
+pub(super) fn repo_tools(config: &RepositoriesConfig, api_base: &str) -> Vec<Box<dyn Tool>> {
+    let mut actions = vec![RepoAction::Status, RepoAction::Sync];
+    if config.add_repositories != AddRepositories::Off {
+        actions.push(RepoAction::Add);
+    }
+    if config.can_push() {
+        actions.push(RepoAction::Push);
+    }
+    let tool = |action| -> Box<dyn Tool> {
+        Box::new(RepoTool {
+            action,
+            config: config.clone(),
+            api_base: api_base.to_string(),
+        })
+    };
+    actions.into_iter().map(tool).collect()
 }
 
 /// What the model is told about its repositories. Derived from the config, so
@@ -391,6 +404,19 @@ fn environment_block(config: &RepositoriesConfig, session: SessionId) -> String 
             ));
         }
     }
+    // Only the tools know whether there is a sandbox, but a person's own sign-in
+    // never works with one, so there it is always files.
+    if config.acts_as == GitHubActsAs::Person {
+        block.push_str(&format!(
+            "\n\nThere is no sandbox: a repository is copied into plain files when you ask for it \
+             with repo_sync, so do that only when the work needs it. There is no git, so read and \
+             edit the files with the shell and the file tools, and read a repository's `AGENTS.md` \
+             before changing it. repo_push commits your changes to a writable repository's work \
+             branch `{}`. You cannot build or run the code here, so say so when a change is untested.",
+            config.work_branch(session)
+        ));
+        return block;
+    }
     block.push_str(&format!(
         "\n\nCheck the repositories out before anything else: asking for their status does it \
          and shows each one's branch and changes. The repositories folder itself is not a repository. \
@@ -400,6 +426,9 @@ fn environment_block(config: &RepositoriesConfig, session: SessionId) -> String 
          from the shell cannot reach private repositories: bring code in and out with the \
          repository tools. A change that spans repositories is one pull request per \
          repository; link them to each other in their descriptions.\n\n\
+         When the repository tools report `\"mode\": \"files\"`, there is no sandbox and no git: \
+         copy a repository with repo_sync, edit the files where they are, and push them with a \
+         commit message.\n\n\
          Code navigation is exact inside one repository. Across repositories, a symbol's users \
          are found by searching for its name.",
         config.work_branch(session)
@@ -429,7 +458,7 @@ fn repo_from_url(url: &str) -> Option<String> {
 
 /// The directory a repository is checked out in, and the one used when that
 /// name is taken by a different repository.
-fn directory_names(repo: &str) -> (String, String) {
+pub(super) fn directory_names(repo: &str) -> (String, String) {
     let (owner, name) = repo.split_once('/').unwrap_or(("", repo));
     (name.to_string(), format!("{owner}-{name}"))
 }
@@ -882,19 +911,21 @@ enum RepoAction {
 struct RepoTool {
     action: RepoAction,
     config: RepositoriesConfig,
+    api_base: String,
 }
 
 impl RepoTool {
-    fn new(action: RepoAction, config: &RepositoriesConfig) -> Self {
-        Self {
-            action,
-            config: config.clone(),
-        }
+    /// The session's files, when it has no sandbox to check out into.
+    fn files<'a>(&'a self, context: &'a ToolContext) -> Option<Files<'a>> {
+        Files::of(&self.config, context, &self.api_base)
     }
 
     /// Check out every listed repository that is not there yet, then report
     /// all checkouts.
     async fn status(&self, context: &ToolContext) -> Result<Value, ToolExecutionResult> {
+        if let Some(files) = self.files(context) {
+            return files.status().await;
+        }
         let sandbox = sandbox(context)?;
         let (root, present) = checkouts(sandbox.as_ref(), context).await?;
         let missing: Vec<CloneTarget> = self
@@ -979,6 +1010,9 @@ impl RepoTool {
                 "{repo} is not one of this session's repositories, and adding others is turned off."
             )));
         };
+        if let Some(files) = self.files(context) {
+            return files.add(repo, git_ref.as_deref()).await;
+        }
         let sandbox = sandbox(context)?;
         let (_, present) = checkouts(sandbox.as_ref(), context).await?;
         if present.len() >= MAX_REPOSITORIES
@@ -1067,6 +1101,16 @@ impl RepoTool {
                     ))
                 })?,
         };
+        if let Some(files) = self.files(context) {
+            let git_ref = arguments.get("ref").and_then(Value::as_str).map(str::trim);
+            let git_ref = git_ref.filter(|git_ref| !git_ref.is_empty());
+            if git_ref.is_some_and(|git_ref| !is_valid_branch(git_ref)) {
+                return Err(ToolExecutionResult::tool_error(
+                    "ref is not a valid branch name",
+                ));
+            }
+            return files.sync(repo, git_ref).await;
+        }
         let sandbox = sandbox(context)?;
         let checkout = self.checkout_of(sandbox.as_ref(), context, repo).await?;
         let branch = match arguments.get("ref").and_then(Value::as_str).map(str::trim) {
@@ -1145,6 +1189,9 @@ impl RepoTool {
         arguments: &Value,
         context: &ToolContext,
     ) -> Result<Value, ToolExecutionResult> {
+        if let Some(files) = self.files(context) {
+            return files.push(arguments).await;
+        }
         let repo = required_str(arguments, "repo")?;
         if !is_valid_owner_repo(repo) {
             return Err(ToolExecutionResult::tool_error(
@@ -1264,7 +1311,7 @@ impl Tool for RepoTool {
                 "Fetch a branch of a checked-out repository from GitHub into origin/<branch> (the base branch by default) and report how far the checkout is ahead and behind. It merges nothing. Raise `depth` when you need more history than the checkout has."
             }
             RepoAction::Push => {
-                "Push the session's work branch of one writable repository to GitHub. The checkout must be on the work branch. Never forces. Commit first: uncommitted files are not pushed."
+                "Push the session's work branch of one writable repository to GitHub. The checkout must be on the work branch. Never forces. Commit first: uncommitted files are not pushed. Without a sandbox there is no git: this commits every file you changed, with `message`."
             }
         }
     }
@@ -1308,7 +1355,18 @@ impl Tool for RepoTool {
             }),
             RepoAction::Push => json!({
                 "type": "object",
-                "properties": { "repo": repo_property() },
+                "properties": {
+                    "repo": repo_property(),
+                    "message": {
+                        "type": "string",
+                        "description": "Commit message. Needed without a sandbox, where this call makes the commit."
+                    },
+                    "deleted": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Without a sandbox: files you deleted, by their path in the repository. A file that is only missing stays."
+                    }
+                },
                 "required": ["repo"],
                 "additionalProperties": false
             }),

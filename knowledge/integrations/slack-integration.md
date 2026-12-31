@@ -86,7 +86,7 @@ Key fields:
 |----------|-------------|----------|
 | `per_thread` | `slack:thread:{thread_ts}` | Each Slack thread = separate session |
 | `per_channel` | `slack:channel:{channel}` | One session per channel |
-| `per_user` | `slack:user:{user}` | One session per user |
+| `per_user` | `slack:user:{user}` | One session per user. For an agent with things of the person's own (`person_bound`), direct messages only: each channel thread gets a session of its own, so what it read in private is not repeated in a channel (TM-AUTHZ-031) |
 
 ## Replies
 

@@ -73,7 +73,7 @@ Managed sandbox environments for isolated code execution.
 |---|---|---|
 | Managed Environment | `session_sandbox` | 9 |
 | [Sandbox Desktop](/capabilities/computer-use/#desktop-in-a-sandbox) | `sandbox_desktop` | 1 (added by a Sandbox Template with a desktop) |
-| [Sandbox Fleet](/capabilities/sandbox-fleet/) | `sandbox_fleet` | 8 |
+| [Sandbox Fleet](/capabilities/sandbox-fleet/) | `sandbox_fleet` | 9 |
 | [Daytona](/capabilities/daytona/) | `daytona` | 10 |
 
 ### Code navigation
@@ -158,7 +158,7 @@ Agent self-management and platform control.
 | Capability | ID | Tools |
 |---|---|---|
 | [Platform](/capabilities/platform/) | `platform` | 3 |
-| [Self-Setup](/capabilities/self-setup/) | `self_setup` | 5 |
+| [Self-Setup](/capabilities/self-setup/) | `self_setup` | 14 |
 
 ### Generative UI
 

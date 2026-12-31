@@ -197,6 +197,7 @@ impl DbConnectionResolver {
             let Some(row) = row else {
                 continue;
             };
+            let owner = row.actor_id;
             if let Some((token, github_installation_scope)) = self
                 .scoped_github_credential(
                     OAuthScope::Session(session),
@@ -213,8 +214,48 @@ impl DbConnectionResolver {
                     github_installation_scope,
                 }));
             }
+            if access.acts_as == McpServerActsAs::User {
+                self.refuse_outside_private(session, owner).await?;
+            }
         }
         Ok(None)
+    }
+
+    /// Refuse with the reason when the turn's person did connect GitHub,
+    /// but talks to the agent where others can read along. Saying "not
+    /// connected" there sent people to connect an account they already had.
+    async fn refuse_outside_private(&self, session: SessionId, owner: ActorId) -> Result<()> {
+        use crate::domains::resource_access as access;
+        let Some(input_message_id) = self.input_message_id else {
+            return Ok(());
+        };
+        if self.runtime_subject(session).await? != Some(owner) {
+            return Ok(());
+        }
+        let ctx = crate::domains::common::Ctx::minimal(
+            everruns_core::Caller::internal(self.scope_org_id(OAuthScope::Session(session)).await?),
+            Arc::new(self.db.clone()),
+            Some(Arc::new(self.encryption.clone())),
+            Arc::new(everruns_core::DefaultPermissionResolver),
+        );
+        let invocation = everruns_contracts::runtime::credential_services::CredentialInvocation {
+            session_id: session,
+            input_message_id,
+        };
+        let private = access::actor(
+            &ctx,
+            invocation,
+            everruns_contracts::runtime::resource_access::CredentialUsage::User,
+        )
+        .await;
+        if private.is_ok() {
+            return Ok(());
+        }
+        Err(AgentLoopError::refused(
+            "The person's own GitHub sign-in works only where nobody else can read along: \
+             a direct message with this agent, or their own chat in Everruns. They are connected \
+             already. Ask them to continue there.",
+        ))
     }
 
     /// The App a helper session borrows from the agent that started it.

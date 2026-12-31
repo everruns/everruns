@@ -156,8 +156,7 @@ impl AgentBuilder {
                 .as_ref()
                 .is_some_and(|services| services.resolves(reference.id()).is_some());
             if !registry.has(reference.id())
-                && !everruns_core::is_declarative_capability(reference.id())
-                && !everruns_contracts::runtime::capabilities::injected::is_injected_capability(
+                && !everruns_contracts::runtime::capabilities::carries_declarative_definition(
                     reference.id(),
                 )
                 && !host_resolves

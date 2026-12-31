@@ -443,7 +443,9 @@ Each step is one PR unless noted, and leaves everything working.
    agent or session, not on the sandbox template, so one template serves many
    repository sets. Each clone, fetch and push mints its own token (contents
    read for the repositories fetched, contents write for the one pushed) and
-   hands it to one git command; the sandbox keeps none (TM-GITHUB-009). See
+   hands it to one git command; the sandbox keeps none (TM-GITHUB-009).
+   Without a sandbox the same tools copy files and commit through the API
+   (`repository_files.rs`), which also works with a person's own sign-in. See
    [Coding Harness](../harnesses/coding-harness.md). Not done: injection at
    the egress proxy.
 7. **Usage report** (D6).

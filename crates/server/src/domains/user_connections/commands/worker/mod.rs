@@ -59,6 +59,9 @@ pub(crate) fn lookup_failed(
     what: &'static str,
 ) -> impl FnOnce(everruns_contracts::error::AgentLoopError) -> CommandError {
     move |error| {
+        if let everruns_contracts::error::AgentLoopError::Refused(reason) = error {
+            return CommandError::forbidden(reason);
+        }
         tracing::error!(%error, "{what}");
         CommandError::internal(anyhow::anyhow!(what))
     }

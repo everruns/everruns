@@ -44,6 +44,8 @@ mod session_file_system_factory;
 pub mod session_services;
 #[path = "host/turn_backend.rs"]
 mod turn_backend;
+#[path = "host/virtual_files.rs"]
+pub mod virtual_files;
 #[path = "host/workspace.rs"]
 mod workspace;
 

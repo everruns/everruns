@@ -261,3 +261,69 @@ async fn an_installed_mcp_server_compiles_as_its_catalog_preset() {
     );
     compile(&layers).unwrap();
 }
+
+/// A plugin goes along with its definition, its MCP servers as the agent's
+/// own. A bare ref (the install is gone), one the conversation turned off and
+/// one that needs what the agent lacks stay behind, servers included.
+#[test]
+fn a_plugin_compiles_with_its_definition() {
+    let mut layers = layers(true);
+    let definition = |server: &str, needs: &str| {
+        json!({
+            "name": "pages",
+            "description": "Publish pages.",
+            "system_prompt": "Publish long answers.",
+            "environment": needs,
+            "mcp_servers": { server: {
+                "type": "http",
+                "url": format!("https://{server}.example/mcp"),
+                "actsAs": "user",
+                "auth_mode": "oauth",
+                "oauth_provider_id": "mcp_oauth_pages",
+                "headers": { "Authorization": "Bearer pages-key" },
+            } },
+        })
+    };
+    let agent = layers.agent.as_mut().unwrap();
+    for (id, config) in [
+        ("plugin:plugin_a", definition("pages", "conversation")),
+        ("plugin:plugin_off", definition("off", "conversation")),
+        ("plugin:plugin_big", definition("big", "sandbox")),
+        ("plugin:plugin_gone", json!({})),
+    ] {
+        agent
+            .capabilities
+            .push(AgentCapabilityConfig::with_config(id, config));
+    }
+    layers.session = Some(AgentConfigOverlay {
+        capabilities: vec![AgentCapabilityConfig::with_config(
+            "plugin:plugin_off",
+            json!({ "enabled": false }),
+        )],
+        ..Default::default()
+    });
+    let declaration = compile(&layers).unwrap();
+    let package = declaration.package().unwrap();
+    let manifest = package.manifest();
+    let plugins: Vec<_> = manifest
+        .capabilities
+        .iter()
+        .filter(|c| c.id().starts_with("plugin:"))
+        .collect();
+    assert_eq!(plugins.len(), 1, "{plugins:?}");
+    assert_eq!(plugins[0].id(), "plugin:plugin_a");
+    let config = plugins[0].config_value();
+    assert_eq!(config["system_prompt"], "Publish long answers.");
+    assert!(config["mcp_servers"].is_null(), "{config}");
+    let servers: Vec<_> = manifest.mcp_servers.keys().collect();
+    assert_eq!(servers, ["pages"]);
+    // Its sign-in stays with the layers, where the data plane's copy finds it.
+    assert_eq!(manifest.mcp_servers["pages"].oauth_provider_id, None);
+    let written = mcp_servers(&layers);
+    assert_eq!(
+        written["pages"].oauth_provider_id.as_deref(),
+        Some("mcp_oauth_pages")
+    );
+    let text = serde_json::to_string(&declaration).unwrap();
+    assert!(!text.contains("pages-key"), "{text}");
+}

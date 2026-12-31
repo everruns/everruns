@@ -297,6 +297,11 @@ Shipped 17, one blocked.
 | `per_channel` | One session serves the channel. | `slack:channel:{channel}` |
 | `per_user` | One session serves each Slack user. | `slack:user:{user}` |
 
+An agent with [Self-Setup](/capabilities/self-setup/), personal MCP servers or a
+personal browser keeps a `per_user` person's direct messages apart from channels:
+the direct message is their session, and each channel thread is one of its own. What
+the agent reads for someone in private stays out of a channel.
+
 New channels start with `coordinated`: one agent in the channel that hands real work to threads. Use `per_thread` when every thread is a separate request, such as a support queue.
 
 ### One agent, with threads
