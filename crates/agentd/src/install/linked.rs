@@ -180,6 +180,7 @@ fn archive_store(
     match choice {
         None => Ok(store),
         Some(encoding) => {
+            #[cfg(unix)]
             anyhow::ensure!(
                 store.native_profile.is_none() || encoding == crate::store::ArchiveEncoding::Zstd,
                 "native profile requires compressed archives"
@@ -211,15 +212,14 @@ mod archive_tests {
                 .archive_encoding,
             ArchiveEncoding::Plain
         );
-        assert_eq!(
-            archive_store(
-                Store::open(uri.as_str()).unwrap(),
-                Some(ArchiveEncoding::Zstd)
-            )
-            .unwrap()
-            .archive_encoding,
-            ArchiveEncoding::Zstd
+        let compressed = archive_store(
+            Store::open(uri.as_str()).unwrap(),
+            Some(ArchiveEncoding::Zstd),
         );
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        assert_eq!(compressed.unwrap().archive_encoding, ArchiveEncoding::Zstd);
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        assert!(compressed.is_err());
         assert!(
             archive_store(
                 Store::open("memory:///").unwrap(),
@@ -227,22 +227,25 @@ mod archive_tests {
             )
             .is_err()
         );
-        let native_uri = format!(
-            "native-v1+{}",
-            url::Url::from_directory_path(root.path().join("native")).unwrap()
-        );
-        assert!(
-            archive_store(
-                Store::open(&native_uri).unwrap(),
-                Some(ArchiveEncoding::Plain)
-            )
-            .is_err()
-        );
-        assert_eq!(
-            archive_store(Store::open(&native_uri).unwrap(), None)
-                .unwrap()
-                .archive_encoding,
-            ArchiveEncoding::Zstd
-        );
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        {
+            let native_uri = format!(
+                "native-v1+{}",
+                url::Url::from_directory_path(root.path().join("native")).unwrap()
+            );
+            assert!(
+                archive_store(
+                    Store::open(&native_uri).unwrap(),
+                    Some(ArchiveEncoding::Plain)
+                )
+                .is_err()
+            );
+            assert_eq!(
+                archive_store(Store::open(&native_uri).unwrap(), None)
+                    .unwrap()
+                    .archive_encoding,
+                ArchiveEncoding::Zstd
+            );
+        }
     }
 }
