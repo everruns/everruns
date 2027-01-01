@@ -20,6 +20,7 @@ mod append;
 mod backend;
 mod collector;
 mod dispatch;
+mod feed_archive;
 mod filesystem;
 mod metadata;
 mod objects;

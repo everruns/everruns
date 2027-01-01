@@ -97,6 +97,16 @@ async fn captured_pitr_reads_between_bases_and_refuses_a_missing_captured_tail()
     publication::log(&catalog, &raw, 0, 0, vec![timed(2, 9, 30)])
         .await
         .unwrap();
+    let managed = crate::storage::custody::backend::guarded(&raw, &catalog).unwrap();
+    let feed = |index| crate::dp::FeedRecord {
+        index,
+        ordinal: 0,
+        org_id: "synthetic-org".into(),
+        at_unix_ms: 20,
+        labels: Default::default(),
+        record: crate::dp::Record::ConfigApplied { version: 1 },
+    };
+    managed.put_feed("shard-0", 1, &[feed(1)]).await.unwrap();
     let output = private_dir();
     let lease = catalog.backup_lease().unwrap();
     catalog
@@ -104,6 +114,43 @@ async fn captured_pitr_reads_between_bases_and_refuses_a_missing_captured_tail()
         .await
         .unwrap();
     let reader = NativeBackupReader::open(root.path(), output.path()).unwrap();
+    assert_eq!(
+        reader
+            .view()
+            .feed_page("shard-0", 1, None, 256)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    managed.put_feed("shard-0", 1, &[feed(3)]).await.unwrap();
+    assert_eq!(
+        reader
+            .view()
+            .feed_page("shard-0", 1, None, 256)
+            .await
+            .unwrap()
+            .len(),
+        1,
+        "a later native feed object is not in the sealed backup selection"
+    );
+    assert_eq!(
+        managed
+            .feed_page("shard-0", 1, Some((1, 0)), 256)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        reader
+            .view()
+            .feed_page("shard-0", 1, Some((1, 0)), 256)
+            .await
+            .unwrap()
+            .is_empty(),
+        "only the live reader can advance into the later feed archive"
+    );
     let historical = reader.restore_at(0, 25).await.unwrap();
     assert_eq!(historical.last, 1);
     assert_eq!(historical.state.feed.acked, (8, 0));
@@ -129,6 +176,19 @@ async fn captured_pitr_reads_between_bases_and_refuses_a_missing_captured_tail()
     assert!(
         reader.restore_at(0, 25).await.is_err(),
         "an old point cannot hide an incomplete captured tail"
+    );
+    let captured_feed = raw.key("feed/shard-0/1/00000000000000000001-0000000000-00000000000000000001-0000000000.native1.json");
+    raw.inner
+        .put(&captured_feed, b"corrupt synthetic archive".to_vec().into())
+        .await
+        .unwrap();
+    assert!(
+        reader
+            .view()
+            .feed_page("shard-0", 1, None, 256)
+            .await
+            .is_err(),
+        "captured feed integrity is checked before replay"
     );
 }
 

@@ -30,7 +30,7 @@ impl Gate {
         Ok(())
     }
 
-    pub(super) fn require_active_stream(&self) -> anyhow::Result<()> {
+    pub(in crate::storage::custody) fn require_active_stream(&self) -> anyhow::Result<()> {
         let Some(scope) = self.scope else {
             return Ok(());
         };

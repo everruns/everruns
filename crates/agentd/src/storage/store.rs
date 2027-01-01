@@ -558,8 +558,13 @@ impl Store {
         let (Some(first), Some(last)) = (records.first(), records.last()) else {
             return Ok(());
         };
+        let suffix = if self.native_custody {
+            "native1.json"
+        } else {
+            "json"
+        };
         let name = format!(
-            "feed/{source}/{incarnation}/{:020}-{:010}-{:020}-{:010}.json",
+            "feed/{source}/{incarnation}/{:020}-{:010}-{:020}-{:010}.{suffix}",
             first.index, first.ordinal, last.index, last.ordinal
         );
         self.put(self.key(&name), serde_json::to_vec(records)?)

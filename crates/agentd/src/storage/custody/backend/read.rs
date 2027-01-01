@@ -85,17 +85,35 @@ impl Managed {
     pub(super) async fn verify_imported_header(&self, key: &Path) -> object_store::Result<()> {
         let name = self.name(key)?;
         let expected = match &self.catalog {
-            Selection::Captured(capture) => capture.legacy_header(&name).map_err(failed)?,
+            Selection::Captured(capture) => (
+                capture.legacy_header(&name).map_err(failed)?,
+                capture.feed_archive_seal(&name).map_err(failed)?,
+            ),
             Selection::Live(_) => {
                 let gate = self.writable()?.acquire().await.map_err(failed)?;
                 let name = name.clone();
-                tokio::task::spawn_blocking(move || gate.legacy_header(&name))
-                    .await
-                    .map_err(|_| refused())?
-                    .map_err(failed)?
+                tokio::task::spawn_blocking(move || {
+                    Ok::<_, anyhow::Error>((
+                        gate.legacy_header(&name)?,
+                        gate.feed_archive_seal(&name)?,
+                    ))
+                })
+                .await
+                .map_err(|_| refused())?
+                .map_err(failed)?
             }
         };
-        if let Some(expected) = expected {
+        if let Some((bytes, sha)) = expected.1 {
+            let raw = self.source.clone();
+            let name = name.clone();
+            tokio::task::spawn_blocking(move || {
+                LocalObjects::open(&raw)?.verify_read_only(&name, bytes, sha)
+            })
+            .await
+            .map_err(|_| refused())?
+            .map_err(failed)?;
+        }
+        if let Some(expected) = expected.0 {
             let raw = self.source.clone();
             tokio::task::spawn_blocking(move || {
                 use std::os::unix::fs::OpenOptionsExt;

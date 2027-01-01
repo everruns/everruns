@@ -234,6 +234,16 @@ impl NativeBackupReader {
     }
 }
 impl Captured {
+    pub(super) fn feed_archive_seal(&self, name: &str) -> anyhow::Result<Option<(u64, [u8; 32])>> {
+        self.query(|db| {
+            Visibility {
+                db,
+                private_name: ".custody",
+                frozen_scope: None,
+            }
+            .feed_archive_seal(name)
+        })
+    }
     pub(super) fn legacy_header(&self, name: &str) -> anyhow::Result<Option<[u8; 32]>> {
         self.query(|db| super::catalog::legacy_history::expected_header(db, name))
     }

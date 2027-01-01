@@ -108,6 +108,7 @@ enum Write {
     Data,
     Export,
     Metadata,
+    Feed,
 }
 impl Managed {
     fn name(&self, key: &Path) -> object_store::Result<String> {
@@ -152,6 +153,7 @@ impl Managed {
             "blobs" | "orgs" | "sessions" | "file-lists" => Ok(Write::Data),
             "exports" => Ok(Write::Export),
             "event-custody" | "event-custody-index" => Ok(Write::Metadata),
+            "feed" if super::feed_archive::valid_name(&name) => Ok(Write::Feed),
             // Indirect feed/index sources also need their typed adapter; an
             // arbitrary JSON body cannot assert a complete reference manifest.
             _ => Err(refused()),
@@ -182,7 +184,20 @@ impl ObjectStore for Managed {
             return Err(refused());
         }
         let name = self.name(key)?;
-        if matches!(kind, Write::Metadata) {
+        if matches!(kind, Write::Feed) {
+            if !matches!(opts.mode, PutMode::Overwrite)
+                || payload.content_length() > super::feed_archive::MAX_BYTES
+            {
+                return Err(refused());
+            }
+            let bytes = payload
+                .iter()
+                .flat_map(|chunk| chunk.iter().copied())
+                .collect();
+            super::feed_archive::put(catalog, &self.source, name, bytes)
+                .await
+                .map_err(failed)?;
+        } else if matches!(kind, Write::Metadata) {
             if !matches!(opts.mode, PutMode::Create)
                 || payload.content_length() > crate::event_custody::MAX_MANIFEST_BYTES
             {

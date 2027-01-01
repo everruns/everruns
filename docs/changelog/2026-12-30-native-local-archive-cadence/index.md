@@ -19,6 +19,12 @@ state until their recovery roots expire.
 Native profiles accept `--archive-encoding zstd` with their managed writer;
 `plain` is refused.
 
+Native feed archives use checked immutable publication, so control-plane updates
+continue after held feed records flush to the archive. Event pointers retain their
+existing custody proofs through replay and recovery. Recovery images must include
+the reader for catalogue-selected `native1` feed archives; inherited JSON feed
+archives remain readable.
+
 Select the profile explicitly, for example:
 
 ```bash
