@@ -117,7 +117,7 @@ tempfile.workspace = true
 mime_guess = "2"
 markkit = { version = "=0.3.5", default-features = false, features = ["html", "docx", "spreadsheet", "email-body"] }
 channelkit-agentmail = "=0.1.0-alpha.8"
-ammonia = "4"
+ammonia = "4.2.9"
 tokio-tungstenite.workspace = true
 futures-util.workspace = true
 http-body-util = "0.1"
