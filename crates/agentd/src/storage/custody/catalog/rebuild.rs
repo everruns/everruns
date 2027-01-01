@@ -9,6 +9,9 @@ mod activate;
 mod fixture;
 mod seed;
 pub(in crate::storage::custody) use seed::SeededRebuild;
+pub(in crate::storage::custody) use seed::{
+    verify_unstarted_legacy_cache, verify_unstarted_rebuild_cache,
+};
 
 pub(in crate::storage::custody) struct PreparedRebuild {
     _frozen: Frozen,
@@ -41,12 +44,25 @@ impl Frozen {
         members: &BTreeMap<u64, String>,
         max_body_bytes: u64,
     ) -> anyhow::Result<PreparedRebuild> {
+        self.prepare_rebuild_at(raw, members, max_body_bytes, None)
+            .await
+    }
+    pub(in crate::storage::custody) async fn prepare_rebuild_at(
+        self,
+        raw: &Store,
+        members: &BTreeMap<u64, String>,
+        max_body_bytes: u64,
+        at_ms: Option<i64>,
+    ) -> anyhow::Result<PreparedRebuild> {
         anyhow::ensure!(
             (1..=(16u64 << 30) - (64 << 10)).contains(&max_body_bytes),
             "native recovery snapshot byte budget outside reader bound"
         );
         self.catalog.require_store(raw)?;
-        let plan = self.plan_rebuild(members).await?;
+        let plan = match at_ms {
+            Some(at) => self.plan_rebuild_at(members, Some(at)).await?,
+            None => self.plan_rebuild(members).await?,
+        };
         let armed = self.rebuild_armed(&plan).await?;
         if armed {
             let target = self.target_catalog(&plan).await?;
@@ -61,7 +77,7 @@ impl Frozen {
                 });
             }
         }
-        let mut restored = self.restore_prefix(raw).await?;
+        let mut restored = self.restore_point(raw, at_ms).await?;
         anyhow::ensure!(
             restored.state.sessions.values().all(|session| session
                 .authority
@@ -82,6 +98,7 @@ impl Frozen {
         restored.state.parts.clear();
         crate::restore::renew_with_branch(&mut restored.state, plan.incarnation, plan.branch);
         restored.state.membership = plan.membership();
+        restored.state.last_applied = Some(plan.log);
         restored.state.share_definitions();
         let meta = crate::sm::Meta {
             last_log_id: Some(plan.log),

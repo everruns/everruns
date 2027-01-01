@@ -26,6 +26,10 @@ impl Gate {
         )?;
         let scope = self.frame_identity()?.2;
         let name = super::super::super::relative(store, &copy.key)?;
+        anyhow::ensure!(
+            super::super::legacy_history::expected_header(&self.db, &name)?.is_none(),
+            "an imported legacy descriptor cannot be a pending native target"
+        );
         let (sha,bytes,log):(Vec<u8>,i64,Vec<u8>)=self.db.query_row(
             "SELECT sha256,bytes,log FROM bases WHERE name=?1 AND scope=?2 AND idx=?3 AND clock=?4 AND live IN(0,1)
              AND (stored IS NULL OR stored=?5)",

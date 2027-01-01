@@ -46,6 +46,20 @@ pub fn open_posix_existing(path: impl AsRef<Path>) -> Result<Connection> {
     .map(Connection)
 }
 
+/// Open a separately verified, immutable backup catalogue without inheriting
+/// an embedded host's VFS and without permission to create or update metadata.
+#[cfg(unix)]
+pub fn open_posix_read_only(path: impl AsRef<Path>) -> Result<Connection> {
+    rusqlite::Connection::open_with_flags_and_vfs(
+        path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+            | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX
+            | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        "unix",
+    )
+    .map(Connection)
+}
+
 /// Open an independent in-memory SQLite database.
 pub fn open_in_memory() -> Result<Connection> {
     rusqlite::Connection::open_in_memory().map(Connection)

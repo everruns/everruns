@@ -26,6 +26,7 @@ pub struct NativePrimary {
     raw: Store,
     catalog: Catalog,
     cadence: super::ArchiveCadence,
+    writer_version: u8,
 }
 /// Metadata receipt, independent of serving/process readiness.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,6 +38,8 @@ pub struct NativeHandoff {
     pub source: String,
     pub closed_ms: i64,
     pub excluded_partial_assemblies: Option<u64>,
+    /// Requested historical point, retained after the rebuild intent is closed.
+    pub selected_at_ms: Option<i64>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeStatus {
@@ -45,6 +48,19 @@ pub struct NativeStatus {
     pub paused: bool,
     pub last_handoff: Option<NativeHandoff>,
 }
+/// A consistent catalogue and live collector exclusion, not a completed backup.
+/// The backup process must retain this value until both data copies and their
+/// content receipts are durable. Drop resumes ordinary collection.
+pub struct NativeBackup {
+    lease: super::backup_guard::Lease,
+    pub receipt: super::catalog::BackupReceipt,
+}
+impl NativeBackup {
+    pub fn check(&self) -> anyhow::Result<()> {
+        self.lease.check()
+    }
+}
+
 /// Dropping a recovery capability never unpauses a stream.
 pub struct NativeRecovery {
     inner: Frozen,
@@ -64,10 +80,14 @@ pub struct NativeActivation {
     pub verified_seeds: usize,
 }
 
-fn options(uri: &str) -> anyhow::Result<(PathBuf, super::ArchiveCadence)> {
-    let raw = uri
-        .strip_prefix("native-v1+")
-        .ok_or_else(|| anyhow::anyhow!("native profile requires native-v1+file:// URI"))?;
+fn options(uri: &str) -> anyhow::Result<(PathBuf, super::ArchiveCadence, u8)> {
+    let (raw, version) = if let Some(raw) = uri.strip_prefix("native-v1+") {
+        (raw, 1)
+    } else if let Some(raw) = uri.strip_prefix("native-v2+") {
+        (raw, 2)
+    } else {
+        anyhow::bail!("native profile requires versioned local file URI")
+    };
     let mut parsed = url::Url::parse(raw)?;
     let mut cadence = super::ArchiveCadence::default();
     let mut seen = false;
@@ -99,7 +119,7 @@ fn options(uri: &str) -> anyhow::Result<(PathBuf, super::ArchiveCadence)> {
         path.is_absolute() && path.file_name().is_some(),
         "native profile needs a named absolute namespace"
     );
-    Ok((path, cadence))
+    Ok((path, cadence, version))
 }
 // THREAT[TM-FS-030]: opt-in private namespace; never adopt an unknown legacy root.
 fn raw(root: &Path) -> anyhow::Result<Store> {
@@ -116,10 +136,20 @@ fn raw(root: &Path) -> anyhow::Result<Store> {
     Store::native_local(root)
 }
 impl NativePrimary {
+    /// Storage coordination contract; independent of the active Raft protocol.
+    pub fn writer_version(&self) -> u8 {
+        self.writer_version
+    }
     pub(crate) fn open_or_initialize(uri: &str) -> anyhow::Result<Self> {
-        let (root, _) = options(uri)?;
+        let (root, _, writer_version) = options(uri)?;
         match std::fs::symlink_metadata(root) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::initialize_empty(uri),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                anyhow::ensure!(
+                    writer_version == 1,
+                    "native-v2 must be explicitly prepared; an absent migration namespace is not an empty group"
+                );
+                Self::initialize_empty(uri)
+            }
             Err(e) => Err(e.into()),
             Ok(_) => Self::open(uri),
         }
@@ -143,7 +173,7 @@ impl NativePrimary {
     /// Create ONLY a new private directory. Never adopt, delete, rewrite or
     /// scan a legacy namespace. Partial initialization is preserved on error.
     pub fn initialize_empty(uri: &str) -> anyhow::Result<Self> {
-        let (requested, cadence) = options(uri)?;
+        let (requested, cadence, writer_version) = options(uri)?;
         let parent = requested
             .parent()
             .ok_or_else(|| anyhow::anyhow!("native namespace parent absent"))?
@@ -157,25 +187,54 @@ impl NativePrimary {
         File::open(parent)?.sync_all()?;
         let raw = raw(&root)?;
         let catalog = Catalog::create(&root.join(".custody"))?;
+        catalog.initialize_profile(writer_version)?;
         Ok(Self {
             raw,
             catalog,
             cadence,
+            writer_version,
         })
     }
     /// Reopen known native metadata without creating or repairing any file.
     /// Copied/replaced native identities require a separately qualified path.
     pub fn open(uri: &str) -> anyhow::Result<Self> {
-        let (root, cadence) = options(uri)?;
+        let (root, cadence, writer_version) = options(uri)?;
+        anyhow::ensure!(
+            !root.join(".native-preparation-pending").try_exists()?,
+            "native preparation is incomplete; inspect the owned handoff before starting writers"
+        );
         let raw = raw(&root)?;
         let catalog = Catalog::open(&root.join(".custody"))?;
+        catalog.require_profile(writer_version)?;
         catalog.require_store(&raw)?;
         Ok(Self {
             raw,
             catalog,
             cadence,
+            writer_version,
         })
     }
+    /// Capture only into a fresh private destination. No source bodies or
+    /// customer identifiers are emitted. External orchestration must retain
+    /// the lease, cover the actual store URI and verify copied content before
+    /// calling this protection complete. This does not rebind copied actors.
+    pub async fn capture_backup(
+        &self,
+        destination: &Path,
+        max_catalog_bytes: u64,
+    ) -> anyhow::Result<NativeBackup> {
+        anyhow::ensure!(
+            self.writer_version == 2,
+            "backup capture requires native-v2 and exclusively qualified writers/collectors"
+        );
+        let lease = self.catalog.backup_lease()?;
+        let receipt = self
+            .catalog
+            .capture_backup(&lease, destination, max_catalog_bytes)
+            .await?;
+        Ok(NativeBackup { lease, receipt })
+    }
+
     /// Storage options belong to the profile, not the identity-only cfg.store
     /// view passed to start_node. Keep immutable read caching on the raw source.
     pub fn with_cache(mut self, bytes: usize) -> Self {
@@ -191,6 +250,31 @@ impl NativePrimary {
     pub async fn status(&self, shard: u32) -> anyhow::Result<NativeStatus> {
         let gate = self.catalog.acquire().await?;
         tokio::task::spawn_blocking(move || gate.profile_status(shard)).await?
+    }
+    /// Inspect a selected primary prefix without acquiring recovery authority.
+    /// A before/after witness detects concurrent movement; this is not an
+    /// activation permit, a copied-domain rebind or evidence of an empty tail.
+    pub async fn inspect_prefix(&self, shard: u32) -> anyhow::Result<crate::restore::Restored> {
+        let append = super::AppendCustody::new(self.scope(shard).await?);
+        let before = append
+            .primary_witness()
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("native primary has no qualified durable prefix"))?;
+        let found = crate::restore::state_at_known_tip(
+            &self.view()?,
+            shard,
+            crate::restore::ShippedTip {
+                incarnation: self.status(shard).await?.incarnation,
+                last_index: before.log.index,
+            },
+        )
+        .await?;
+        anyhow::ensure!(
+            found.state.last_applied == Some(before.log)
+                && append.primary_witness().await? == Some(before),
+            "native primary changed during inspection"
+        );
+        Ok(found)
     }
     /// Storage custody only: Complete means all frames have exact primary WAL
     /// owners, not that the domain operation succeeded.
@@ -309,6 +393,25 @@ impl NativeRecovery {
         })
     }
 }
+impl NativeRecovery {
+    /// Rewind content within the current committed protocol under an owned,
+    /// durable selection. Retry must specify the identical point and members.
+    /// Cross-protocol points and copied-domain recovery remain separate gates.
+    pub async fn prepare_at(
+        self,
+        members: &BTreeMap<u64, String>,
+        max_body_bytes: u64,
+        at_ms: i64,
+    ) -> anyhow::Result<NativePrepared> {
+        Ok(NativePrepared {
+            inner: self
+                .inner
+                .prepare_rebuild_at(&self.primary.raw, members, max_body_bytes, Some(at_ms))
+                .await?,
+            primary: self.primary,
+        })
+    }
+}
 impl NativePrepared {
     pub async fn preview(&self) -> anyhow::Result<crate::restore::Restored> {
         self.inner.preview().await
@@ -353,3 +456,14 @@ impl NativeSeeded {
 }
 #[cfg(test)]
 mod tests;
+
+pub(super) mod legacy_migration;
+
+mod profile_publication;
+mod stock_recovery;
+
+mod stock_migration;
+pub use stock_migration::StockMigrationReceipt;
+
+mod stock_cold;
+pub use stock_cold::StockRecoveryReceipt;

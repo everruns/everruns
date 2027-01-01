@@ -1,4 +1,5 @@
-//! The platform edge as a command (`everruns-server agentd edge ...`);
+//! The platform edge as a command (`everruns-edge ...`, also
+//! `agentd edge ...` and `everruns-server agentd edge ...`);
 //! legacy AGENTD_* settings stay compatible.
 use clap::Parser;
 use everruns_agentd::{cluster::TopologySource, gateway::Gateway, org_token::OrgTokens};

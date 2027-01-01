@@ -630,12 +630,13 @@ idempotency, SSE and CP-down behavior. Generic agentd has no `edge` role; the
 control-plane-call guard rejects the platform token-exchange path anywhere in
 generic agentd sources.
 
-The edge runs as `everruns-server agentd edge` (and `agentd-testnode edge` in
-test fleets) and reaches agentd over HTTP. Local full-stack startup, Helm and
-Compose run it from the server binary the same way: the data plane image starts
-plain `agentd`, whose `edge` hands over to `everruns-server agentd edge` beside
-it, so every role is still named by the first argument (`runtime_composition.py`
-checks it). The runtime composition CI
+The edge runs as its own `everruns-edge` binary in the data plane image (and
+as `everruns-server agentd edge` in local full-stack startup, `agentd-testnode
+edge` in test fleets) and reaches agentd over HTTP. Helm and Compose name it by
+role: the data plane image starts plain `agentd`, whose `edge` hands over to
+`everruns-edge` beside it, so every role is still named by the first argument
+(`runtime_composition.py` checks it, and that the image carries no server
+binary). The runtime composition CI
 job checks its help from the same-run server artifact.
 
 ## Runtime5 conversation delivery qualification

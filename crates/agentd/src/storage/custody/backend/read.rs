@@ -18,7 +18,10 @@ impl Managed {
     }
     pub(super) async fn public_prefix(&self, key: &Path) -> object_store::Result<bool> {
         let name = self.name(key)?;
-        let gate = self.catalog.acquire().await.map_err(failed)?;
+        if let Selection::Captured(capture) = &self.catalog {
+            return capture.public_prefix(&name).map_err(failed);
+        }
+        let gate = self.writable()?.acquire().await.map_err(failed)?;
         tokio::task::spawn_blocking(move || gate.public_prefix(&name))
             .await
             .map_err(|_| refused())?
@@ -26,7 +29,10 @@ impl Managed {
     }
     pub(super) async fn readable(&self, key: &Path) -> object_store::Result<bool> {
         let name = self.name(key)?;
-        let gate = self.catalog.acquire().await.map_err(failed)?;
+        if let Selection::Captured(capture) = &self.catalog {
+            return capture.readable(&name, self.captured_scope).map_err(failed);
+        }
+        let gate = self.writable()?.acquire().await.map_err(failed)?;
         tokio::task::spawn_blocking(move || gate.readable(&name))
             .await
             .map_err(|_| refused())?
@@ -47,7 +53,19 @@ impl Managed {
                 Ok((self.name(&meta.location)?, meta))
             })
             .collect::<object_store::Result<_>>()?;
-        let gate = self.catalog.acquire().await.map_err(failed)?;
+        if let Selection::Captured(capture) = &self.catalog {
+            return named
+                .into_iter()
+                .filter_map(
+                    |(name, meta)| match capture.readable(&name, self.captured_scope) {
+                        Ok(true) => Some(Ok(meta)),
+                        Ok(false) => None,
+                        Err(error) => Some(Err(failed(error))),
+                    },
+                )
+                .collect();
+        }
+        let gate = self.writable()?.acquire().await.map_err(failed)?;
         tokio::task::spawn_blocking(move || {
             let mut visible = Vec::with_capacity(named.len());
             for (name, meta) in named {
@@ -60,5 +78,42 @@ impl Managed {
         .await
         .map_err(|_| refused())?
         .map_err(failed)
+    }
+}
+
+impl Managed {
+    pub(super) async fn verify_imported_header(&self, key: &Path) -> object_store::Result<()> {
+        let name = self.name(key)?;
+        let expected = match &self.catalog {
+            Selection::Captured(capture) => capture.legacy_header(&name).map_err(failed)?,
+            Selection::Live(_) => {
+                let gate = self.writable()?.acquire().await.map_err(failed)?;
+                let name = name.clone();
+                tokio::task::spawn_blocking(move || gate.legacy_header(&name))
+                    .await
+                    .map_err(|_| refused())?
+                    .map_err(failed)?
+            }
+        };
+        if let Some(expected) = expected {
+            let raw = self.source.clone();
+            tokio::task::spawn_blocking(move || {
+                use std::os::unix::fs::OpenOptionsExt;
+                let file = std::fs::OpenOptions::new()
+                    .read(true)
+                    .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                    .open(raw.local_root()?.join(name))?;
+                let found = super::super::migration_history_header::probe(&file, 16 << 30)?;
+                anyhow::ensure!(
+                    found.header_sha == expected,
+                    "imported legacy archive header changed"
+                );
+                Ok::<_, anyhow::Error>(())
+            })
+            .await
+            .map_err(|_| refused())?
+            .map_err(failed)?;
+        }
+        Ok(())
     }
 }

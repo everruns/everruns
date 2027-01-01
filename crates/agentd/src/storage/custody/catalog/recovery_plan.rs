@@ -13,8 +13,41 @@ pub(in crate::storage::custody) struct RebuildPlan {
     pub hash: Option<[u8; 32]>,
     pub branch: u64,
     pub members: BTreeMap<u64, String>,
+    pub at_ms: Option<i64>,
+}
+// Newest recovery retains the exact legacy intent encoding. A historical
+// choice has a versioned envelope in the same durable intent: an old recovery
+// binary rejects it rather than silently resuming it as newest-state recovery.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HistoricalIntent {
+    native_pitr: u8,
+    at_ms: i64,
+    members: BTreeMap<u64, String>,
+}
+fn intent_bytes(members: &BTreeMap<u64, String>, at_ms: Option<i64>) -> anyhow::Result<Vec<u8>> {
+    match at_ms {
+        None => Ok(serde_json::to_vec(members)?),
+        Some(at_ms) => Ok(serde_json::to_vec(&HistoricalIntent {
+            native_pitr: 1,
+            at_ms,
+            members: members.clone(),
+        })?),
+    }
+}
+fn intent_members(bytes: &[u8]) -> anyhow::Result<(BTreeMap<u64, String>, Option<i64>)> {
+    if let Ok(members) = serde_json::from_slice(bytes) {
+        return Ok((members, None));
+    }
+    let point: HistoricalIntent = serde_json::from_slice(bytes)?;
+    anyhow::ensure!(point.native_pitr == 1, "unsupported native PITR intent");
+    Ok((point.members, Some(point.at_ms)))
 }
 impl RebuildPlan {
+    fn intent_bytes(&self) -> anyhow::Result<Vec<u8>> {
+        intent_bytes(&self.members, self.at_ms)
+    }
+
     pub(super) fn membership(&self) -> openraft::StoredMembership<u64, openraft::BasicNode> {
         let voters = self
             .members
@@ -52,7 +85,7 @@ impl freezing::Frozen {
         let gate = self.catalog.acquire().await?;
         let plan = plan.clone();
         tokio::task::spawn_blocking(move || {
-            let current = gate.plan_rebuild(&serde_json::to_vec(&plan.members)?)?;
+            let current = gate.plan_rebuild(&plan.intent_bytes()?)?;
             anyhow::ensure!(current == plan, "native rebuild intent differs");
             Ok(gate.db.query_row(
                 "SELECT phase=1 FROM rebuild_plans WHERE owner=?1",
@@ -71,7 +104,7 @@ impl freezing::Frozen {
         let gate = self.catalog.acquire().await?;
         let expected = plan.clone();
         tokio::task::spawn_blocking(move || {
-            let current = gate.plan_rebuild(&serde_json::to_vec(&expected.members)?)?;
+            let current = gate.plan_rebuild(&expected.intent_bytes()?)?;
             anyhow::ensure!(current == expected, "native rebuild target intent differs");
             Ok::<_, anyhow::Error>(())
         })
@@ -86,7 +119,15 @@ impl freezing::Frozen {
         &self,
         members: &BTreeMap<u64, String>,
     ) -> anyhow::Result<RebuildPlan> {
-        let encoded = serde_json::to_vec(members)?;
+        self.plan_rebuild_at(members, None).await
+    }
+
+    pub(in crate::storage::custody) async fn plan_rebuild_at(
+        &self,
+        members: &BTreeMap<u64, String>,
+        at_ms: Option<i64>,
+    ) -> anyhow::Result<RebuildPlan> {
+        let encoded = intent_bytes(members, at_ms)?;
         anyhow::ensure!(
             !members.is_empty()
                 && members.len() <= 128
@@ -109,7 +150,7 @@ impl freezing::Frozen {
         let gate = self.catalog.acquire().await?;
         let plan = plan.clone();
         tokio::task::spawn_blocking(move || {
-            let current = gate.plan_rebuild(&serde_json::to_vec(&plan.members)?)?;
+            let current = gate.plan_rebuild(&plan.intent_bytes()?)?;
             anyhow::ensure!(current==plan,"native rebuild plan changed");
             let shard=u32::from_le_bytes(plan.scope[..4].try_into()?);
             anyhow::ensure!(gate.db.execute("UPDATE rebuild_plans SET phase=1 WHERE shard=?1 AND owner=?2 AND phase IN(0,1)",
@@ -127,7 +168,7 @@ impl Gate {
         owner.check()?;
         anyhow::ensure!(owner.id() == plan.owner, "native rebuild owner differs");
         let valid:bool=self.db.query_row("SELECT EXISTS(SELECT 1 FROM rebuild_plans WHERE owner=?1 AND scope=?2 AND incarnation=?3 AND log=?4 AND sha IS ?5 AND branch=?6 AND members=?7 AND phase=1)",
-            params![plan.owner.as_bytes(),&plan.scope,i64::try_from(plan.incarnation)?,&super::sources::log_bytes(plan.log),plan.hash.as_ref().map(|hash|hash.as_slice()),&plan.branch.to_le_bytes(),&serde_json::to_vec(&plan.members)?],|row|row.get(0))?;
+            params![plan.owner.as_bytes(),&plan.scope,i64::try_from(plan.incarnation)?,&super::sources::log_bytes(plan.log),plan.hash.as_ref().map(|hash|hash.as_slice()),&plan.branch.to_le_bytes(),&plan.intent_bytes()?],|row|row.get(0))?;
         anyhow::ensure!(valid, "native armed rebuild identity differs");
         Ok(())
     }
@@ -181,7 +222,12 @@ impl Gate {
         let incarnation = u64::from_le_bytes(scope[4..].try_into()?)
             .checked_add(1)
             .ok_or_else(|| anyhow::anyhow!("native incarnation exhausted"))?
-            .max(2);
+            .max(2)
+            .max(
+                self.inherited_incarnation_floor(shard)?
+                    .checked_add(1)
+                    .ok_or_else(|| anyhow::anyhow!("inherited incarnation exhausted"))?,
+            );
         let incarnation = i64::try_from(incarnation)?;
         let witness = self
             .primary_witness()?
@@ -218,6 +264,7 @@ impl Gate {
                 .map_err(|_| anyhow::anyhow!("invalid rebuild branch"))?,
         );
         anyhow::ensure!(branch != 0, "native rebuild branch must be nonzero");
+        let (members, at_ms) = intent_members(members)?;
         Ok(RebuildPlan {
             owner: owner.id(),
             scope,
@@ -225,7 +272,8 @@ impl Gate {
             log: witness.log,
             hash: witness.hash,
             branch,
-            members: serde_json::from_slice(members)?,
+            members,
+            at_ms,
         })
     }
 }

@@ -24,3 +24,48 @@ pub(super) fn validate(db: &sqlite::QueryConnection) -> anyhow::Result<()> {
     db.prepare("SELECT scope,shard,successor,owner,tip,base,sha,bytes,closed_ms,expired,cleaned,excluded_partial FROM closed_scopes LIMIT 0")?;
     Ok(())
 }
+
+/// An older prefix is authorized by the durable, all-owner transition ledger,
+/// not by finding an object with an older incarnation number. Every successor
+/// must reach the captured active branch and remain inside retained history.
+pub(in crate::storage::custody) fn captured_witness(
+    db: &sqlite::QueryConnection,
+    mut scope: [u8; 12],
+    active: [u8; 12],
+) -> anyhow::Result<crate::types::LogId> {
+    let mut selected = None;
+    for _ in 0..1024 {
+        anyhow::ensure!(
+            scope[..4] == active[..4],
+            "captured history crossed its shard"
+        );
+        if scope == active {
+            return selected.ok_or_else(|| anyhow::anyhow!("closed history source is active"));
+        }
+        let row: Option<(Vec<u8>, Vec<u8>, bool)> = db
+            .query_row(
+                "SELECT successor,tip,expired FROM closed_scopes WHERE scope=?1",
+                params![&scope],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        let (successor, tip, expired) =
+            row.ok_or_else(|| anyhow::anyhow!("captured history has no closed lineage"))?;
+        let next: [u8; 12] = successor
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("captured history successor malformed"))?;
+        let old = u64::from_le_bytes(scope[4..].try_into()?);
+        let new = u64::from_le_bytes(next[4..].try_into()?);
+        anyhow::ensure!(
+            !expired
+                && next[..4] == scope[..4]
+                && new > old
+                && new <= u64::from_le_bytes(active[4..].try_into()?),
+            "captured history is expired or not an ancestor"
+        );
+        let log = super::fences::decode(&tip)?;
+        selected.get_or_insert(log);
+        scope = next;
+    }
+    anyhow::bail!("captured history lineage exceeds recovery bound")
+}

@@ -10,13 +10,15 @@ client APIs. It never imports the platform server or its database. Existing rout
 credential stripping, cache isolation, request limits, idempotency and live-fleet
 security regressions remain the contract.
 
-It is a library: the server binary runs it as the `edge` role of its data
-plane commands, and `agentd-testnode edge` does the same in test fleets.
+It is a library and a small binary. `everruns-edge` is what the data plane
+image runs (`agentd edge` hands over to it); the server binary runs the same
+library as `everruns-server agentd edge` and in all-in-one, and
+`agentd-testnode edge` does the same in test fleets.
 
 ```sh
-cargo build -p everruns-server --features all-in-one
-AGENTD_DATA_PLANE=dp-local target/debug/everruns-server agentd edge \
-  --topology cluster.json --listen 127.0.0.1:7100 \
+cargo build -p everruns-edge --bin everruns-edge
+AGENTD_DATA_PLANE=dp-local target/debug/everruns-edge \
+  --agentd http://127.0.0.1:7000 --listen 127.0.0.1:7100 \
   --control-plane http://127.0.0.1:9000 --api-prefix /api
 ```
 
@@ -26,7 +28,13 @@ sandbox file protocol in process; the image retains its fsdmount clients.
 Standalone `agentd serve` continues to use its native installation API without
 an Everruns control plane or platform edge.
 
-Decision (2026-12-16): no binary of its own. As a separate binary it compiled
-agentd and its dependencies again under other features in every image build,
-and `agentd edge` had to exec a sibling file. The product image's entrypoint is
-`everruns-server agentd`, so charts and Compose keep calling the `edge` role.
+Decision (2026-12-31): a binary of its own again, replacing the 2026-12-16
+decision to run it only from the server. Back then the edge embedded agentd's
+gateway and built it under other features, so a separate binary compiled agentd
+a second time. Since the edge reaches agentd over HTTP (#6196) its dependency
+graph is agentd's plus this crate, with the same features, so the release builds
+it right after agentd for one more link. The data plane image then carries
+`agentd` and `everruns-edge` and no longer the whole server binary. Charts and
+Compose keep calling the `edge` role: `agentd edge` hands over to the sibling
+`everruns-edge` (or, where only the server sits beside it, to
+`everruns-server agentd edge`).

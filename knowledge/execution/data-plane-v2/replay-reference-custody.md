@@ -196,3 +196,45 @@ representative restore objective. Keep the original/rollback source until that p
 No production retention change, remote bucket, distributed lease or storage migration
 is implied. Remote qualification must separately prove create-only conflicts,
 last-modified chronology, acknowledged WAL latency/retry and isolated backup recovery.
+
+### Stock legacy migration qualification
+
+The explicit `everruns-server agentd migrate-stock` command connects the
+qualified stopped-source transfer to the stock host. [Source inspection](../../../crates/agentd/src/storage/custody/legacy_source.rs)
+holds the existing application process lease, verifies the single-voter topology,
+and inspects a separate COW cache. A readable uncommitted tail is refused. A new
+sealed base preserves the source incarnation, committed protocol, membership and
+state; migration does not authorize a disaster-recovery epoch change.
+
+The [cache journal](../../../crates/agentd/src/storage/custody/migration_journal.rs)
+records both directory identities before either create-only rename. Resume must
+reacquire source exclusion, rediscover that exact layout, verify the selected base
+and an untouched seed, and preserve the original cache. The profile is published
+while preparation is still pending. A completed activation is status/readback,
+never permission to repeat initial preparation or reset a later native writer.
+The paired host consumer must reject pending state and consume the exact completed
+profile; its actual Compose and backup wiring are separate deployment gates.
+
+A captured backup is an immutable donor, including its captured catalogue. Cold
+writer preparation creates a separate working namespace and physical lock domain;
+it preserves the old census and uncertainty, then uses normal generation handoff
+and fresh cache seeding. It must never discard a capture or an old actor record to
+make a copied catalogue look unlocked. A local two-repository Restic fixture with
+PostgreSQL dump/restore does not qualify remote transport, an installed timer, or
+recovery of the complete production application.
+
+Legacy history is an explicit migration gate: staging COW-copies sealed archives,
+sidecars and the witnessed generation's WAL, then reconstructs the bounded complete
+applied reference closure, including durable workspace lists. Imported archives keep
+their original strong header/body seals; imported WAL is not fabricated as native
+admission intents. The finite closure remains protected until the qualified replay
+floor passes its stopped-source boundary. Ordinary base thinning cannot release it
+early; real orphans remain collectible and expired history eventually reclaims.
+Older opaque WAL stays in the frozen backed-up parent and is accepted only when a
+current-generation pre-window base already dominates every advertised point. Unknown
+retained lineages fail migration. Historical reads preserve their original protocol;
+writer recovery permits only the data-neutral 5-to-already-committed-6 conversion.
+Other cross-protocol recovery remains refused. Freezing all old archives forever is not a capacity solution;
+neither is deleting them because a new current base exists. A copied host profile
+also needs an owned, resumable rebind to its new cache identities, rather than
+trusting inode numbers restored from another filesystem.

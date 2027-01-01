@@ -15,11 +15,15 @@
 //! A node also serves the gateway API, so a single node is a complete local
 //! runtime.
 
+mod backup_capture;
 mod client;
 pub mod inspect;
 pub mod k8s;
 mod output;
 mod providers;
+mod recovery;
+mod stock_migrate;
+use recovery::{RestorePoint, restore};
 pub mod push;
 pub(crate) mod run_chat;
 
@@ -53,6 +57,22 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Mode {
+    /// Recover a fresh isolated stock host from a captured donor. The original
+    /// writer must already be independently fenced; this does not start work.
+    RecoverStock(stock_migrate::Recover),
+    /// Migrate a stopped stock legacy writer without changing its data, protocol
+    /// or retention. Requires the independently sealed shutdown checkpoint.
+    MigrateStock(stock_migrate::Migrate),
+    /// Capture consistent native metadata while the host backup guard retains
+    /// the same shared collector lease. This alone is not a complete backup.
+    CaptureBackup {
+        #[arg(long)]
+        store: String,
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long, default_value_t = 64 << 20)]
+        max_catalog_bytes: u64,
+    },
     /// Run one node of a shard (plus the gateway API).
     Node {
         #[arg(long, env = "AGENTD_TOPOLOGY")]
@@ -225,6 +245,13 @@ enum Mode {
         /// Report what a restore would find, and write nothing.
         #[arg(long)]
         dry_run: bool,
+        /// Explicit decoded-body bound for native recovery scratch/seed capacity.
+        /// Required for a native write; does not authorize a legacy import or copy rebind.
+        #[arg(long)]
+        native_max_body_bytes: Option<u64>,
+        /// Source generation recorded in the frozen recovery plan. A stale retry cannot rebuild the successor again.
+        #[arg(long)]
+        native_expected_incarnation: Option<u64>,
     },
     /// Take one org's sessions back to a moment, where they live now, on a
     /// running fleet (`restore::restore_org`). No other org changes.
@@ -600,6 +627,19 @@ where
     T: Into<std::ffi::OsString> + Clone,
 {
     init_tracing();
+    let args: Vec<std::ffi::OsString> = args.into_iter().map(Into::into).collect();
+    // Offline metadata maintenance never fetches a controller catalog, starts
+    // a Node, or needs provider credentials. Ordinary linked modes keep their
+    // existing catalog-before-help contract below.
+    if args.get(1).is_some_and(|arg| arg == "capture-backup") {
+        return backup_capture::run(Cli::parse_from(args).command).await;
+    }
+    if args
+        .get(1)
+        .is_some_and(|arg| arg == "migrate-stock" || arg == "recover-stock")
+    {
+        return stock_migrate::run(Cli::parse_from(args).command).await;
+    }
     let host: Arc<dyn Host> = Arc::new(host);
     // Decision: the control plane this data plane is linked to serves its
     // injected capabilities and its sessions' Memory; it is often on an
@@ -623,7 +663,6 @@ where
     if truthy("AGENTD_ALLOW_SECRET_RESOLVER") {
         crate::secret_sources::allow_resolver(true);
     }
-    let args: Vec<std::ffi::OsString> = args.into_iter().map(Into::into).collect();
     // A linked node asks its controller for the runtime catalog before
     // anything else, `--help` included, so a node never starts (or reports
     // itself usable) against a catalog it could not read. An operator's local
@@ -659,6 +698,10 @@ where
         None => host,
     };
     match cli.command {
+        command @ Mode::CaptureBackup { .. } => backup_capture::run(command).await,
+        command @ (Mode::MigrateStock(..) | Mode::RecoverStock(..)) => {
+            stock_migrate::run(command).await
+        }
         Mode::Node {
             topology,
             shard,
@@ -843,8 +886,23 @@ where
             incarnation,
             survivor,
             dry_run,
+            native_max_body_bytes,
+            native_expected_incarnation,
         } => {
-            let store = crate::store::Store::open(&store)?;
+            let point = RestorePoint {
+                at,
+                survivor,
+                incarnation,
+                native_max_body_bytes,
+                native_expected_incarnation,
+            };
+            let native = store.starts_with("native-v1+") || store.starts_with("native-v2+");
+            recovery::validate_options(native, &point, dry_run)?;
+            let store = if native {
+                crate::NativePrimary::open(&store)?.view()?
+            } else {
+                crate::store::Store::open(&store)?
+            };
             let (source, shard, local) = match (single_node_data, topology, shard) {
                 (Some(data), None, None) => (
                     crate::install::single_node::recovery_seed(&data, dry_run)?,
@@ -858,19 +916,7 @@ where
                 ),
                 _ => anyhow::bail!("give --single-node-data or both --topology and --shard"),
             };
-            let report = restore(
-                &store,
-                &source,
-                shard,
-                &local,
-                RestorePoint {
-                    at,
-                    survivor,
-                    incarnation,
-                },
-                dry_run,
-            )
-            .await?;
+            let report = restore(&store, &source, shard, &local, point, dry_run).await?;
             println!("{}", serde_json::to_string_pretty(&report)?);
             Ok(())
         }
@@ -1120,67 +1166,6 @@ fn install_gateway(
     })
 }
 
-/// What the `restore` command restores from.
-struct RestorePoint {
-    at: Option<i64>,
-    survivor: Option<PathBuf>,
-    incarnation: Option<u64>,
-}
-
-/// The `restore` command: a dry run, a rebuild, or seeding nodes of a
-/// rebuilt incarnation.
-async fn restore(
-    store: &crate::store::Store,
-    topology: &TopologySource,
-    shard: ShardId,
-    local: &std::collections::BTreeMap<NodeId, PathBuf>,
-    point: RestorePoint,
-    dry_run: bool,
-) -> anyhow::Result<serde_json::Value> {
-    let RestorePoint {
-        at,
-        survivor,
-        incarnation,
-    } = point;
-    if dry_run {
-        let found = match &survivor {
-            Some(dir) => crate::restore::with_survivor(store, shard, dir).await?,
-            None => crate::restore::state_at(store, shard, at).await?,
-        };
-        return Ok(serde_json::json!({
-            "shard": shard,
-            "from": found.from.map(|c| serde_json::json!({ "incarnation": c.inc, "index": c.index })),
-            "last_index": found.last,
-            "clock_ms": found.state.clock_ms,
-            "sessions": found.state.sessions.len(),
-            "replayed": found.replayed,
-            "from_survivor": found.from_survivor,
-        }));
-    }
-    if local.is_empty() {
-        anyhow::bail!("name the nodes on this machine with --node <id>=<dir>");
-    }
-    if let Some(incarnation) = incarnation {
-        let mut seeded = serde_json::Map::new();
-        for (node, dir) in local {
-            let index = crate::restore::seed(store, shard, incarnation, *node, dir).await?;
-            seeded.insert(node.to_string(), index.into());
-        }
-        return Ok(
-            serde_json::json!({ "shard": shard, "incarnation": incarnation, "seeded": seeded }),
-        );
-    }
-    let members = topology
-        .read()?
-        .shards
-        .get(&shard)
-        .cloned()
-        .ok_or_else(|| anyhow::anyhow!("shard {shard} not in topology"))?;
-    let rebuilt =
-        crate::restore::rebuild(store, shard, &members, local, at, survivor.as_deref()).await?;
-    Ok(serde_json::to_value(rebuilt)?)
-}
-
 fn parse_node_dir(value: &str) -> Result<(NodeId, PathBuf), String> {
     let (node, dir) = value
         .split_once('=')
@@ -1260,7 +1245,10 @@ pub async fn serve_node_with(
     extra: impl FnOnce(Arc<Gateway>) -> axum::Router,
 ) -> anyhow::Result<()> {
     let gateway = Gateway::new(topology);
-    serve_node_with_gateway(cfg, host, listener, join, gateway, extra).await
+    serve_node_with_gateway(cfg, host, listener, join, gateway, |gateway, _node| {
+        extra(gateway)
+    })
+    .await
 }
 
 /// Node listener with the gateway owned by a standalone install. Its route
@@ -1272,7 +1260,7 @@ pub(crate) async fn serve_node_with_gateway(
     listener: tokio::net::TcpListener,
     join: bool,
     gateway: Arc<Gateway>,
-    extra: impl FnOnce(Arc<Gateway>) -> axum::Router,
+    extra: impl FnOnce(Arc<Gateway>, Arc<Node>) -> axum::Router,
 ) -> anyhow::Result<()> {
     let shard = cfg.shard;
     let id = cfg.node_id;
@@ -1320,7 +1308,7 @@ pub(crate) async fn serve_node_with_gateway(
         .merge(crate::sqldb::router(node.clone()))
         .merge(crate::gateway_dp::shard_router(node.clone()))
         .merge(crate::gateway::router_without_install(gateway.clone()))
-        .merge(extra(gateway))
+        .merge(extra(gateway, node.clone()))
         .layer(axum::middleware::from_fn_with_state(
             node.clone(),
             crate::catchup::guard,

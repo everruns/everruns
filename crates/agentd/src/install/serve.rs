@@ -287,7 +287,7 @@ async fn start_on_runtime(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Resu
             internal,
             false,
             node_gateway,
-            move |gateway| {
+            move |gateway, _node| {
                 crate::install_stream::control_plane(gateway).layer(
                     axum::middleware::from_fn_with_state(
                         token,

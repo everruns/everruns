@@ -2,7 +2,14 @@
 //! its publication transaction commits is not a shipment/restore receipt.
 use super::*;
 
-impl Gate {
+/// Shared selection rules for live handles and a sealed backup catalogue.
+/// The backup view has no Gate, actor lease or writer capability.
+pub(in crate::storage::custody) struct Visibility<'a> {
+    pub db: &'a sqlite::QueryConnection,
+    pub private_name: &'a str,
+    pub frozen_scope: Option<[u8; 12]>,
+}
+impl Visibility<'_> {
     fn source_visible(&self, name: &str, base: bool) -> anyhow::Result<bool> {
         let query = if base {
             "SELECT scope FROM bases WHERE name=?1 AND live=1"
@@ -34,8 +41,7 @@ impl Gate {
             return Ok(true);
         };
         let mut maximum = u64::try_from(active)?;
-        if self.frozen.is_some()
-            && let Some(view) = self.scope
+        if let Some(view) = self.frozen_scope
             && view[..4] == scope[..4]
         {
             // acquire() already qualified this exact owned source/target view.
@@ -46,12 +52,10 @@ impl Gate {
     }
 
     pub(in crate::storage::custody) fn public_prefix(&self, name: &str) -> anyhow::Result<bool> {
-        self.identity()?;
         let family = name.split('/').next();
-        Ok(
-            family != self.directory.file_name().and_then(|s| s.to_str())
-                && !family.is_some_and(|s| s.starts_with(".archive-stage-")),
-        )
+        Ok(family != Some(self.private_name)
+            && family != Some(".native-store-id")
+            && !family.is_some_and(|s| s.starts_with(".archive-stage-")))
     }
 
     pub(in crate::storage::custody) fn readable(&self, name: &str) -> anyhow::Result<bool> {
@@ -61,7 +65,14 @@ impl Gate {
         let mut fields = name.split('/');
         let family = fields.next().unwrap_or_default();
         if matches!(family, "event-custody" | "event-custody-index") {
-            return self.indirect_visible(name);
+            return self
+                .db
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM indirect WHERE name=?1 AND live=1)",
+                    params![name],
+                    |r| r.get(0),
+                )
+                .map_err(Into::into);
         }
         if family != "shards" {
             return Ok(true);
@@ -82,5 +93,26 @@ impl Gate {
             }
             _ => Ok(true),
         }
+    }
+}
+
+impl Gate {
+    fn visibility(&self) -> anyhow::Result<Visibility<'_>> {
+        self.identity()?;
+        Ok(Visibility {
+            db: &self.db,
+            private_name: self
+                .directory
+                .file_name()
+                .and_then(|s| s.to_str())
+                .ok_or_else(|| anyhow::anyhow!("native metadata directory invalid"))?,
+            frozen_scope: self.frozen.as_ref().and(self.scope),
+        })
+    }
+    pub(in crate::storage::custody) fn public_prefix(&self, name: &str) -> anyhow::Result<bool> {
+        self.visibility()?.public_prefix(name)
+    }
+    pub(in crate::storage::custody) fn readable(&self, name: &str) -> anyhow::Result<bool> {
+        self.visibility()?.readable(name)
     }
 }

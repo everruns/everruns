@@ -12,6 +12,16 @@ pub(super) async fn packs(
     window: Duration,
     now: i64,
 ) -> anyhow::Result<Swept> {
+    let _backup_guard = match catalog.collection_lease() {
+        Ok(guard) => guard,
+        Err(e)
+            if e.downcast_ref::<std::io::Error>()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::WouldBlock) =>
+        {
+            return Ok(Swept::default());
+        }
+        Err(e) => return Err(e),
+    };
     let gate = catalog.acquire().await?;
     let local = store.clone();
     tokio::task::spawn_blocking(move || {
@@ -79,6 +89,16 @@ pub(super) async fn bases(
     window: Duration,
     now: i64,
 ) -> anyhow::Result<crate::restore_points::Collected> {
+    let _backup_guard = match catalog.collection_lease() {
+        Ok(guard) => guard,
+        Err(e)
+            if e.downcast_ref::<std::io::Error>()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::WouldBlock) =>
+        {
+            return Ok(crate::restore_points::Collected::default());
+        }
+        Err(e) => return Err(e),
+    };
     let gate = catalog.acquire().await?;
     let store = store.clone();
     let runtime = tokio::runtime::Handle::current();
