@@ -223,6 +223,25 @@ impl LocalObjects {
         bytes: u64,
         expected: [u8; 32],
     ) -> anyhow::Result<Stamp> {
+        self.verify_inner(key, bytes, expected, true)
+    }
+
+    pub(super) fn verify_read_only(
+        &self,
+        key: &str,
+        bytes: u64,
+        expected: [u8; 32],
+    ) -> anyhow::Result<Stamp> {
+        self.verify_inner(key, bytes, expected, false)
+    }
+
+    fn verify_inner(
+        &self,
+        key: &str,
+        bytes: u64,
+        expected: [u8; 32],
+        sync: bool,
+    ) -> anyhow::Result<Stamp> {
         let (parent, name) = self.parent(key)?;
         let mut actual = open_at(&parent, &name, false)?;
         let before = Stamp::of(&actual)?;
@@ -246,8 +265,10 @@ impl LocalObjects {
             <[u8; 32]>::from(hash.finalize()) == expected && before == Stamp::of(&actual)?,
             "existing publication differs"
         );
-        actual.sync_all()?;
-        parent.sync_all()?;
+        if sync {
+            actual.sync_all()?;
+            parent.sync_all()?;
+        }
         Ok(before)
     }
 

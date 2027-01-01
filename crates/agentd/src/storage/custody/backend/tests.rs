@@ -1,6 +1,75 @@
 use super::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn native_feed_flush_publishes_an_immutable_replayable_archive() {
+    let root = tempfile::tempdir().unwrap();
+    let raw = Store::open(url::Url::from_directory_path(root.path()).unwrap().as_str()).unwrap();
+    let catalog = Catalog::create(&root.path().join(".custody"))
+        .unwrap()
+        .scoped(0, 0);
+    let store = guarded(&raw, &catalog).unwrap();
+    let records = vec![crate::dp::FeedRecord {
+        index: 10,
+        ordinal: 0,
+        org_id: "synthetic-org".into(),
+        at_unix_ms: 100,
+        labels: Default::default(),
+        record: crate::dp::Record::ConfigApplied { version: 1 },
+    }];
+    let mut legacy = records.clone();
+    legacy[0].index = 5;
+    raw.put_feed("shard-0", 1, &legacy).await.unwrap();
+    let name = "feed/shard-0/1/00000000000000000010-0000000000-00000000000000000010-0000000000.native1.json";
+    let mut unknown = serde_json::to_value(&records).unwrap();
+    unknown[0]["unknown_dependency"] = "synthetic-pack-reference".into();
+    assert!(
+        store
+            .put_object(name, serde_json::to_vec(&unknown).unwrap())
+            .await
+            .is_err()
+    );
+    assert!(store.get_object(name).await.is_err());
+    store.put_feed("shard-0", 1, &records).await.unwrap();
+    store.put_feed("shard-0", 1, &records).await.unwrap();
+    assert_eq!(
+        store.get_object(name).await.unwrap().as_ref(),
+        serde_json::to_vec(&records).unwrap()
+    );
+    let mut conflicting = records.clone();
+    conflicting[0].at_unix_ms += 1;
+    assert!(store.put_feed("shard-0", 1, &conflicting).await.is_err());
+    assert!(store.put_feed("shard-1", 1, &records).await.is_err());
+    assert!(store.put_feed("shard-0", 2, &records).await.is_err());
+    assert!(store.put_feed("../shard-0", 1, &records).await.is_err());
+    let oversized = vec![0; super::super::feed_archive::MAX_BYTES + 1];
+    assert!(store.put_object(name, oversized).await.is_err());
+    assert_eq!(
+        store
+            .feed_page("shard-0", 1, None, 256)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        store
+            .feed_page("shard-0", 1, Some((5, 0)), 256)
+            .await
+            .unwrap()
+            .len(),
+        1,
+        "a short legacy page is followed by the selected native archive"
+    );
+    assert!(
+        store
+            .feed_page("shard-0", 1, Some((10, 0)), 256)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn opaque_apis_cannot_select_sources_mutate_packs_or_complete_uploads_into_root_namespaces() {
     let root = tempfile::tempdir().unwrap();
     let raw = Store::open(url::Url::from_directory_path(root.path()).unwrap().as_str()).unwrap();
@@ -12,6 +81,7 @@ async fn opaque_apis_cannot_select_sources_mutate_packs_or_complete_uploads_into
         "shards/0/packrefs/opaque.json",
         ".custody/catalog.db",
         "event-custody/opaque.json",
+        "feed/shard-0/1/00000000000000000010-0000000000-00000000000000000010-0000000000.native1.json",
     ] {
         let before = std::fs::read(root.path().join(name)).ok();
         assert!(

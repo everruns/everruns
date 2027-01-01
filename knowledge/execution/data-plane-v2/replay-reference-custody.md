@@ -60,6 +60,18 @@ recording an accepted feed prefix. A pin file alone is not a receipt for a final
 pack, feed index, manifest or accepted prefix. Existing history/feed release
 semantics remain authoritative.
 
+The [feed archive adapter](../../../crates/agentd/src/storage/custody/feed_archive.rs)
+publishes ordered bounded record arrays under the active stream's Gate. Every
+event pointer must match its completed immutable custody manifest; existing
+explicit feed pins retain its referenced history. Publication is create-only with
+exact retry readback, not an opaque JSON write or new global retention pin. New
+archives have a `native1` filename marker and a completed catalogue descriptor.
+Captured readers hide later files absent from their sealed catalogue, verify the
+bounded archive digest before returning data, and still read inherited legacy
+JSON archives. Cold recovery carries the selected descriptors into its new physical
+domain; its reader image must support the marked feed artifacts.
+Held-feed flushing and a subsequent turn are part of native runtime acceptance.
+
 ## Admission and ownership
 
 [Producer preparation](../../../crates/agentd/src/storage/custody/producer.rs)

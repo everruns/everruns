@@ -1268,6 +1268,45 @@ async fn normal_feed_custody_coalesces_packs_and_archived_ready_recovers_from_pr
             .any(|record| matches!(record.record, crate::dp::Record::Events { .. }))
     );
     let sealed = node.custody_prefix(records, 1).await.unwrap();
+    let pointer = sealed
+        .iter()
+        .position(|r| matches!(r.record, crate::dp::Record::Events { .. }))
+        .unwrap();
+    let mut forged = sealed.clone();
+    forged[pointer].org_id = "different-synthetic-org".into();
+    assert!(
+        node.shared
+            .store
+            .put_feed("shard-0", 1, &forged)
+            .await
+            .is_err(),
+        "an archive cannot change the tenant bound by the completed feed manifest"
+    );
+    let mut unsealed = sealed.clone();
+    if let crate::dp::Record::Events { custody, .. } = &mut unsealed[pointer].record {
+        *custody = None;
+    }
+    assert!(
+        node.shared
+            .store
+            .put_feed("shard-0", 1, &unsealed)
+            .await
+            .is_err()
+    );
+    node.shared
+        .store
+        .put_feed("shard-0", 1, &sealed)
+        .await
+        .unwrap();
+    assert!(
+        !node
+            .shared
+            .store
+            .feed_page("shard-0", 1, None, 256)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     assert!(
         sealed
             .iter()
@@ -1367,6 +1406,14 @@ async fn normal_feed_custody_coalesces_packs_and_archived_ready_recovers_from_pr
         digest
     );
     let readback = view.event_manifest(&digest).await.unwrap();
+    assert!(
+        !view
+            .feed_page("shard-0", 1, None, 256)
+            .await
+            .unwrap()
+            .is_empty(),
+        "the native feed archive survives loss of the original local Node"
+    );
     for entry in &readback.entries {
         let refs = view
             .custody_segment_window(entry, entry.from)

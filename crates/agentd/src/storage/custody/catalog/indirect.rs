@@ -21,6 +21,40 @@ pub(super) fn validate(db: &sqlite::QueryConnection) -> anyhow::Result<()> {
     Ok(())
 }
 impl Gate {
+    pub(in crate::storage::custody) fn stage_feed_archive(
+        &mut self,
+        name: &str,
+        bytes: usize,
+        sha: [u8; 32],
+        proof: Proof,
+    ) -> anyhow::Result<()> {
+        self.identity()?;
+        anyhow::ensure!(
+            super::super::feed_archive::valid_name(name)
+                && bytes <= super::super::feed_archive::MAX_BYTES,
+            "invalid native feed publication descriptor"
+        );
+        anyhow::ensure!(
+            matches!(proof, Proof::Feed { .. }),
+            "feed archive proof kind differs"
+        );
+        let proof = serde_json::to_vec(&proof)?;
+        let tx = self
+            .db
+            .transaction_with_behavior(sqlite::TransactionBehavior::Immediate)?;
+        tx.execute(
+            "INSERT OR IGNORE INTO indirect VALUES(?1,?2,?3,?4,0)",
+            params![name, &sha, i64::try_from(bytes)?, &proof],
+        )?;
+        let same: bool = tx.query_row(
+            "SELECT sha256=?2 AND bytes=?3 AND proof=?4 FROM indirect WHERE name=?1",
+            params![name, &sha, i64::try_from(bytes)?, &proof],
+            |r| r.get(0),
+        )?;
+        anyhow::ensure!(same, "immutable native feed archive descriptor differs");
+        tx.commit()?;
+        Ok(())
+    }
     fn indirect_proof(&self, store: &Store, name: &str) -> anyhow::Result<Proof> {
         self.require_store(store)?;
         let bytes: Vec<u8> = self.db.query_row(

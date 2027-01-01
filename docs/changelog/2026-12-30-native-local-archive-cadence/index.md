@@ -11,15 +11,18 @@ links:
   prs: [everruns/everruns#6245]
 ---
 
-New native local primary namespaces can space compressed full archives independently
-of local Raft checkpoints. Continuous shipped WAL keeps the points between archives
-restorable, while reference custody protects packs, workspace objects and multipart
-state until their recovery roots expire.
+Native local stores separate compressed full archives from Raft checkpoints.
+Continuous shipped WAL preserves points between archives; reference custody protects
+packs, workspace objects and multipart state until their recovery roots expire.
 
-Native profiles accept `--archive-encoding zstd` with their managed writer;
-`plain` is refused.
+Native feed archives publish immutably after checking custody. Control-plane
+updates continue after held records flush. Recovery images need the reader for
+catalogue-selected `native1` archives; inherited JSON archives remain readable.
 
-Select the profile explicitly, for example:
+Select the native profile explicitly on a qualified local filesystem with private
+node directories and compatible writers. Native archives require Zstd. Read the
+[native prerequisites and recovery boundary](/agentd/operations/#native-local-archive-profile)
+before choosing an archive period.
 
 ```bash
 agentd node --topology /etc/agentd/topology.json --shard 0 --node 1 \
@@ -27,12 +30,8 @@ agentd node --topology /etc/agentd/topology.json --shard 0 --node 1 \
   --store 'native-v1+file:///var/lib/agentd/primary-v1?archive_every_secs=3600'
 ```
 
-The primary namespace must be new, the node directory private, and all writers must
-share the qualified local filesystem and native profile. Ordinary stores keep their
-format and cadence by default. Existing local stores can separately opt into
+Ordinary stores retain their defaults. Existing legacy stores can separately enable
 [compressed full archives](/agentd/operations/#compress-archives-without-changing-a-legacy-store)
-with `everruns-server all-in-one --archive-encoding zstd`,
-without changing their namespace, archive cadence or restore window. Recovery and
-rollback images must contain the compressed-archive reader. This does not migrate existing data or activate a production
-configuration. Read the [native local archive prerequisites and recovery boundary](/agentd/operations/#native-local-archive-profile)
-before choosing an archive period.
+without changing their namespace, cadence or restore window. Recovery and rollback
+images must support compression. This change neither migrates data nor activates
+production configuration.

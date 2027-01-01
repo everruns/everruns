@@ -45,7 +45,8 @@ struct Archive {
 fn archive(meta: object_store::ObjectMeta) -> anyhow::Result<Archive> {
     let name = meta.location.filename().unwrap_or_default();
     let numbers: Vec<_> = name
-        .strip_suffix(".json")
+        .strip_suffix(".native1.json")
+        .or_else(|| name.strip_suffix(".json"))
         .unwrap_or_default()
         .split('-')
         .collect();

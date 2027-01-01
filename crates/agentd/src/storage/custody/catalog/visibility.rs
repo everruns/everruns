@@ -10,6 +10,81 @@ pub(in crate::storage::custody) struct Visibility<'a> {
     pub frozen_scope: Option<[u8; 12]>,
 }
 impl Visibility<'_> {
+    pub(in crate::storage::custody) fn feed_archive_seal(
+        &self,
+        name: &str,
+    ) -> anyhow::Result<Option<(u64, [u8; 32])>> {
+        if !name.starts_with("feed/") || !name.ends_with(".native1.json") {
+            return Ok(None);
+        }
+        let row: Option<(i64, Vec<u8>)> = self
+            .db
+            .query_row(
+                "SELECT bytes,sha256 FROM indirect WHERE name=?1 AND live=1",
+                params![name],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        row.map(|(bytes, sha)| {
+            let bytes = u64::try_from(bytes)?;
+            anyhow::ensure!(
+                bytes > 0 && bytes <= super::super::feed_archive::MAX_BYTES as u64,
+                "feed archive integrity bound differs"
+            );
+            Ok((
+                bytes,
+                sha.try_into()
+                    .map_err(|_| anyhow::anyhow!("feed archive digest malformed"))?,
+            ))
+        })
+        .transpose()
+    }
+
+    fn feed_archive_visible(&self, name: &str) -> anyhow::Result<bool> {
+        let proof: Option<Vec<u8>> = self
+            .db
+            .query_row(
+                "SELECT proof FROM indirect WHERE name=?1 AND live=1",
+                params![name],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(proof) = proof else {
+            return Ok(false);
+        };
+        anyhow::ensure!(proof.len() <= 4096, "feed archive proof exceeds bound");
+        let crate::event_custody::native::Proof::Feed {
+            shard,
+            incarnation,
+            first,
+            last,
+        } = serde_json::from_slice(&proof)?
+        else {
+            anyhow::bail!("feed archive selection kind differs");
+        };
+        anyhow::ensure!(
+            name == format!(
+                "feed/shard-{shard}/{incarnation}/{:020}-{:010}-{:020}-{:010}.native1.json",
+                first.0, first.1, last.0, last.1
+            ),
+            "feed archive selection identity differs"
+        );
+        let active: Option<i64> = self
+            .db
+            .query_row(
+                "SELECT incarnation FROM streams WHERE shard=?1",
+                params![shard],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let mut maximum = active.map(u64::try_from).transpose()?.map(|i| i.max(1));
+        if let Some(scope) = self.frozen_scope
+            && scope[..4] == shard.to_le_bytes()
+        {
+            maximum = Some(u64::from_le_bytes(scope[4..].try_into()?).max(1));
+        }
+        Ok(maximum.is_none_or(|maximum| incarnation <= maximum))
+    }
     fn source_visible(&self, name: &str, base: bool) -> anyhow::Result<bool> {
         let query = if base {
             "SELECT scope FROM bases WHERE name=?1 AND live=1"
@@ -64,6 +139,9 @@ impl Visibility<'_> {
         }
         let mut fields = name.split('/');
         let family = fields.next().unwrap_or_default();
+        if family == "feed" && name.ends_with(".native1.json") {
+            return self.feed_archive_visible(name);
+        }
         if matches!(family, "event-custody" | "event-custody-index") {
             return self
                 .db
@@ -97,6 +175,12 @@ impl Visibility<'_> {
 }
 
 impl Gate {
+    pub(in crate::storage::custody) fn feed_archive_seal(
+        &self,
+        name: &str,
+    ) -> anyhow::Result<Option<(u64, [u8; 32])>> {
+        self.visibility()?.feed_archive_seal(name)
+    }
     fn visibility(&self) -> anyhow::Result<Visibility<'_>> {
         self.identity()?;
         Ok(Visibility {
