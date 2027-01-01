@@ -4,6 +4,9 @@
 
 - [Shell Code Mode](execution/shell-code-mode.md): tool help shows declared output schemas, and scripts
   get an MCP tool's structured result. Bound credentials are redacted there too, TM-TOOL-029.
+- [Stuck agents](runtime-resources/stuck-agents.md): an agent that waits for a permission, stopped on
+  something only a person can fix, or recorded nothing for 30 minutes gets one message in the Slack
+  conversation its work came from, with buttons. TM-SLACK-018.
 - [File system tools](execution/capabilities.md#filesystem): `write_file` replaces a file with content
   only when given its current hash.
 - [Native custody](execution/data-plane-v2/replay-reference-custody.md): explicit stopped-stock migration preserves the witnessed historical closure, cache/reservation identities and unchanged PITR window; managed cold recovery publishes a new physical domain and sealed host cache. TM-FS-030. Default legacy behavior is unchanged.

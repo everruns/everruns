@@ -129,7 +129,7 @@ own records. When no answer arrives, the action does not run.
 | Surface | Answer |
 |---|---|
 | Console | The card in the chat, or the session's approvals page |
-| Slack | Buttons. A click counts for the linked Everruns user; an unlinked person can only refuse a request made for them |
+| Slack | Buttons. A click counts for the linked Everruns user; an unlinked person can only refuse a request made for them. A helper's request is posted there too ([Stuck Agents](../runtime-resources/stuck-agents.md)) |
 | Agent API, AG-UI | `permission`, `scope` and `note` on the approval answer. The person is the turn's linked user. "Always" for the agent's own account needs the console |
 | Framework | `.permission_approver(..)` while the turn waits, or `Session::answer_permission` after it paused |
 | agentd | `/v1/sessions/{session}/permission-requests`; without a control plane, grants stay in the session and last at most for this chat |

@@ -98,6 +98,9 @@ pub(super) fn build(
         thread_turns.clone(),
         room_posts.clone(),
         Arc::new(domains::health_issues::agent_reports::ProblemReportListener::new(db.clone())),
+        Arc::new(domains::sessions::turn_watch::TurnWatchListener::new(
+            db.clone(),
+        )),
         Arc::new(domains::agent_triggers::wake_check::WakeCheckListener::new(
             db.clone(),
         )),
