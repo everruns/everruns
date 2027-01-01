@@ -69,6 +69,86 @@ fn transport(bytes: &[u8]) -> Vec<u8> {
 }
 
 #[tokio::test]
+async fn seed_staging_uses_the_measured_cache_filesystem_and_preserves_exact_body() {
+    use std::{io::Read, os::unix::fs::MetadataExt};
+    let store = Store::open("memory://").unwrap();
+    let (_, meta, body) = fixture(256 << 10);
+    let copy = publish(&store, &meta, &body).await;
+    let cache = tempfile::tempdir().unwrap();
+    let (actual, mut staged) = store.stage_snapshot_in(&copy, cache.path()).await.unwrap();
+    assert_eq!(actual, meta);
+    assert_eq!(
+        staged.metadata().unwrap().dev(),
+        cache.path().metadata().unwrap().dev()
+    );
+    assert_eq!(
+        std::fs::read_dir(cache.path()).unwrap().count(),
+        0,
+        "scratch must be unlinked"
+    );
+    let mut restored = Vec::new();
+    staged.read_to_end(&mut restored).unwrap();
+    assert_eq!(restored, body);
+    store
+        .inner
+        .put(&copy.key, Bytes::from_static(b"corrupt").into())
+        .await
+        .unwrap();
+    assert!(store.stage_snapshot_in(&copy, cache.path()).await.is_err());
+    assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn seed_staging_does_not_depend_on_system_temporary_capacity() {
+    const CHILD: &str = "EVERRUNS_SEED_SCRATCH_CHILD";
+    if let Some(root) = std::env::var_os(CHILD) {
+        let root = std::path::PathBuf::from(root);
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let store = Store::open(
+                url::Url::from_directory_path(root.join("archive"))
+                    .unwrap()
+                    .as_str(),
+            )
+            .unwrap();
+            let copy = store.snapshot_copies(0).await.unwrap().pop().unwrap();
+            assert!(
+                store.stage_snapshot(&copy).await.is_err(),
+                "old staging must reproduce unavailable system scratch"
+            );
+            let (_, file) = store
+                .stage_snapshot_in(&copy, &root.join("cache"))
+                .await
+                .unwrap();
+            assert!(file.metadata().unwrap().len() > 256 << 10);
+        });
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    for name in ["archive", "cache"] {
+        std::fs::create_dir(root.path().join(name)).unwrap();
+    }
+    // A file, rather than a directory, makes system scratch unavailable without
+    // changing global environment or allocating a production-sized snapshot.
+    let unavailable = root.path().join("not-a-temp-directory");
+    std::fs::write(&unavailable, b"").unwrap();
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let store = Store::open(
+            url::Url::from_directory_path(root.path().join("archive"))
+                .unwrap()
+                .as_str(),
+        )
+        .unwrap();
+        let (_, meta, body) = fixture(256 << 10);
+        publish(&store, &meta, &body).await;
+    });
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "storage::restore_points::streaming_tests::seed_staging_does_not_depend_on_system_temporary_capacity", "--test-threads=1"])
+        .env(CHILD,root.path()).env("TMPDIR",&unavailable).env("TMP",&unavailable).env("TEMP",&unavailable)
+        .status().unwrap();
+    assert!(status.success());
+}
+
+#[tokio::test]
 async fn streaming_state_and_seed_reject_corrupt_seals_frames_and_trailing_data_before_publish() {
     let store = Store::open("memory://").unwrap();
     let (_, meta, body) = fixture(1024);

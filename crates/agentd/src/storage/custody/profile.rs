@@ -463,6 +463,7 @@ mod profile_publication;
 mod stock_recovery;
 
 mod stock_migration;
+mod stock_preservation;
 pub use stock_migration::StockMigrationReceipt;
 
 mod stock_cold;

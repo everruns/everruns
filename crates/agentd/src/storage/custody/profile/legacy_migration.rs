@@ -119,7 +119,11 @@ impl StagedLegacy {
     ) -> anyhow::Result<SeededLegacy> {
         self.source.check()?;
         let minimum = super::super::filesystem::free_bytes(&File::open(cache)?)?;
-        let (meta, mut body) = self.primary.raw.stage_snapshot(&self.copy).await?;
+        let (meta, mut body) = self
+            .primary
+            .raw
+            .stage_snapshot_in(&self.copy, cache)
+            .await?;
         anyhow::ensure!(
             meta.last_log_id == Some(self.source.committed())
                 && meta.last_membership == *self.source.membership(),

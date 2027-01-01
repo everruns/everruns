@@ -215,6 +215,17 @@ never permission to repeat initial preparation or reset a later native writer.
 The paired host consumer must reject pending state and consume the exact completed
 profile; its actual Compose and backup wiring are separate deployment gates.
 
+An initial preparation that never registered a stream, actor or intent has a
+separate explicit preservation path. It requires the stopped stock process,
+native admission and backup exclusion, an untouched original cache, and an empty
+unmapped seed. Durable inode-bound, create-only renames preserve the pending
+namespace and empty seed beneath the unchanged backed-up legacy parent. Unknown
+or started layouts are refused. A fresh migration then witnesses the current
+legacy boundary and history; preservation never authorizes a stale base or a
+native writer. Its non-shard preservation directory is excluded from fresh COW
+staging, preventing recursive copies of failed candidates. The seed's verified
+decoded-body scratch uses its measured cache volume, not the OS temporary mount.
+
 A captured backup is an immutable donor, including its captured catalogue. Cold
 writer preparation creates a separate working namespace and physical lock domain;
 it preserves the old census and uncertainty, then uses normal generation handoff

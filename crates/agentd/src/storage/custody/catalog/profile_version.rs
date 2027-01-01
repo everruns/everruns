@@ -3,6 +3,27 @@
 //! v1/raw URI for a v2 namespace. This remains cooperative fencing, not an ACL.
 use super::*;
 impl Catalog {
+    /// Close SQLite before moving an unpublished directory, but retain its
+    /// admission gate through the rename. A held backup or actor forbids this.
+    pub(in crate::storage::custody) fn unstarted_preservation_gate(&self) -> anyhow::Result<File> {
+        let gate = self.gate()?;
+        let active: bool = gate.db.query_row("SELECT EXISTS(SELECT 1 FROM streams) OR EXISTS(SELECT 1 FROM actor_slots) OR EXISTS(SELECT 1 FROM intents)", [], |r| r.get(0))?;
+        anyhow::ensure!(
+            !active && !super::physical_domain::any_actor(&gate.db)?,
+            "preservation requires a never-registered native preparation"
+        );
+        for name in ["actors", "dispatch"] {
+            anyhow::ensure!(
+                std::fs::read_dir(self.directory.join(name))?
+                    .next()
+                    .is_none(),
+                "unregistered physical owner files require inspection"
+            );
+        }
+        let Gate { db, _lock, .. } = gate;
+        drop(db);
+        Ok(_lock)
+    }
     pub(in crate::storage::custody) fn require_import_target(&self) -> anyhow::Result<()> {
         let gate = self.gate()?;
         let active: bool = gate.db.query_row("SELECT EXISTS(SELECT 1 FROM streams) OR EXISTS(SELECT 1 FROM actor_slots) OR EXISTS(SELECT 1 FROM intents)",[],|r|r.get(0))?;
@@ -105,5 +126,31 @@ impl Catalog {
                 .execute("INSERT INTO backup_contract VALUES(1,?1)", params![&stamp])?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod preservation_tests {
+    use super::*;
+
+    #[test]
+    fn unstarted_gate_refuses_every_durable_admission_census_including_ambiguity() {
+        for sql in [
+            "INSERT INTO streams VALUES(0,0,'[1]',0,NULL,NULL)",
+            "INSERT INTO actor_slots VALUES(0,zeroblob(8),0,NULL)",
+            "INSERT INTO physical_actor_slots SELECT domain,0,zeroblob(8),0,NULL FROM active_physical_domain",
+            "INSERT INTO intents(id,source,phase,prepared_at,touched_at,store,epoch,scope) SELECT zeroblob(16),zeroblob(32),0,0,0,store,epoch,zeroblob(12) FROM metadata",
+            "INSERT INTO intents(id,source,phase,prepared_at,touched_at,store,epoch,scope) SELECT zeroblob(16),zeroblob(32),1,0,0,store,epoch,zeroblob(12) FROM metadata",
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let catalog = Catalog::create(&root.path().join(".custody")).unwrap();
+            catalog.initialize_profile(2).unwrap();
+            drop(catalog.unstarted_preservation_gate().unwrap());
+            catalog.gate().unwrap().db.execute_batch(sql).unwrap();
+            assert!(
+                catalog.unstarted_preservation_gate().is_err(),
+                "an admission record can never be treated as an empty preparation"
+            );
+        }
     }
 }
