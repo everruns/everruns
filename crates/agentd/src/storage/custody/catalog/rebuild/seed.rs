@@ -3,12 +3,14 @@
 use super::*;
 use openraft::storage::RaftLogStorage;
 use sha2::{Digest, Sha256};
+mod verification;
 use std::{
     fs::OpenOptions,
     io::{BufRead, Read, Seek, SeekFrom, Write},
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
+pub(in crate::storage::custody) use verification::verify_unstarted_rebuild_cache;
 
 pub(in crate::storage::custody) struct SeededRebuild {
     pub(super) prepared: PreparedRebuild,
@@ -267,6 +269,56 @@ fn content_sha(copy: &SnapshotCopy) -> anyhow::Result<[u8; 32]> {
     hex::decode(hash)?
         .try_into()
         .map_err(|_| anyhow::anyhow!("native seed source digest invalid"))
+}
+
+pub(in crate::storage::custody) fn verify_unstarted_legacy_cache(
+    path: &Path,
+    copy: &SnapshotCopy,
+    term: u64,
+) -> anyhow::Result<[u8; 32]> {
+    check_layout(path, (1 << 30) + (64 << 10))?;
+    for name in [
+        "native-rebuild-seed-v1.json",
+        "native-rebuild-seed-v1.json.tmp",
+        "snapshots/current.snap.tmp",
+        "wal/meta.json.tmp",
+    ] {
+        anyhow::ensure!(
+            !path.join(name).try_exists()?,
+            "unresolved native seed control must be preserved"
+        );
+    }
+    let snapshot = path.join("snapshots/current.snap");
+    let bytes = std::fs::symlink_metadata(&snapshot)?.len();
+    let expected = content_sha(copy)?;
+    verify_snapshot(&snapshot, bytes, expected)?;
+    let term = term
+        .checked_add(1)
+        .ok_or_else(|| anyhow::anyhow!("legacy seed term exhausted"))?;
+    unstarted_wal(path, crate::types::Vote::new(term, 1))?;
+    Ok(expected)
+}
+fn unstarted_wal(path: &Path, vote: crate::types::Vote) -> anyhow::Result<()> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Fresh {
+        purged: Option<crate::types::LogId>,
+        vote: Option<crate::types::Vote>,
+        committed: Option<crate::types::LogId>,
+    }
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path.join("wal/meta.json"))?;
+    let mut body = Vec::new();
+    file.take(4097).read_to_end(&mut body)?;
+    anyhow::ensure!(body.len() <= 4096, "seed WAL control exceeds bound");
+    let fresh: Fresh = serde_json::from_slice(&body)?;
+    anyhow::ensure!(
+        fresh.purged.is_none() && fresh.committed.is_none() && fresh.vote == Some(vote),
+        "native seed has already participated; use ordinary recovery"
+    );
+    Ok(())
 }
 pub(super) fn check_cache(cache: &Cache) -> anyhow::Result<()> {
     let meta = std::fs::symlink_metadata(&cache.path)?;

@@ -15,9 +15,43 @@ use std::sync::Arc;
 mod read;
 
 #[derive(Clone)]
+enum Selection {
+    Live(Box<Catalog>),
+    Captured(Arc<super::backup_read::Captured>),
+}
+impl Managed {
+    fn writable(&self) -> object_store::Result<&Catalog> {
+        match &self.catalog {
+            Selection::Live(catalog) => Ok(catalog),
+            Selection::Captured(_) => Err(refused()),
+        }
+    }
+}
+pub(super) fn captured(store: &Store, selection: Arc<super::backup_read::Captured>) -> Store {
+    captured_scope(store, selection, None)
+}
+pub(super) fn captured_scope(
+    store: &Store,
+    selection: Arc<super::backup_read::Captured>,
+    scope: Option<[u8; 12]>,
+) -> Store {
+    let mut view = store.clone();
+    view.inner = Arc::new(Managed {
+        source: store.clone(),
+        catalog: Selection::Captured(selection),
+        captured_scope: scope,
+    });
+    view.local_archives = None;
+    view.native_custody = true;
+    view.native_profile = None;
+    view
+}
+
+#[derive(Clone)]
 struct Managed {
     source: Store,
-    catalog: Catalog,
+    catalog: Selection,
+    captured_scope: Option<[u8; 12]>,
 }
 impl std::fmt::Debug for Managed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -38,7 +72,8 @@ pub(super) fn guarded(store: &Store, catalog: &Catalog) -> anyhow::Result<Store>
     let mut guarded = store.clone();
     guarded.inner = Arc::new(Managed {
         source: store.clone(),
-        catalog: catalog.clone(),
+        catalog: Selection::Live(Box::new(catalog.clone())),
+        captured_scope: None,
     });
     // Ordinary compressed archive APIs use a separate native backend. Do not
     // leave that escape hatch on the managed handle: qualified source adapters
@@ -132,6 +167,7 @@ impl ObjectStore for Managed {
         payload: PutPayload,
         opts: PutOptions,
     ) -> object_store::Result<PutResult> {
+        let catalog = self.writable()?;
         let kind = self.write(key)?;
         if matches!(kind, Write::Export) {
             // Generated exports are deliberately outside the immutable custody
@@ -156,7 +192,7 @@ impl ObjectStore for Managed {
                 .iter()
                 .flat_map(|chunk| chunk.iter().copied())
                 .collect();
-            if !super::metadata::put(&self.catalog, &self.source, name, bytes)
+            if !super::metadata::put(catalog, &self.source, name, bytes)
                 .await
                 .map_err(failed)?
             {
@@ -176,7 +212,7 @@ impl ObjectStore for Managed {
                 .flat_map(|chunk| chunk.iter().copied())
                 .collect();
             super::pins::put_with_mode(
-                &self.catalog,
+                catalog,
                 &self.source,
                 name,
                 bytes,
@@ -185,7 +221,7 @@ impl ObjectStore for Managed {
             .await
             .map_err(failed)?;
         } else {
-            let gate = self.catalog.acquire().await.map_err(failed)?;
+            let gate = catalog.acquire().await.map_err(failed)?;
             let source = self.source.clone();
             let create = matches!(opts.mode, PutMode::Create);
             tokio::task::spawn_blocking(move || {
@@ -226,6 +262,7 @@ impl ObjectStore for Managed {
         key: &Path,
         opts: PutMultipartOptions,
     ) -> object_store::Result<Box<dyn MultipartUpload>> {
+        self.writable()?;
         let name = self.name(key)?;
         // Generated exports are not collector roots or collectible history.
         // In particular, this cannot complete into packs, pins, WAL or bases.
@@ -241,12 +278,16 @@ impl ObjectStore for Managed {
                 source: Box::new(std::io::Error::other("source publication is not live")),
             });
         }
+        self.verify_imported_header(key).await?;
         self.source.inner.get_opts(key, opts).await
     }
     fn delete_stream(
         &self,
         keys: BoxStream<'static, object_store::Result<Path>>,
     ) -> BoxStream<'static, object_store::Result<Path>> {
+        if self.writable().is_err() {
+            return Box::pin(keys.map(|_| Err(refused())));
+        }
         let source = self.source.clone();
         Box::pin(keys.then(move |key| {
             let source = source.clone();
@@ -314,6 +355,7 @@ impl ObjectStore for Managed {
         to: &Path,
         opts: CopyOptions,
     ) -> object_store::Result<()> {
+        self.writable()?;
         if !export(&self.name(from)?) || !export(&self.name(to)?) {
             return Err(refused());
         }

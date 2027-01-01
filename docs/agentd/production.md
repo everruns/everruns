@@ -91,8 +91,8 @@ own discovery and typed credential services. Agent definitions cannot choose
 those authorities.
 
 Everruns Platform deployments run the same `agentd` binary for every data
-plane role. Only the edge, which routes Platform API calls, comes from the
-server binary (`everruns-server agentd edge`). They keep product policy and
+plane role. Only the edge, which routes Platform API calls, is a separate small
+binary in the same image (`everruns-edge`; `agentd edge` hands over to it). They keep product policy and
 provider credentials in the control plane; standalone installations keep their
 own composition.
 

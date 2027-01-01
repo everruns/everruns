@@ -78,7 +78,8 @@ class CompositionPolicy(unittest.TestCase):
         mutations = [
             ('docker/Dockerfile.prebuilt', 'ENTRYPOINT ["/app/agentd"]', 'ENTRYPOINT ["/app/everruns-server", "agentd"]'),
             ('docker/Dockerfile.prebuilt', 'ENTRYPOINT ["/app/agentd"]', 'ENTRYPOINT ["/app/everruns-server"]'),
-            ('docker/Dockerfile.prebuilt', 'COPY --chmod=0755 bin/${TARGETARCH}/agentd /app/agentd\nCOPY --chmod=0755 bin/${TARGETARCH}/everruns-server /app/everruns-server\n', 'COPY --chmod=0755 bin/${TARGETARCH}/agentd /app/agentd\n'),
+            ('docker/Dockerfile.prebuilt', 'COPY --chmod=0755 bin/${TARGETARCH}/agentd /app/agentd\nCOPY --chmod=0755 bin/${TARGETARCH}/everruns-edge /app/everruns-edge\n', 'COPY --chmod=0755 bin/${TARGETARCH}/agentd /app/agentd\n'),
+            ('docker/Dockerfile.prebuilt', 'COPY --chmod=0755 bin/${TARGETARCH}/everruns-edge /app/everruns-edge\n', 'COPY --chmod=0755 bin/${TARGETARCH}/everruns-edge /app/everruns-edge\nCOPY --chmod=0755 bin/${TARGETARCH}/everruns-server /app/everruns-server\n'),
             ('docker/Dockerfile.prebuilt', 'COPY --chmod=0755 bin/${TARGETARCH}/agentd /app/agentd', 'COPY --chmod=0755 bin/${TARGETARCH}/everruns-server /app/agentd'),
             ('docker/Dockerfile.prebuilt', 'COPY --from=shard-dirs /out/fsdmount /app/fsdmount\n', ''),
             ('docker/Dockerfile.prebuilt', 'COPY --from=shard-dirs /out/fsdmount /app/fsdmount\nCOPY --from=ui-files', 'COPY --from=ui-files'),
@@ -88,6 +89,7 @@ class CompositionPolicy(unittest.TestCase):
             ('crates/cli/assets/docker-compose.yaml', '    command: ["edge",', '    command: ['),
             ('.github/workflows/docker-publish.yml', 'cargo build --locked --release -p everruns-agentd --bin agentd', 'cargo build --locked --release -p everruns-agentd --bin agentd -p everruns-agentd-hosted'),
             ('.github/workflows/docker-publish.yml', 'cp target/release/agentd "out/$ARCH/agentd"', 'true'),
+            ('.github/workflows/docker-publish.yml', 'cp target/release/everruns-edge "out/$ARCH/everruns-edge"', 'true'),
             ('.github/workflows/docker-publish.yml', '            exit 0\n          fi\n          case', '          fi\n          case'),
             ('.github/workflows/docker-publish.yml', 'server) bins=(everruns-server)', 'shard) bins=(everruns-server)'),
         ]

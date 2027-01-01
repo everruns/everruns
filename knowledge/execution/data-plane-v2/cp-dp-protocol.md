@@ -84,8 +84,8 @@ per-organization lanes. One org's failing record cannot hold another org's
 acknowledgment or billing. Capacity exhaustion remains explicit backpressure:
 nothing advances when the inbox cannot take custody.
 
-The Everruns platform edge (crate `everruns-edge`) runs as
-`everruns-server agentd edge`; generic agentd does not contain its
+The Everruns platform edge (crate `everruns-edge`) runs as its own
+`everruns-edge` binary (also `everruns-server agentd edge`); generic agentd does not contain its
 token-exchange or Platform command router.
 
 **Session traffic is not part of this protocol.** Messages, SSE and webhooks normally go from the edge router straight to the data plane. Messages that refer to uploaded images or files go through the control plane first, including messages sent through the command transport: it owns those upload records and must copy them into the session before the data plane admits the message. If the control plane is down, running sessions continue; edits, new orgs, and messages with new uploads wait until it is back.

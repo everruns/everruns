@@ -24,6 +24,7 @@ use crate::wal::Wal;
 
 mod health;
 mod membership;
+mod migration_checkpoint;
 pub mod protocol;
 mod register;
 mod scheduler;

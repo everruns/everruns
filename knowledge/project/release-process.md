@@ -459,15 +459,18 @@ After all CLI binaries are built and uploaded, the `Publish CLI Binaries` workfl
 
 Release binaries compile once per architecture on native runners (`ubuntu-latest` for amd64,
 `ubuntu-24.04-arm` for arm64), all in parallel, in three groups: the server (with `sqlx` and the
-egress proxy), the generic `agentd`, and
+egress proxy), the generic `agentd` with the platform edge `everruns-edge`, and
 the static sandbox guest. The server binary carries every product role: the API, `all-in-one`,
-the edge (`everruns-server agentd edge`; the data plane image runs every other role from the
-generic `agentd`, the default entrypoint since 2026-12-26) and the admin tools
-(`everruns-server migrate`, `reencrypt-secrets`, `dataplane`). Decision (2026-12-16): a role is a subcommand, never a binary of
-its own, because every extra binary linked the same crates under other features and compiled them
-again (SaaS spent about an hour of a two-hour image build on `everruns-edge` and
-`everruns-dataplane` alone, and each of `everruns-migrate`, `reencrypt-secrets` and
-`everruns-dataplane` paid its own 15-25 minute ThinLTO link). The jobs run inside the same `rust:*-slim-bookworm` image
+the edge (`everruns-server agentd edge`) and the admin tools
+(`everruns-server migrate`, `reencrypt-secrets`, `dataplane`). The data plane image carries only
+`agentd` (its entrypoint since 2026-12-26) and `everruns-edge`. Decision (2026-12-16): a role of
+the server is a subcommand, never a binary of its own, because every extra binary linked the same
+crates under other features and compiled them again (SaaS spent about an hour of a two-hour image
+build on `everruns-edge` and `everruns-dataplane` alone, and each of `everruns-migrate`,
+`reencrypt-secrets` and `everruns-dataplane` paid its own 15-25 minute ThinLTO link). Exception
+(2026-12-31): `everruns-edge` is built in the agentd group, because since #6196 its dependency
+graph is agentd's plus the edge crate with the same features; it costs one link there and keeps
+the 160 MB server binary out of the data plane image. The jobs run inside the same `rust:*-slim-bookworm` image
 as `docker/Dockerfile.unified`'s builder, so the binaries link against the bookworm glibc the
 distroless and `debian:bookworm-slim` runtime bases ship. `docker/Dockerfile.prebuilt` then
 packages them into multi-arch images in minutes, and the same binaries are uploaded as release

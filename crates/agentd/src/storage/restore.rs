@@ -221,6 +221,17 @@ async fn replay_from_selected_base(
     })
 }
 
+/// Offline restore-objective qualification only: force a real older base while
+/// retaining the same sealed WAL reader/reducer. No production selector changes.
+#[cfg(test)]
+pub(crate) async fn offline_from_base(
+    store: &Store,
+    shard: ShardId,
+    base: SnapshotCopy,
+) -> anyhow::Result<Restored> {
+    replay_from_selected_base(store, shard, None, None, Some(base)).await
+}
+
 /// `shard`'s newest state from the object store ([`state_at`]), extended
 /// with what the stopped replica whose data directory is `dir` holds: its
 /// snapshot when that is newer, then its log after. Refused when the
@@ -378,27 +389,7 @@ async fn replay_loaded(
     entry: Entry,
     changes: &mut Vec<crate::state::Change>,
 ) -> anyhow::Result<()> {
-    for session in state.workspace_targets(std::slice::from_ref(&entry)) {
-        let list = state
-            .sessions
-            .get(&session)
-            .filter(|s| s.files.unloaded())
-            .and_then(|s| s.files.stored.clone());
-        if let Some(list) = list {
-            // THREAT[TM-DURABLE-021]: never replay a mutation against an empty
-            // unloaded list, or expose a malformed backup's raw JSON in errors.
-            let stored = store.get_file_list(&list).await.map_err(|_| {
-                anyhow::anyhow!("restore workspace list integrity/reference verification failed")
-            })?;
-            anyhow::ensure!(
-                state
-                    .sessions
-                    .get_mut(&session)
-                    .is_some_and(|s| s.files.load(&list, stored)),
-                "restore workspace list differs from its durable reference"
-            );
-        }
-    }
+    load_workspace_for_replay(store, state, std::slice::from_ref(&entry), None).await?;
     replay(state, entry, changes)
 }
 
@@ -1123,3 +1114,6 @@ mod tail_tests;
 
 #[cfg(test)]
 mod workspace_tests;
+
+mod workspace_loader;
+pub(crate) use workspace_loader::{WorkspaceBudget, load_workspace_for_replay};

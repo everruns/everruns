@@ -14,7 +14,7 @@ use crate::state::{Assembly, Command, Response, ShardState};
 use crate::types::Entry;
 
 mod source;
-pub use source::{Observed, RangeSeal, ReadBudget, observe, observe_applied};
+pub use source::{Observed, RangeSeal, ReadBudget, SourceFailure, observe, observe_applied};
 
 /// Explicit whole-operation budgets, not a threshold for declaring refs empty.
 #[derive(Clone, Copy)]
@@ -111,7 +111,7 @@ fn capture_base(
         state,
         BudgetWriter(&mut left),
         super::Limits {
-            pages: tracker.budget.pages,
+            pages: tracker.budget.pages.min(super::MAX_PAGES),
         },
         occurrences,
     );
@@ -137,6 +137,10 @@ fn capture_base(
         legacy_segments,
     })
 }
+
+// Whole-window work is independently finite. Each encoded source still keeps
+// the unchanged single-manifest wire/spool ceiling below.
+const MAX_REPLAY_PAGES: u32 = 1_048_576;
 
 /// A bounded private preparation. Failure poisons it: no partial result can
 /// later be mistaken for complete coverage. Large valid closures can exceed
@@ -164,7 +168,7 @@ impl Replay {
         anyhow::ensure!(
             bytes.is_some_and(|bytes| bytes <= budget.assembly_bytes)
                 && parts.len() <= budget.entries
-                && budget.pages <= super::MAX_PAGES,
+                && budget.pages <= MAX_REPLAY_PAGES,
             "retained replay budget exceeded"
         );
         anyhow::ensure!(
@@ -214,6 +218,27 @@ impl Replay {
         Ok(replay)
     }
 
+    async fn load_workspace(
+        &mut self,
+        store: &crate::store::Store,
+        entry: &Entry,
+        budget: &mut crate::restore::WorkspaceBudget,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(!self.failed, "retained replay previously failed");
+        if let Some(state) = self.applied.as_mut() {
+            let result = crate::restore::load_workspace_for_replay(
+                store,
+                state,
+                std::slice::from_ref(entry),
+                Some(budget),
+            )
+            .await;
+            self.failed |= result.is_err();
+            result?;
+        }
+        Ok(())
+    }
+
     /// Feed canonical ordered entries from sealed or legacy WAL. Decoding and
     /// binding the containing range to selected immutable storage is separate.
     /// Source hashes are observations, not independent shipment witnesses.
@@ -228,6 +253,14 @@ impl Replay {
                 // a second full ShardState or full snapshot buffer.
                 if self.last.checked_add(1) != Some(entry.log_id.index) {
                     Err(anyhow::anyhow!("retained replay gap or overlap"))
+                } else if state
+                    .workspace_targets(std::slice::from_ref(entry))
+                    .iter()
+                    .any(|id| state.sessions.get(id).is_some_and(|s| s.files.unloaded()))
+                {
+                    Err(anyhow::anyhow!(
+                        "applied retained replay requires its durable workspace list"
+                    ))
                 } else {
                     state.last_applied = Some(entry.log_id);
                     let outcome = match &entry.payload {
@@ -471,7 +504,7 @@ impl Replay {
                     command,
                     BudgetWriter(&mut self.budget.encoded_bytes),
                     super::Limits {
-                        pages: self.budget.pages,
+                        pages: self.budget.pages.min(super::MAX_PAGES),
                     },
                     legacy_occurrences,
                 )?;

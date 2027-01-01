@@ -49,6 +49,13 @@ impl SeededRebuild {
                 params![&target_scope,&super::super::sources::log_bytes(plan.log),i64::try_from(plan.log.index)?,&marker],|row|row.get(0))?;
             anyhow::ensure!(!foreign,"native activation target contains history outside its owned rebuild");
             let tx=gate.db.transaction_with_behavior(sqlite::TransactionBehavior::Immediate)?;
+            if let Some(at) = plan.at_ms {
+                // The active receipt must retain the exact request after the
+                // provisional plan is deleted. Old catalogues/ordinary newest
+                // recovery need no schema or default behavior change.
+                tx.execute_batch("CREATE TABLE IF NOT EXISTS recovery_points(owner BLOB PRIMARY KEY CHECK(length(owner)=16),at_ms INTEGER NOT NULL);")?;
+                tx.execute("INSERT INTO recovery_points VALUES(?1,?2)",params![plan.owner.as_bytes(),at])?;
+            }
             tx.execute("INSERT INTO closed_scopes(scope,shard,successor,owner,tip,base,sha,bytes,closed_ms,expired,excluded_partial) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,0,?10)",
                 params![&plan.scope,shard,&target_scope,plan.owner.as_bytes(),&super::super::sources::log_bytes(plan.log),&base.ticket.name,&base.ticket.sha256,i64::try_from(base.bytes)?,closed,prepared.excluded_partial_assemblies.map(i64::try_from).transpose()?])?;
             anyhow::ensure!(tx.execute("UPDATE streams SET incarnation=?2,members=?3,initialized=1,frozen=NULL,frozen_lock=NULL WHERE shard=?1 AND incarnation=?4 AND frozen=?5 AND frozen_lock=?6",

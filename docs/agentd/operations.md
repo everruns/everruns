@@ -189,7 +189,26 @@ raw directory. Unknown root-bearing writes fail rather than bypassing custody.
 A storage outage preserves references; an archive cannot conceal an unshipped
 WAL range or let local purge race past primary recovery.
 
-Recovery uses the `everruns_agentd::NativePrimary` control API: stop every owner,
+Recovery uses the `everruns_agentd::NativePrimary` control API, also routed by
+`agentd restore` for a native URI. A native write requires an explicit
+`--native-max-body-bytes` and `--native-expected-incarnation` from the measured,
+frozen scratch/seed recovery plan and every
+voter at a fresh absolute private cache. Read-only inspection does not grant
+activation authority. `--at` can activate a historical point only within the
+current source incarnation and committed protocol. The exact point and membership
+are persisted with the rebuild intent: an interrupted retry cannot silently
+switch to newest state or a different point. Restored content uses a new generation
+at the current witnessed WAL frontier, with execution fences beyond those still
+present in the source. The newest prefix must independently verify first, so a
+missing final WAL range is not mistaken for a quiet interval.
+
+Native copy/rebind, legacy import, cross-incarnation history and points before a
+committed protocol change remain separate qualification gates; a legacy writer is
+never used as a fallback. Refusal leaves the source paused for explicit inspection
+or an unarmed abort. The handoff reports excluded old partial assemblies explicitly
+and leaves old roots protected. This is storage metadata, not service readiness.
+
+With the control API: stop every owner,
 pause, inspect the exact primary prefix, prepare a durable generation, seed fresh
 private caches and activate. Dropping a recovery handle leaves the durable pause
 intact. Read status after an interrupted activation before doing anything else;

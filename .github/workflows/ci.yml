@@ -859,6 +859,7 @@ jobs:
       run: |
         python3 .github/scripts/ci/runtime_composition.py --check-policy
         python3 -B .github/scripts/ci/test_runtime_composition.py
+        python3 -B scripts/test_ci_native_cow_tmp.py
     - name: Check no Rust test is ignored
       run: bash scripts/lib/check-no-ignored-tests.sh
     - name: Check domains, storage, services and records never import crate::api
@@ -982,6 +983,11 @@ jobs:
           path: ~/.cache/everruns/postgres
           key: ${{ runner.os }}-pg-embedded-17
 
+      - name: Prepare positive native COW test filesystem
+        if: contains(matrix.packages, 'everruns-agentd')
+        timeout-minutes: 5
+        run: bash scripts/ci-native-cow-tmp.sh setup
+
       - name: Test affected crates and persistence contracts
         env:
           # rust-cache fingerprints RUST_* variables; execution-only settings
@@ -989,6 +995,10 @@ jobs:
           RUST_TEST_THREADS: '4'
           TEST_SELECTION: ${{ toJson(matrix) }}
         run: python3 .github/scripts/ci/focused.py --run
+
+      - name: Release native COW test filesystem
+        if: always() && env.NATIVE_TEST_ROOT != ''
+        run: bash scripts/ci-native-cow-tmp.sh cleanup
 
   unit-test:
     name: Unit Tests (Pure)
@@ -1062,6 +1072,11 @@ jobs:
           # Heaviest shard writes the key; the others restore it (see `integration`).
           # A docs-only run builds a fraction of the workload, so it never writes.
           save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == 'facade-cli' && needs.changes.outputs.rust == 'true' }}
+
+      - name: Prepare positive native COW test filesystem
+        if: matrix.shard == 'llm-core' && env.DOCS_SNIPPETS_ONLY != 'true'
+        timeout-minutes: 5
+        run: bash scripts/ci-native-cow-tmp.sh setup
 
       - name: Run pure unit tests (${{ matrix.shard }})
         if: env.DOCS_SNIPPETS_ONLY != 'true' || matrix.shard == 'facade-cli'
@@ -1205,6 +1220,10 @@ jobs:
 
               ;;
           esac
+      - name: Release native COW test filesystem
+        if: always() && env.NATIVE_TEST_ROOT != ''
+        run: bash scripts/ci-native-cow-tmp.sh cleanup
+
       # Cargo builds the targets before executing ordinary tests. A failed
       # test cannot erase a valid same-invocation process-test executable.
       - name: Inventory existing agentd qualification executable

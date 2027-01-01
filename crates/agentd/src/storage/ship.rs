@@ -216,6 +216,17 @@ impl Shipper {
                 .take(limit)
                 .collect();
             let (Some(first), Some(last)) = (entries.first(), entries.last()) else {
+                #[cfg(unix)]
+                let legacy = self.wal.custody().is_none();
+                #[cfg(not(unix))]
+                let legacy = true;
+                if legacy && let Some(base) = self.verified_legacy_gap_base(inc, next).await? {
+                    // A restored cache can have its first live entry far beyond
+                    // this bounded read window. Resume AFTER the sealed base,
+                    // then publish the suffix through the ordinary WAL path.
+                    shipped = Some(base.min(applied));
+                    continue;
+                }
                 anyhow::ensure!(
                     self.covers_base(inc, applied).await?,
                     "log entries through {applied} are unavailable and no archived snapshot covers them"
@@ -258,6 +269,51 @@ impl Shipper {
             state.pending_since = None;
         }
         Ok(shipped.unwrap_or(0))
+    }
+
+    /// A restored cache can start millions of indices beyond the first bounded
+    /// WAL read window. Only a sealed archived boundary may bridge that gap;
+    /// a filename/listing alone must never authorize skipping missing entries.
+    // THREAT[TM-FS-031]: cursor authority requires a current seal and supported
+    // state protocol, beyond the weaker read-only legacy restore contract.
+    async fn verified_legacy_gap_base(&self, inc: u64, next: u64) -> anyhow::Result<Option<u64>> {
+        let Some(copy) = self
+            .store
+            .snapshot_copies(self.shard)
+            .await?
+            .into_iter()
+            .filter(|copy| copy.inc == inc && copy.index >= next)
+            .max_by_key(|copy| copy.index)
+        else {
+            return Ok(None);
+        };
+        let index = copy.index;
+        let verified = self
+            .store
+            .with_archived_reader(&copy, move |input| {
+                #[derive(serde::Deserialize)]
+                struct Boundary {
+                    last_applied: Option<crate::types::LogId>,
+                    membership:
+                        openraft::StoredMembership<crate::types::NodeId, openraft::BasicNode>,
+                    #[serde(default)]
+                    incarnation: u64,
+                    #[serde(default)]
+                    active_protocol_version: u32,
+                }
+                let (meta, body): (_, Boundary) = crate::sm::project_sealed_archived_reader(input)?;
+                crate::protocol::ensure_supported(body.active_protocol_version)?;
+                anyhow::ensure!(
+                    body.incarnation == inc
+                        && meta.last_log_id.is_some_and(|id| id.index == index)
+                        && body.last_applied == meta.last_log_id
+                        && body.membership == meta.last_membership,
+                    "archived shipping boundary differs from its sealed body or object identity"
+                );
+                Ok(index)
+            })
+            .await?;
+        Ok(Some(verified))
     }
 
     async fn covers_base(&self, inc: u64, index: u64) -> anyhow::Result<bool> {
@@ -445,5 +501,153 @@ mod tests {
         }
         assert_eq!(store.shipped(0, 1).await.expect("list"), vec![(0, 20)]);
         assert_eq!(shipper.shipped(), Some(20));
+    }
+
+    async fn high_rebuild_fixture() -> (tempfile::TempDir, Wal, Store, u64, u64) {
+        use openraft::storage::RaftLogStorage;
+        let dir = tempfile::tempdir().unwrap();
+        let mut wal = Wal::open(dir.path()).unwrap();
+        let base = 4 * MAX_ENTRIES as u64 + 7;
+        let incarnation = 7;
+        let boundary = entry(1, base).log_id;
+        append_durable(&wal, (base + 1..=base + 3).map(|i| entry(1, i)).collect()).await;
+        wal.purge(boundary).await.unwrap();
+        let store = Store::open("memory:///").unwrap();
+        let state = crate::state::ShardState {
+            last_applied: Some(boundary),
+            incarnation,
+            active_protocol_version: crate::protocol::MAX_PROTOCOL_VERSION,
+            ..Default::default()
+        };
+        let meta = crate::sm::Meta {
+            last_log_id: Some(boundary),
+            last_membership: Default::default(),
+            snapshot_id: "synthetic-high-rebuild".into(),
+        };
+        let data = bytes::Bytes::from(serde_json::to_vec(&state).unwrap());
+        store
+            .put_snapshot(
+                0,
+                &meta.snapshot_id,
+                incarnation,
+                base,
+                0,
+                crate::sm::archived_parts(&meta, data).unwrap(),
+            )
+            .await
+            .unwrap();
+        (dir, wal, store, base, incarnation)
+    }
+    #[tokio::test]
+    async fn a_high_rebuild_base_does_not_hide_the_first_available_suffix() {
+        let (_dir, wal, store, base, incarnation) = high_rebuild_fixture().await;
+        let shipper = Shipper::new(store.clone(), 0, wal);
+        shipper
+            .flush(base + 3, incarnation, || base + 3)
+            .await
+            .expect("valid archived prefix must bridge a purged range larger than one read window");
+        assert_eq!(
+            store.shipped(0, incarnation).await.unwrap(),
+            vec![(base + 1, base + 3)]
+        );
+    }
+    #[tokio::test]
+    async fn a_gap_bridge_rejects_unsealed_or_unsupported_archived_boundaries() {
+        let mut unsafe_bridges = Vec::new();
+        for invalid in ["unsealed", "protocol"] {
+            let (_dir, wal, store, base, incarnation) = high_rebuild_fixture().await;
+            let copy = store.snapshot_copies(0).await.unwrap().pop().unwrap();
+            let boundary = entry(1, base).log_id;
+            let meta = crate::sm::Meta {
+                last_log_id: Some(boundary),
+                last_membership: Default::default(),
+                snapshot_id: "synthetic-invalid-gap-bridge".into(),
+            };
+            let body = bytes::Bytes::from(
+                serde_json::to_vec(&crate::state::ShardState {
+                    last_applied: Some(boundary),
+                    incarnation,
+                    active_protocol_version: if invalid == "protocol" {
+                        crate::protocol::MAX_PROTOCOL_VERSION + 1
+                    } else {
+                        crate::protocol::MAX_PROTOCOL_VERSION
+                    },
+                    ..Default::default()
+                })
+                .unwrap(),
+            );
+            let data = if invalid == "unsealed" {
+                let mut data = serde_json::to_vec(&meta).unwrap();
+                data.push(b'\n');
+                data.extend_from_slice(&body);
+                data
+            } else {
+                crate::sm::archived_parts(&meta, body)
+                    .unwrap()
+                    .into_iter()
+                    .flat_map(|part| part.to_vec())
+                    .collect()
+            };
+            store.put(copy.key.clone(), data).await.unwrap();
+            let shipper = Shipper::new(store.clone(), 0, wal);
+            if shipper
+                .flush(base + 3, incarnation, || base + 3)
+                .await
+                .is_ok()
+                || !store.shipped(0, incarnation).await.unwrap().is_empty()
+            {
+                unsafe_bridges.push(invalid);
+            }
+        }
+        assert!(
+            unsafe_bridges.is_empty(),
+            "invalid archive bridged a missing WAL prefix: {unsafe_bridges:?}"
+        );
+    }
+    #[tokio::test]
+    async fn a_missing_corrupt_or_misnamed_high_base_never_authorizes_suffix_shipping() {
+        use object_store::ObjectStoreExt;
+        for invalid in ["missing", "corrupt", "boundary"] {
+            let (_dir, wal, store, base, incarnation) = high_rebuild_fixture().await;
+            let copy = store.snapshot_copies(0).await.unwrap().pop().unwrap();
+            if invalid == "missing" {
+                store.inner.delete(&copy.key).await.unwrap();
+            } else if invalid == "corrupt" {
+                store
+                    .put(copy.key.clone(), b"corrupt".to_vec())
+                    .await
+                    .unwrap();
+            } else {
+                let boundary = entry(1, base - 1).log_id;
+                let state = crate::state::ShardState {
+                    last_applied: Some(boundary),
+                    incarnation,
+                    ..Default::default()
+                };
+                let meta = crate::sm::Meta {
+                    last_log_id: Some(boundary),
+                    last_membership: Default::default(),
+                    snapshot_id: "synthetic-wrong-boundary".into(),
+                };
+                let parts = crate::sm::archived_parts(
+                    &meta,
+                    bytes::Bytes::from(serde_json::to_vec(&state).unwrap()),
+                )
+                .unwrap();
+                let data = parts.into_iter().flat_map(|p| p.to_vec()).collect();
+                store.put(copy.key.clone(), data).await.unwrap();
+            }
+            let shipper = Shipper::new(store.clone(), 0, wal);
+            assert!(
+                shipper
+                    .flush(base + 3, incarnation, || base + 3)
+                    .await
+                    .is_err()
+            );
+            assert!(
+                store.shipped(0, incarnation).await.unwrap().is_empty(),
+                "unverified base must never publish a suffix"
+            );
+        }
     }
 }

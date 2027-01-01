@@ -1570,12 +1570,13 @@ the shards run the turns. Decisions (approved 2026-11-12):
   `everruns-edge`, `crates/edge/src/router.rs`). It depends one-way on the
   generic gateway/token/file-service API and never on the server crate.
   Credential exchange and legacy Platform command translation live here. It
-  runs as `everruns-server agentd edge` (the product image's `edge` role),
-  in the same binary as the hosted shard and executor roles; generic
-  `agentd` has no edge role. Standalone `agentd serve` uses its native install
-  API. Decision (2026-12-16): one server binary for every product role, not a
-  binary per role: each extra binary compiled the same crates again in every
-  image build.
+  runs as its own small `everruns-edge` binary (the data plane image's `edge`
+  role, which `agentd edge` hands over to) and as `everruns-server agentd
+  edge` in the server and all-in-one; generic `agentd` has no edge code.
+  Standalone `agentd serve` uses its native install API. Decision
+  (2026-12-31): the edge's graph is agentd's plus one crate since it calls
+  agentd over HTTP, so its own binary costs one link, and the data plane image
+  drops the server binary (replaces the 2026-12-16 one-binary decision).
   The proxy in front sends `/v1/sessions` and below to it. The edge sends
   a session's record calls (get, list, create, title, archive, and what
   the record answers: resolved model, participants, slash commands, run

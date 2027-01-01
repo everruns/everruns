@@ -1,6 +1,6 @@
 //! `agentd`: the data plane v2 binary self-hosted installs and
 //! production run. One binary, by subcommand: a shard `node`, an `executor`,
-//! and the restore tools (`cli.rs`). Platform routing runs in the Everruns server (`everruns-server agentd edge`). It serves no models
+//! and the restore tools (`cli.rs`). Platform routing runs in its own binary (`everruns-edge`, crates/edge). It serves no models
 //! or tools of its own: an org's providers come from the control plane, as
 //! sealed connections (`providers.rs`), and agents from their definitions.
 //!
@@ -29,27 +29,35 @@ async fn main() -> anyhow::Result<()> {
     everruns_agentd::cli::run(everruns_agentd::StandardHost::new()).await
 }
 
-/// `agentd edge ...`: hand over to the Everruns server beside this binary.
+/// `agentd edge ...`: hand over to the platform edge beside this binary.
 ///
 /// Decision: the edge is Everruns' platform router, not part of agentd, but
 /// the data plane image starts agentd and every deployment names a role as
 /// its first argument (`node`, `executor`, `fsd`, `edge`). Handing `edge` to
-/// `everruns-server agentd edge` in the same image keeps that contract, so a
-/// Compose file or chart works with images from before and after agentd
-/// became the entrypoint.
+/// the `everruns-edge` binary in the same image keeps that contract, so a
+/// Compose file or chart works with any image. A directory that holds the
+/// whole server instead (as data plane images did until 2026-12-31) still
+/// works through `everruns-server agentd edge`.
 fn run_edge(rest: &[std::ffi::OsString]) -> anyhow::Result<()> {
-    let server = std::env::current_exe()?
+    let dir = std::env::current_exe()?
         .parent()
-        .map(|dir| dir.join("everruns-server"))
-        .filter(|path| path.is_file())
-        .ok_or_else(|| {
-            anyhow::anyhow!(
-                "`edge` is the Everruns server's role: run `everruns-server agentd edge` \
-                 (the data plane image carries it beside agentd)"
-            )
-        })?;
-    let mut command = std::process::Command::new(server);
-    command.arg("agentd").arg("edge").args(rest);
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_default();
+    let edge = dir.join("everruns-edge");
+    let server = dir.join("everruns-server");
+    let mut command = if edge.is_file() {
+        std::process::Command::new(edge)
+    } else if server.is_file() {
+        let mut command = std::process::Command::new(server);
+        command.arg("agentd").arg("edge");
+        command
+    } else {
+        anyhow::bail!(
+            "`edge` is the Everruns platform router: run `everruns-edge` \
+             (the data plane image carries it beside agentd)"
+        );
+    };
+    command.args(rest);
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt as _;

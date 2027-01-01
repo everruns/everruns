@@ -6,12 +6,17 @@
   get an MCP tool's structured result. Bound credentials are redacted there too, TM-TOOL-029.
 - [File system tools](execution/capabilities.md#filesystem): `write_file` replaces a file with content
   only when given its current hash.
+- [Native custody](execution/data-plane-v2/replay-reference-custody.md): explicit stopped-stock migration preserves the witnessed historical closure, cache/reservation identities and unchanged PITR window; managed cold recovery publishes a new physical domain and sealed host cache. TM-FS-030. Default legacy behavior is unchanged.
 - [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md#endpoints): the server serves no
   `/dp/v1` routes. Nodes deliver feed, Health and spend questions to their own install on
   cluster-internal `/install/v1` routes, and a node takes `AGENTD_CONTROL_PLANE` only with
   `AGENTD_INSTALL`. TM-API-034 retired; TM-DOS-062 and TM-AUTH-042 updated.
 - [Security testing](security/security-testing.md): server-sent events are read by our own parser,
   bounded per event; the `eventsource-stream` exception now covers only the published SDK in a load test.
+- [Data plane design](execution/data-plane-v2/design.md) and [release process](project/release-process.md#how-images-are-built):
+  the platform edge is its own `everruns-edge` binary again, built in the agentd group; the data
+  plane image carries `agentd` and `everruns-edge`, no server binary. Replaces the 2026-12-16
+  one-binary decision for the edge only.
 - [Error handling](foundations/error-handling.md): logs print an error with all its causes, credentials
   removed, and error answers carry the request ID ([Correlation IDs](operations/correlation-ids.md)).
 

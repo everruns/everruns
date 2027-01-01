@@ -208,11 +208,11 @@ provider implementations, while explicit per-turn executors keep precedence.
 An unavailable decision executor follows core's existing guardrail error policy;
 it does not select deployment credentials.
 
-The published product image defaults to `everruns-server agentd`; its separate
-`/app/agentd` executable and generic release artifact remain neutral. Compose and
+The published data plane image starts plain `/app/agentd`, the same neutral
+executable as the generic release artifact. Compose and
 its CLI copy keep the stable `node`, `executor` and `edge` role commands, so they
-also run older published images. `everruns-server agentd edge` runs the edge in
-process; no shell is required in the distroless image. Runtime-specific typed config and task payloads are gated by
+also run older published images. The data plane image's `agentd edge` execs the
+`everruns-edge` binary beside it; no shell is required in the distroless image. Runtime-specific typed config and task payloads are gated by
 the contracts `runtime` feature, preserving lean provider and sandbox-guest builds.
 
 Runtime scripts, read-only mounts, CLI adapters, knowledge queries and session

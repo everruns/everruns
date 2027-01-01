@@ -23,6 +23,9 @@ fn read_budget() -> ReadBudget {
         rows: 100,
         wal_bytes: 8 << 20,
         snapshot_bytes: 8 << 20,
+        workspace_bytes: 1 << 20,
+        workspace_objects: 100,
+        workspace_object_bytes: 1 << 20,
     }
 }
 fn row(index: u64, command: Command) -> Entry {
@@ -586,3 +589,5 @@ fn applied_replay_captures_committed_legacy_restarts_but_not_rejected_images() {
     assert_eq!(roots[0].packs.len(), 300);
     assert!(roots[1].packs.is_empty());
 }
+
+mod budget_scope;

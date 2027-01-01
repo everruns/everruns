@@ -17,7 +17,7 @@ The [architecture](/explanation/architecture/) page describes the *logical* shap
 | API server | REST API, MCP, auth, configuration, the control plane's background jobs; pushes each organization's configuration to agentd and takes its usage feed | Yes | 9000 (HTTP) |
 | agentd shard nodes | Hold sessions: messages, events, workspace files, SQL databases. A shard is one node, or three that keep copies of each other | Yes | 7000 |
 | agentd executors | Run turns: model calls and tools, each step written back to the session's shard | Yes | 7001 |
-| platform edge (`everruns-server agentd edge`) | The address the proxy sends session calls to; finds each session's shard | Yes | 7100 |
+| platform edge (`everruns-edge`, the data plane image's `edge` role) | The address the proxy sends session calls to; finds each session's shard | Yes | 7100 |
 | Object store | S3 (or a compatible store, or a directory): the shards' log copies and restore points | Yes | – |
 | PostgreSQL 17 | Organizations, agents, secrets, connections, budgets, the background task queue, session summaries | Yes | 5432 |
 | NATS | Live updates across API server instances, task notifications | Optional for one API server instance, required for more | 4222 |
