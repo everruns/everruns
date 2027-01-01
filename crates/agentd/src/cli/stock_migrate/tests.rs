@@ -172,3 +172,116 @@ async fn stock_recovery_cli_restores_pre_ratchet_history_and_starts_a_new_writer
     drop(backup);
     assert_eq!(primary.status(0).await.unwrap().incarnation, 3);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn preserved_unstarted_cli_preparation_cannot_hide_new_legacy_writes() {
+    let (data, cfg, session, previous, old_tip) =
+        crate::storage::custody::historical_unstarted_stock_fixture().await;
+    let target = data.path().join(format!("store/.native-v2-{previous}"));
+    crate::cli::run_from(
+        StandardHost::new(),
+        [
+            "agentd",
+            "preserve-stock-preparation",
+            "--data-root",
+            data.path().to_str().unwrap(),
+            "--operation",
+            &previous.to_string(),
+        ],
+    )
+    .await
+    .unwrap();
+    let preserved = data.path().join(format!(
+        "store/shards/.native-preparations/{previous}/target"
+    ));
+    assert!(preserved.exists());
+    assert!(!target.exists());
+    let node = Node::start(cfg, Arc::new(StandardHost::new()))
+        .await
+        .unwrap();
+    node.raft
+        .wait(Some(Duration::from_secs(5)))
+        .current_leader(1, "legacy after preservation")
+        .await
+        .unwrap();
+    let fresh = serde_json::json!({"fixture":"definition after preservation"});
+    assert_eq!(
+        node.shared.state.read().sessions[&session].placement,
+        crate::state::Placement::Prepared
+    );
+    let mut admitted = 0;
+    for (step, command) in [
+        Command::Activate {
+            session,
+            generation: 1,
+        },
+        Command::Redefine {
+            session,
+            definition: fresh.clone(),
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let response = crate::api::router(node.clone())
+            .oneshot(
+                Request::post("/shard/propose")
+                    .header("content-type", "application/json")
+                    .body(Body::from(serde_json::to_vec(&command).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        let proposed = serde_json::from_slice::<crate::node::Proposed>(
+            &axum::body::to_bytes(response.into_body(), 4096)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        if step == 0 {
+            assert!(
+                matches!(proposed.response, crate::state::Response::Ok),
+                "synthetic activation: {:?}",
+                proposed.response
+            );
+        } else {
+            assert!(
+                matches!(proposed.response,crate::state::Response::Value {ref value} if *value == serde_json::json!({"next_turn":true})),
+                "synthetic redefine: {:?}",
+                proposed.response
+            );
+        }
+        admitted = proposed.index;
+    }
+    assert_eq!(
+        node.shared.state.read().sessions[&session].next_definition,
+        Some(fresh.clone())
+    );
+    assert!(admitted > old_tip);
+    node.checkpoint_legacy_migration().await.unwrap();
+    drop(node);
+    let next = uuid::Uuid::new_v4();
+    let receipt = NativePrimary::migrate_stock(data.path(), next, 21600, 1 << 20, 1 << 30, false)
+        .await
+        .unwrap();
+    assert!(receipt.last_index >= admitted);
+    let next_root = data.path().join(format!("store/.native-v2-{next}"));
+    let native = NativePrimary::open(&format!(
+        "native-v2+{}?archive_every_secs=21600",
+        url::Url::from_directory_path(&next_root).unwrap()
+    ))
+    .unwrap();
+    let restored = native.inspect_prefix(0).await.unwrap();
+    assert_eq!(
+        restored.state.sessions[&session].next_definition,
+        Some(fresh)
+    );
+    assert!(preserved.join(".native-preparation-pending").exists());
+    assert!(
+        !next_root
+            .join(format!("shards/.native-preparations/{previous}"))
+            .exists(),
+        "preserved candidates must not recursively clone"
+    );
+}
