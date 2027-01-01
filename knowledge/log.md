@@ -1,5 +1,10 @@
 # Everruns Knowledge Update Log
 
+## 2027-01-01
+
+- [ACP Support](integrations/acp.md): the Framework serves agents over the Agent Client Protocol, and
+  Yolop uses the same implementation.
+
 ## 2026-12-31
 
 - [Shell Code Mode](execution/shell-code-mode.md): tool help shows declared output schemas, and scripts

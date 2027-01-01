@@ -26,6 +26,7 @@
 * [Channel Authentication](channel-auth.md) - Shared inbound auth framework for Agent-owned channels.
 * [AgentID](agentid.md) - AgentID (OIDC for AI agents): channel preset and agents finishing other apps' AgentID sign-ins.
 * [Agent Execution API](agent-execution-api.md) - Proposal: expose one agent to code with an API channel, agent keys, customer OAuth, session and run routes, shared with serve; the SDK becomes the agent client.
+* [ACP Support](acp.md) - Agent Client Protocol server in the Framework, shared with Yolop: the host traits, what belongs to whom, and the rules that keep turns and prompts correct.
 * [AG-UI Channel](ag-ui.md) - AG-UI 1.0 channel: wire types, runtime-event projection, the consumer pipeline, and the 1.0 rules each side keeps.
 * [A2A Channel](a2a-channel.md) - A2A inbound channel.
 * [Poppy Channel](poppy-channel.md) - Personal Agent Protocol (Poppy) inbound channel: a company's front door for personal agents.

@@ -502,9 +502,16 @@ mod tests {
             seen[0].headers["Content-Type"],
             "application/x-www-form-urlencoded"
         );
+        // Sorted, as field order depends on whether the build has `serde_json/preserve_order`.
+        let body = String::from_utf8(seen[0].body.clone()).unwrap();
+        let mut fields: Vec<_> = body.split('&').collect();
+        fields.sort();
         assert_eq!(
-            String::from_utf8(seen[0].body.clone()).unwrap(),
-            "claim_token=c%261&grant_type=urn%3Aworkos%3Aagent-auth%3Agrant-type%3Aclaim"
+            fields,
+            [
+                "claim_token=c%261",
+                "grant_type=urn%3Aworkos%3Aagent-auth%3Agrant-type%3Aclaim"
+            ]
         );
     }
 

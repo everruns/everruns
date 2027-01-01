@@ -254,8 +254,11 @@ pub fn clip(ranges: &[SequenceRange], through: i32) -> Option<Vec<SequenceRange>
 }
 
 /// Stable digest of a JSON value, for retained command and import identities.
+/// Object key order does not count.
 pub fn json_digest(value: &serde_json::Value) -> String {
     use sha2::{Digest, Sha256};
+    let mut value = value.clone();
+    value.sort_all_objects();
     Sha256::digest(value.to_string().as_bytes())
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -283,6 +286,15 @@ mod tests {
 
     fn r(first: i32, last: i32) -> SequenceRange {
         SequenceRange::new(first, last)
+    }
+
+    /// The same value in builds with and without `serde_json/preserve_order`.
+    #[test]
+    fn json_digest_ignores_key_order() {
+        assert_eq!(
+            json_digest(&serde_json::json!({"b": [{"d": 1, "c": 2}], "a": 3})),
+            "2c1cd0de4d77a71a272d78d34df6d2590ecd796619add5fbcba2f0ad4c8456c1"
+        );
     }
 
     #[test]

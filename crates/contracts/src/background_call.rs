@@ -100,6 +100,8 @@ pub fn request_fingerprint(body: &Value) -> String {
     if let Some(object) = body.as_object_mut() {
         object.remove("metadata");
     }
+    // The record outlives the process, so key order must not count.
+    body.sort_all_objects();
     let bytes = serde_json::to_vec(&body).unwrap_or_default();
     hex::encode(Sha256::digest(bytes))
 }
@@ -108,6 +110,17 @@ pub fn request_fingerprint(body: &Value) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// The same value in builds with and without `serde_json/preserve_order`.
+    #[test]
+    fn fingerprint_ignores_key_order() {
+        let body = json!({"metadata":{"exec_id":"e"},"stream":true,
+            "model":"m","input":[{"type":"text","role":"user"}]});
+        assert_eq!(
+            request_fingerprint(&body),
+            "5144637b0af51a9c22203f1c648529df7e5095ba74e7177fc3e3d609ef93bc76"
+        );
+    }
 
     #[test]
     fn fingerprint_ignores_per_attempt_metadata_only() {

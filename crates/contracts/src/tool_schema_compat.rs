@@ -238,7 +238,7 @@ fn normalize_strict_node(node: &mut Value) -> Option<()> {
             .iter()
             .map(|value| value.as_str().map(str::to_owned))
             .collect::<Option<_>>()?;
-        let property_names = {
+        let mut property_names: Vec<Value> = {
             let properties = object
                 .entry("properties")
                 .or_insert_with(|| Value::Object(serde_json::Map::new()))
@@ -258,6 +258,8 @@ fn normalize_strict_node(node: &mut Value) -> Option<()> {
             }
             properties.keys().cloned().map(Value::String).collect()
         };
+        // One order in every build, so the request a provider caches does not change.
+        property_names.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
         object.insert("required".to_string(), Value::Array(property_names));
         object.insert("additionalProperties".to_string(), Value::Bool(false));
     }

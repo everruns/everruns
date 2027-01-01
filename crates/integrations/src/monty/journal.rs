@@ -18,6 +18,13 @@ use std::{
 };
 use uuid::Uuid;
 
+/// Digest of a JSON value for a stored claim; key order does not count.
+pub(super) fn json_digest(value: &Value) -> Option<String> {
+    let mut value = value.clone();
+    value.sort_all_objects();
+    serde_json::to_vec(&value).ok().map(digest)
+}
+
 pub(super) fn digest(bytes: impl AsRef<[u8]>) -> String {
     hex::encode(Sha256::digest(bytes.as_ref()))
 }
@@ -63,7 +70,7 @@ pub(super) async fn save(
     key: &str,
     value: Value,
 ) -> std::result::Result<(), String> {
-    let fp = digest(serde_json::to_vec(&value).map_err(|_| "invalid checkpoint")?);
+    let fp = json_digest(&value).ok_or("invalid checkpoint")?;
     match journal
         .store
         .try_claim_tool_call(&journal.namespace, key, "python.checkpoint", &fp)

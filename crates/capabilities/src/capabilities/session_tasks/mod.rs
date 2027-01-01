@@ -288,12 +288,15 @@ async fn list_tasks_impl(
             snapshot
         })
         .collect::<Vec<_>>();
-    let fingerprint = json!({
+    let mut fingerprint = json!({
         "session_id": context.session_id,
         "kind": filter.kind,
         "state": filter.state,
         "tasks": snapshots,
     });
+    // Key order can vary under `serde_json/preserve_order`, where removing a field
+    // also moves another one.
+    fingerprint.sort_all_objects();
     let digest = Sha256::digest(fingerprint.to_string().as_bytes());
     let snapshot = format!(
         "v1:{}",

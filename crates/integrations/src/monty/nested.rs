@@ -71,6 +71,8 @@ pub(super) fn catalog(ctx: &ToolContext, query: &str) -> Result<Value, String> {
     )
 }
 
+// Large only when a dependency turns on `serde_json/preserve_order`.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 pub(super) enum Outcome {
     Result(Value),
@@ -159,10 +161,9 @@ pub(super) async fn invoke(
     {
         return Err(error);
     }
-    let fingerprint = journal::digest(
-        serde_json::to_vec(&json!({"tool":name,"arguments":authorized.execution_arguments()}))
-            .map_err(|_| "invalid tool arguments")?,
-    );
+    let fingerprint =
+        journal::json_digest(&json!({"tool":name,"arguments":authorized.execution_arguments()}))
+            .ok_or("invalid tool arguments")?;
     let claim = journal
         .store
         .try_claim_tool_call(&journal.namespace, key, name, &fingerprint)

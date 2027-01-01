@@ -54,6 +54,7 @@ everruns = { version = "0.52", features = ["openai", "web-search", "web-fetch"] 
 
 | Integration | Cargo feature | Docs |
 |---|---|---|
+| Zed and other ACP clients | `acp`, `acp-v2` | [Serve ACP](/framework/acp/) |
 | AG-UI frontends | `ag-ui`, `ag-ui-axum` | [Serve AG-UI](/framework/ag-ui/) |
 | Slack and webhook channels | `channels` | [`everruns::channels` API docs](https://docs.rs/everruns/latest/everruns/channels/) |
 | Voice through a speech-to-speech provider | `voice` | [Build a Voice Agent](/framework/voice/) |

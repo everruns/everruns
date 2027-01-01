@@ -13,6 +13,8 @@ mod builder;
 mod communication;
 mod completion_check;
 mod members;
+#[cfg(all(feature = "acp", not(target_arch = "wasm32")))]
+mod tool_observer;
 pub use members::SpawnAgents;
 #[cfg(all(test, feature = "local"))]
 pub(crate) use members::member_agent_id;

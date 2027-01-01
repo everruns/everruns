@@ -711,7 +711,9 @@ pub struct Error {
     visibility: ErrorVisibility,
     code: String,
     message: String,
-    details: Option<Value>,
+    // Boxed: `Value` grows when a dependency turns on `serde_json/preserve_order`
+    // (the `acp` feature does), and every tool result carries this type.
+    details: Option<Box<Value>>,
 }
 
 impl Error {
@@ -737,7 +739,7 @@ impl Error {
 
     /// Attach structured JSON details.
     pub fn details(mut self, details: impl Into<Value>) -> Self {
-        self.details = Some(details.into());
+        self.details = Some(Box::new(details.into()));
         self
     }
 
@@ -753,7 +755,7 @@ impl Error {
 
     /// Structured details, when present.
     pub fn details_value(&self) -> Option<&Value> {
-        self.details.as_ref()
+        self.details.as_deref()
     }
 
     /// Whether the error is model-visible or internal.
@@ -763,7 +765,12 @@ impl Error {
 
     /// Decompose the error for host serialization.
     pub fn into_parts(self) -> (ErrorVisibility, String, String, Option<Value>) {
-        (self.visibility, self.code, self.message, self.details)
+        (
+            self.visibility,
+            self.code,
+            self.message,
+            self.details.map(|details| *details),
+        )
     }
 }
 

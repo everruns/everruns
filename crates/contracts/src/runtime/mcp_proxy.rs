@@ -131,6 +131,8 @@ pub trait McpToolInvoker: Send + Sync {
 }
 
 /// A server's tools listed from inside a tool call.
+// Large only when a dependency turns on `serde_json/preserve_order`.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone)]
 pub enum McpServerTools {
     /// The server's tools, as prefixed definitions.

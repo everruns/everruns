@@ -350,7 +350,9 @@ impl Engine {
         Self::builder().build()
     }
 
-    #[cfg(feature = "channels")]
+    /// Whether [`create`](Self::create) works here. Durable hosting needs a
+    /// registered build instead.
+    #[cfg(any(feature = "channels", feature = "acp"))]
     pub(crate) fn permits_snapshot_creation(&self) -> bool {
         self.inner.hosting.is_none() || self.inner.volatile_default
     }
