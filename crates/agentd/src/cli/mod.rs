@@ -63,6 +63,9 @@ enum Mode {
     /// Migrate a stopped stock legacy writer without changing its data, protocol
     /// or retention. Requires the independently sealed shutdown checkpoint.
     MigrateStock(stock_migrate::Migrate),
+    /// Preserve an exact, never-started preparation before a fresh migration.
+    /// Refuses any seed, registration, handoff or selected native writer.
+    PreserveStockPreparation(stock_migrate::Preserve),
     /// Capture consistent native metadata while the host backup guard retains
     /// the same shared collector lease. This alone is not a complete backup.
     CaptureBackup {
@@ -699,9 +702,9 @@ where
     };
     match cli.command {
         command @ Mode::CaptureBackup { .. } => backup_capture::run(command).await,
-        command @ (Mode::MigrateStock(..) | Mode::RecoverStock(..)) => {
-            stock_migrate::run(command).await
-        }
+        command @ (Mode::MigrateStock(..)
+        | Mode::RecoverStock(..)
+        | Mode::PreserveStockPreparation(..)) => stock_migrate::run(command).await,
         Mode::Node {
             topology,
             shard,

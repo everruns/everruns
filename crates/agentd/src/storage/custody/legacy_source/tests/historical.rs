@@ -202,6 +202,35 @@ pub(crate) async fn fixture() -> (
     (data, cfg, session, needed, current, orphan, start)
 }
 
+/// A real initial preparation, deliberately not seeded or registered. The CLI
+/// layer owns operator-entrypoint tests; storage never calls back into it.
+pub(crate) async fn unstarted_fixture()
+-> (tempfile::TempDir, NodeConfig, SessionId, uuid::Uuid, u64) {
+    let (data, cfg, session, _, _, _, _) = fixture().await;
+    let previous = uuid::Uuid::new_v4();
+    let target = data.path().join(format!("store/.native-v2-{previous}"));
+    let inspection = data.path().join("inspection");
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&inspection)
+        .unwrap();
+    let source = LegacySource::inspect(data.path(), &inspection, 1 << 30)
+        .await
+        .unwrap();
+    let old_tip = source.committed().index;
+    let uri = format!(
+        "native-v2+{}",
+        url::Url::from_directory_path(&target).unwrap()
+    );
+    let stage = StagedLegacy::prepare(source, &uri, 1 << 20).await.unwrap();
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(data.path().join(format!("agentd/.native-node-{previous}")))
+        .unwrap();
+    drop(stage);
+    (data, cfg, session, previous, old_tip)
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn imported_history_survives_cold_capture_and_expires_only_after_real_replacement() {
     let (data, mut cfg, session, needed, current, orphan, start) = fixture().await;

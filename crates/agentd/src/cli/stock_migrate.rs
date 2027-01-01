@@ -21,6 +21,14 @@ pub(super) struct Recover {
 }
 
 #[derive(Args)]
+pub(super) struct Preserve {
+    #[arg(long, default_value = "/data")]
+    data_root: PathBuf,
+    #[arg(long)]
+    operation: uuid::Uuid,
+}
+
+#[derive(Args)]
 pub(super) struct Migrate {
     #[arg(long, default_value = "/data")]
     data_root: PathBuf,
@@ -38,6 +46,19 @@ pub(super) struct Migrate {
 }
 
 pub(super) async fn run(command: Mode) -> anyhow::Result<()> {
+    if let Mode::PreserveStockPreparation(Preserve {
+        data_root,
+        operation,
+    }) = command
+    {
+        crate::NativePrimary::preserve_stock_preparation(&data_root, operation)
+            .map_err(|_| anyhow::anyhow!("stock preservation refused; retain every original and inspect the owned preparation"))?;
+        println!(
+            "{}",
+            serde_json::json!({"operation":operation,"preserved":true,"writer_started":false,"data_deleted":false})
+        );
+        return Ok(());
+    }
     if let Mode::RecoverStock(Recover {
         data_root,
         donor,

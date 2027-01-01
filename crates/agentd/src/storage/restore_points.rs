@@ -296,6 +296,21 @@ impl Store {
         .await
     }
 
+    /// Migration already measures the target cache volume. Never stage its
+    /// complete decoded body on an unrelated, potentially tiny OS tmpfs.
+    pub(crate) async fn stage_snapshot_in(
+        &self,
+        copy: &SnapshotCopy,
+        directory: &std::path::Path,
+    ) -> anyhow::Result<(crate::sm::Meta, std::fs::File)> {
+        let directory = directory.to_path_buf();
+        self.with_archived_reader(copy, move |input| {
+            crate::sm::stage_archived_reader_to(input, tempfile::tempfile_in(&directory)?)
+                .map_err(Into::into)
+        })
+        .await
+    }
+
     pub(crate) async fn with_archived_reader<T, F>(
         &self,
         copy: &SnapshotCopy,

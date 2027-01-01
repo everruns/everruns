@@ -102,4 +102,6 @@ impl TestBackupLease {
     }
 }
 #[cfg(test)]
-pub(crate) use legacy_source::tests::historical::fixture as historical_stock_fixture;
+pub(crate) use legacy_source::tests::historical::{
+    fixture as historical_stock_fixture, unstarted_fixture as historical_unstarted_stock_fixture,
+};
