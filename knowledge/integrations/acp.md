@@ -69,6 +69,12 @@ serves both, so a protocol change or a fix is made once.
 - **Diffs compare file snapshots**, not tool arguments. Only files inside the session's
   folders are read.
 
+Hosts opt into editor activity, child sessions and history separately. The shared
+server owns negotiation, cursors, replay and turn serialization. Hosts own
+checkpoint restoration, conversation seeding and cancellation of linked tasks.
+Only announced checkpoints on live sessions are rewind targets. Child sessions
+are visible and cancellable through their parent and cannot accept prompts.
+
 ## Security
 
 The client is trusted like the person who started it: it picks the working folder and

@@ -60,6 +60,7 @@ mod client;
 mod commands;
 mod feed;
 pub mod host;
+mod paths;
 mod protocol;
 mod questions;
 mod server;

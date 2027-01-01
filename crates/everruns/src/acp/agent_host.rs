@@ -240,6 +240,7 @@ impl AcpServer {
             session.add_mcp_server(server).await?;
         }
         let saved = SavedSession {
+            title: None,
             session_id: id,
             cwd: open.cwd().to_path_buf(),
             updated_at: Some(SystemTime::now()),

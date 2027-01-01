@@ -3,7 +3,8 @@
 ## 2027-01-01
 
 - [ACP Support](integrations/acp.md): the Framework serves agents over the Agent Client Protocol, and
-  Yolop uses the same implementation.
+  Yolop uses the same implementation. Hosts opt into file previews, conversation forks,
+  checkpoint rewind and child activity.
 
 ## 2026-12-31
 

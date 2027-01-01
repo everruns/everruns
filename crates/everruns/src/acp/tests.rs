@@ -32,13 +32,13 @@ struct TestClient {
 }
 
 impl TestClient {
-    fn start(server: AcpServer) -> Self {
+    fn start(server: impl super::host::AcpHost) -> Self {
         let (requests, reader) = tokio::io::duplex(64 * 1024);
         let (writer, answers) = tokio::io::duplex(64 * 1024);
         Self {
             requests: Some(requests),
             lines: BufReader::new(answers).lines(),
-            server: tokio::spawn(server.serve(reader, writer)),
+            server: tokio::spawn(super::host::serve(Arc::new(server), reader, writer)),
             next_id: 0,
             answer: Box::new(|_, _| None),
             asked: Vec::new(),
@@ -554,7 +554,21 @@ async fn opens_again_in_a_new_process(serve: impl Fn(LlmSimConfig) -> AcpServer,
     let mut client = TestClient::start(serve(one_call("delete", json!({ "path": "a.txt" }))));
     let info = client.initialize(json!({})).await;
     assert_eq!(info["agentCapabilities"]["loadSession"], true);
+    assert!(info["agentCapabilities"]["sessionCapabilities"]["list"].is_object());
     let session = client.open(folder).await;
+    let listed = client
+        .call("session/list", json!({"cwd":folder}))
+        .await
+        .unwrap();
+    assert_eq!(listed["sessions"][0]["sessionId"], session);
+    let error = client
+        .call(
+            "session/fork",
+            json!({"sessionId":session,"cwd":folder,"mcpServers":[]}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error["code"], -32602);
     client.prompt(&session, "delete a.txt").await.unwrap();
     client.disconnect().await;
 
