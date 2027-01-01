@@ -209,20 +209,40 @@ fn archive_store(
 ) -> anyhow::Result<crate::store::Store> {
     match choice {
         None => Ok(store),
-        Some(encoding) => {
-            #[cfg(unix)]
-            anyhow::ensure!(
-                store.native_profile.is_none() || encoding == crate::store::ArchiveEncoding::Zstd,
-                "native profile requires compressed archives"
-            );
-            store.with_archive_encoding(encoding)
-        }
+        Some(encoding) => store.with_archive_encoding(encoding),
     }
 }
 #[cfg(test)]
 mod archive_tests {
     use super::*;
     use crate::store::{ArchiveEncoding, Store};
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn explicit_native_codec_preserves_the_managed_writer() {
+        for profile in ["native-v1+", "native-v2+"] {
+            let root = tempfile::tempdir().unwrap();
+            let uri = format!(
+                "{profile}{}",
+                url::Url::from_directory_path(root.path().join("native")).unwrap()
+            );
+            crate::NativePrimary::initialize_empty(&uri).unwrap();
+            let store = Store::open(&uri).unwrap();
+            let authority = store.native_profile.clone().unwrap();
+            let selected = archive_store(store, Some(ArchiveEncoding::Zstd)).unwrap();
+            assert_eq!(selected.archive_encoding, ArchiveEncoding::Zstd);
+            assert!(Arc::ptr_eq(
+                selected.native_profile.as_ref().unwrap(),
+                &authority
+            ));
+            assert!(selected.local_archives.is_none());
+            assert!(
+                archive_store(selected, Some(ArchiveEncoding::Plain))
+                    .unwrap_err()
+                    .to_string()
+                    .contains("native profile requires compressed archives")
+            );
+        }
+    }
     #[test]
     fn codec_choice_is_explicit_and_rejects_unsupported_stores_before_runtime_start() {
         use everruns_cli_contract::archive::ArchiveCodec;

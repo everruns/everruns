@@ -9,7 +9,7 @@
   conversation its work came from, with buttons. TM-SLACK-018.
 - [File system tools](execution/capabilities.md#filesystem): `write_file` replaces a file with content
   only when given its current hash.
-- [Native custody](execution/data-plane-v2/replay-reference-custody.md): explicit stopped-stock migration preserves the witnessed historical closure, cache/reservation identities and unchanged PITR window; managed cold recovery publishes a new physical domain and sealed host cache. TM-FS-030. Default legacy behavior is unchanged.
+- [Native custody](execution/data-plane-v2/replay-reference-custody.md): explicit stopped-stock migration preserves the witnessed historical closure, cache/reservation identities and unchanged PITR window; managed cold recovery publishes a new physical domain and sealed host cache. TM-FS-030. Default legacy behavior is unchanged. An explicit Zstd option keeps the managed publication path; plain remains refused.
 - [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md#endpoints): the server serves no
   `/dp/v1` routes. Nodes deliver feed, Health and spend questions to their own install on
   cluster-internal `/install/v1` routes, and a node takes `AGENTD_CONTROL_PLANE` only with

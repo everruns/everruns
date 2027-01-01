@@ -16,6 +16,9 @@ of local Raft checkpoints. Continuous shipped WAL keeps the points between archi
 restorable, while reference custody protects packs, workspace objects and multipart
 state until their recovery roots expire.
 
+Native profiles accept `--archive-encoding zstd` with their managed writer;
+`plain` is refused.
+
 Select the profile explicitly, for example:
 
 ```bash
