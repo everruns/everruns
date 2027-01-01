@@ -343,7 +343,8 @@ impl DaytonaClient {
         loop {
             if tokio::time::Instant::now() >= deadline {
                 return Err(format!(
-                    "Daytona v2 command exceeded {timeout}ms; process deadline was set at creation"
+                    "Command timed out after {timeout}ms. Your next command will work. \
+                     Increase the timeout parameter or break the command into smaller steps."
                 ));
             }
             let mut path = format!("/processes/{id}/logs?limit=100&encoding=text");
