@@ -79,6 +79,7 @@ storage or orchestration cross into [custom backends](/framework/custom-backends
 
 - [Deploy a Framework app](/framework/deployment/), ship the binary or a container with a persistent data directory and environment-provided keys.
 - [Move to Platform or Cloud](/framework/moving-to-platform/), what carries over to a hosted agent and what has to be rebuilt.
+- [Serve ACP](/framework/acp/), run your agent inside Zed or any other Agent Client Protocol client.
 - [Serve AG-UI](/framework/ag-ui/), stream a session to CopilotKit or any AG-UI 1.0 client from your own HTTP server.
 - [A2A](/framework/a2a/), delegate work to remote A2A agents.
 

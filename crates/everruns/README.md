@@ -250,6 +250,8 @@ opt-in.
 | `mcp-stdio` | Local-process MCP servers, plus HTTP MCP |
 | `local` | Durable local sessions, work, schedules, and Git workspace heads |
 | `a2a` | Outbound Agent2Agent delegation; includes `local` |
+| `acp` | Serve an agent to Zed and other [Agent Client Protocol](https://everruns.com/docs/framework/acp/) clients with `acp::AcpServer` |
+| `acp-v2` | `acp` plus the draft protocol version 2 for clients that ask for it |
 | `ag-ui` | Serve a session to AG-UI 1.0 clients (CopilotKit, `@ag-ui/client`) with `Session::ag_ui` |
 | `ag-ui-axum` | `ag-ui` plus `AgUiHandler`, a ready-made axum route with an authorizer, thread resolution and SSE framing |
 | `control` | `everruns::control` (Unix): a private local socket so a second process of the same user can list, attach to, send to and cancel a host's sessions |

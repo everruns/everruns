@@ -13,6 +13,8 @@ pub(super) enum CapabilityImplementation {
     Approval(everruns_core::builtins::ToolApprovalCapability),
     #[cfg(feature = "builtins")]
     Permissions(everruns_core::builtins::PermissionsCapability),
+    #[cfg(all(feature = "acp", not(target_arch = "wasm32")))]
+    ToolObserver(super::tool_observer::ToolObserverCapability),
     #[cfg(feature = "capabilities")]
     Definition(crate::capability::Definition),
 }
@@ -27,6 +29,8 @@ impl CapabilityImplementation {
             Self::Approval(capability) => builder.capability(capability.clone()),
             #[cfg(feature = "builtins")]
             Self::Permissions(capability) => builder.capability(capability.clone()),
+            #[cfg(all(feature = "acp", not(target_arch = "wasm32")))]
+            Self::ToolObserver(capability) => builder.capability(capability.clone()),
             #[cfg(feature = "capabilities")]
             Self::Definition(definition) => {
                 builder.capability(crate::capability::runtime_adapter(definition))
@@ -48,6 +52,8 @@ impl fmt::Debug for CapabilityImplementation {
             Self::Approval(_) => formatter.write_str("Approval"),
             #[cfg(feature = "builtins")]
             Self::Permissions(_) => formatter.write_str("Permissions"),
+            #[cfg(all(feature = "acp", not(target_arch = "wasm32")))]
+            Self::ToolObserver(_) => formatter.write_str("ToolObserver"),
             #[cfg(feature = "capabilities")]
             Self::Definition(definition) => formatter
                 .debug_tuple("Definition")

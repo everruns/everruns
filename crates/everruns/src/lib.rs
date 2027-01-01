@@ -50,6 +50,11 @@
 extern crate self as everruns;
 
 // --- Value-first agent description and execution -------------------------
+/// Serve an agent over the Agent Client Protocol (ACP).
+///
+/// Stability: alpha — may change without a major bump; see [`stability`].
+#[cfg(all(feature = "acp", not(target_arch = "wasm32")))]
+pub mod acp;
 /// Serve a session over AG-UI 1.0.
 ///
 /// Stability: alpha — may change without a major bump; see [`stability`].

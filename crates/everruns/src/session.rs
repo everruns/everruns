@@ -870,7 +870,7 @@ impl Session {
         Ok(())
     }
 
-    #[cfg(any(feature = "ag-ui", feature = "channels"))]
+    #[cfg(any(feature = "ag-ui", feature = "channels", feature = "acp"))]
     pub(crate) async fn protocol_events(&self) -> Result<EventStream, RunError> {
         if let Some(profile) = self.inner.execution.hosting() {
             let live = self.inner.event_bus.subscribe();
@@ -880,7 +880,7 @@ impl Session {
         Ok(self.events())
     }
 
-    #[cfg(any(feature = "ag-ui", feature = "channels"))]
+    #[cfg(any(feature = "ag-ui", feature = "channels", feature = "acp"))]
     pub(crate) fn has_hosted_execution(&self) -> bool {
         self.inner.execution.hosting().is_some()
     }
