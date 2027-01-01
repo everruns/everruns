@@ -1031,6 +1031,14 @@ impl DbConnectionResolver {
         let Some(connection_provider) = backing else {
             return Ok(Some(None));
         };
+        // A helper's GitHub MCP acts through the same App as its other GitHub
+        // tools. On its own connection instead, a helper could push and merge
+        // but GitHub refused its MCP writes, such as re-running CI.
+        if connection_provider == "github"
+            && let Some(token) = self.lent_github_mcp_token(session).await?
+        {
+            return Ok(Some(Some(token)));
+        }
         let token = match self
             .service_connection(session, &connection_provider)
             .await?
