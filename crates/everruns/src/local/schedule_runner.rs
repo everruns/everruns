@@ -295,7 +295,16 @@ impl LocalScheduleRunnerHandle {
     pub async fn shutdown(mut self) -> LocalResult<()> {
         let _ = self.shutdown_tx.send(true);
         if let Some(join) = self.join.take() {
-            join.await.map_err(|error| {
+            // Dropping a JoinHandle detaches its task. If a host times out
+            // while closing a session, the runner must stop delivering to it.
+            struct Joining(JoinHandle<()>);
+            impl Drop for Joining {
+                fn drop(&mut self) {
+                    self.0.abort();
+                }
+            }
+            let mut joining = Joining(join);
+            (&mut joining.0).await.map_err(|error| {
                 LocalError::Other(format!("local schedule runner task failed: {error}"))
             })?;
         }
@@ -321,6 +330,30 @@ mod tests {
     use super::*;
     use everruns_contracts::message_origin::MessageOriginKind;
     use everruns_contracts::runtime::session_services::SessionScheduleStore;
+
+    #[tokio::test]
+    async fn cancelling_shutdown_aborts_the_delivery() {
+        let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
+        let (done, closed) = tokio::sync::oneshot::channel::<()>();
+        let join = tokio::spawn(async move {
+            let _done = done;
+            std::future::pending::<()>().await;
+        });
+        let runner = LocalScheduleRunnerHandle {
+            shutdown_tx,
+            join: Some(join),
+        };
+        let closing = tokio::spawn(runner.shutdown());
+        shutdown_rx.changed().await.unwrap();
+        closing.abort();
+        assert!(closing.await.unwrap_err().is_cancelled());
+        assert!(
+            tokio::time::timeout(Duration::from_secs(2), closed)
+                .await
+                .unwrap()
+                .is_err()
+        );
+    }
 
     /// A recurring schedule's origin numbers the run being delivered, as the
     /// server's does after it marks the row fired.

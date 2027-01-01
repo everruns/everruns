@@ -140,6 +140,18 @@ pub struct ClientHandle {
 }
 
 impl ClientHandle {
+    /// Send a plan when negotiated, falling back to ordinary chat text.
+    pub fn plan(&self, markdown: &str) {
+        use agent_client_protocol::v1::schema::{PlanUpdate, PlanUpdateContent};
+        if self.server.features.lock().unwrap().plans {
+            self.update(SessionUpdate::PlanUpdate(PlanUpdate::new(
+                PlanUpdateContent::markdown("design", markdown),
+            )));
+        } else {
+            self.say(markdown.to_string());
+        }
+    }
+
     /// Send a chat message.
     pub fn say(&self, text: impl Into<String>) {
         self.peer.say(&self.session_id, text);

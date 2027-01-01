@@ -229,3 +229,105 @@ async fn an_edited_file_is_reported_as_a_diff() {
     );
     assert!(updates.contains("git_patch"), "{updates}");
 }
+
+#[tokio::test]
+async fn checkpoints_are_scoped_to_the_announcing_session() {
+    use crate::acp::host::{AcpHost, AcpSession, AgentInfo, HostError, HostFeatures, OpenError};
+    use async_trait::async_trait;
+    use everruns_core::RuntimeMessage;
+
+    struct HistoryHost(AcpServer, Arc<AtomicUsize>);
+    struct HistorySession(Arc<dyn AcpSession>);
+    #[async_trait]
+    impl AcpHost for HistoryHost {
+        fn info(&self) -> AgentInfo {
+            self.0.info()
+        }
+        fn features(&self) -> HostFeatures {
+            HostFeatures::new().history(true).delete_sessions(true)
+        }
+        async fn delete_session(&self, _id: crate::SessionId) -> Result<(), HostError> {
+            self.1.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+        async fn open(&self, open: OpenSession) -> Result<Arc<dyn AcpSession>, OpenError> {
+            Ok(Arc::new(HistorySession(self.0.open(open).await?)))
+        }
+    }
+    #[async_trait]
+    impl AcpSession for HistorySession {
+        fn session(&self) -> &crate::Session {
+            self.0.session()
+        }
+        fn checkpoints(&self) -> std::collections::BTreeMap<i32, String> {
+            (0..64).map(|n| (n, format!("mark-{n}"))).collect()
+        }
+        async fn rewind(&self, id: &str) -> Result<(), agent_client_protocol::Error> {
+            assert!(id.starts_with("mark-"));
+            Ok(())
+        }
+        async fn fork_history(
+            &self,
+            before: Option<String>,
+        ) -> Result<Vec<RuntimeMessage>, agent_client_protocol::Error> {
+            Ok(before
+                .map(|_| RuntimeMessage::user("example"))
+                .into_iter()
+                .collect())
+        }
+        async fn seed_history(&self, history: Vec<RuntimeMessage>) -> Result<(), HostError> {
+            if history.is_empty() {
+                return Err("seed failed".into());
+            }
+            Ok(())
+        }
+    }
+
+    let folder = tempfile::tempdir().unwrap();
+    let removed = Arc::new(AtomicUsize::new(0));
+    let mut client = TestClient::start(HistoryHost(
+        serving(LlmSimConfig::fixed("ok")),
+        removed.clone(),
+    ));
+    let info=client.call("initialize",json!({"protocolVersion":2,"info":{"name":"test","version":"1"},"capabilities":{"session":{"rewind":{}}}})).await.unwrap();
+    assert!(info["capabilities"]["session"]["fork"].is_object());
+    let id = client.open(folder.path()).await;
+    let accepted = client.prompt(&id, "hi").await.unwrap();
+    client.idle().await;
+    let cursors = client.updates_of("cursor_update");
+    assert_eq!(cursors.len(), 1);
+    assert_eq!(cursors[0]["anchor"]["messageId"], accepted["messageId"]);
+    let cursor = cursors[0]["cursorId"].clone();
+    let fork = client
+        .call(
+            "session/fork",
+            json!({"sessionId":id,"cwd":folder.path(),"mcpServers":[],"cursorId":cursor}),
+        )
+        .await
+        .unwrap();
+    assert_ne!(fork["sessionId"], id);
+    assert_eq!(removed.load(Ordering::SeqCst), 0);
+    let failed = client
+        .call(
+            "session/fork",
+            json!({"sessionId":id,"cwd":folder.path(),"mcpServers":[]}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(failed["code"], -32603);
+    assert_eq!(removed.load(Ordering::SeqCst), 1);
+    let err = client
+        .call(
+            "session/rewind",
+            json!({"sessionId":fork["sessionId"],"cursorId":cursor}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err["code"], -32602);
+    client
+        .call("session/rewind", json!({"sessionId":id,"cursorId":cursor}))
+        .await
+        .unwrap();
+    assert_eq!(client.updates_of("session_rewound")[0]["cursorId"], cursor);
+    client.disconnect().await;
+}

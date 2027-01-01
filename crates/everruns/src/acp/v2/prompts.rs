@@ -367,7 +367,7 @@ impl Link {
         }
     }
 
-    pub(super) fn cancel_pending(&self, session: &str) {
+    pub(in crate::acp) fn cancel_pending(&self, session: &str) {
         let queued = {
             let mut sessions = self.sessions.lock().unwrap();
             let Some(state) = sessions.get_mut(session) else {

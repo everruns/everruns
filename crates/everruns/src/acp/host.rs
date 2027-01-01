@@ -76,6 +76,12 @@ impl AgentInfo {
 pub struct HostFeatures {
     /// Saved sessions can be opened again (v1 `session/load`).
     pub load_sessions: bool,
+    /// The host supplies history for forks and supports checkpoint cursors.
+    pub history: bool,
+    /// Project registered child sessions and allow cancelling them.
+    pub children: bool,
+    /// Observe edits for bounded v1 diffs and report tool progress.
+    pub editor_activity: bool,
     /// Saved sessions can be deleted (v2 `session/delete`).
     pub delete_sessions: bool,
     /// The client may add to or replace the system prompt (v2).
@@ -85,6 +91,22 @@ pub struct HostFeatures {
 }
 
 impl HostFeatures {
+    /// Enable conversation history operations.
+    pub fn history(mut self, enabled: bool) -> Self {
+        self.history = enabled;
+        self
+    }
+    /// Enable subagent sessions.
+    pub fn children(mut self, enabled: bool) -> Self {
+        self.children = enabled;
+        self
+    }
+    /// Enable editor activity.
+    pub fn editor_activity(mut self, enabled: bool) -> Self {
+        self.editor_activity = enabled;
+        self
+    }
+
     /// Nothing beyond the required parts.
     pub fn new() -> Self {
         Self::default()
@@ -145,6 +167,8 @@ pub struct SavedSession {
     pub cwd: PathBuf,
     /// When it last changed.
     pub updated_at: Option<SystemTime>,
+    /// Display title, if known.
+    pub title: Option<String>,
 }
 
 /// One session a client asks to open: where it works, and the ways to reach
@@ -418,6 +442,45 @@ pub(super) fn default_message_text(message: &OutputMessageCompletedData) -> Opti
 /// Only [`session`](Self::session) is required.
 #[async_trait]
 pub trait AcpSession: Send + Sync + 'static {
+    /// Active checkpoint IDs keyed by user input event sequence.
+    fn checkpoints(&self) -> std::collections::BTreeMap<i32, String> {
+        Default::default()
+    }
+    /// Restore the conversation at a previously announced checkpoint.
+    async fn rewind(&self, _checkpoint: &str) -> Result<(), agent_client_protocol::Error> {
+        Err(super::invalid_params("rewind unavailable"))
+    }
+    /// Visible history, optionally stopping before a user message.
+    async fn fork_history(
+        &self,
+        _before: Option<String>,
+    ) -> Result<Vec<everruns_core::RuntimeMessage>, agent_client_protocol::Error> {
+        Err(super::invalid_params("fork unavailable"))
+    }
+    /// Seed a new session before it is registered with the client.
+    async fn seed_history(
+        &self,
+        _messages: Vec<everruns_core::RuntimeMessage>,
+    ) -> Result<(), HostError> {
+        Err("fork unavailable".into())
+    }
+    /// Events for a direct child linked to a registered task.
+    async fn child_events(&self, _child: SessionId) -> Result<Vec<Event>, HostError> {
+        Ok(Vec::new())
+    }
+    /// Cancel a direct child by its task ID.
+    async fn cancel_child(&self, _task: &str) -> Result<(), HostError> {
+        Err("child cancellation unavailable".into())
+    }
+    /// Context occupancy and capacity, in tokens.
+    fn context_usage(&self, _event: &Event) -> Option<(u64, u64)> {
+        None
+    }
+    /// Whether to report long running tools.
+    fn show_progress(&self) -> bool {
+        true
+    }
+
     /// The Framework session behind it.
     fn session(&self) -> &Session;
 

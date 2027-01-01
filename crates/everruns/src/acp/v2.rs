@@ -88,6 +88,9 @@ fn initialize_response(host: &dyn AcpHost) -> s::InitializeResponse {
                 .stdio(s::McpStdioCapabilities::new())
                 .http(s::McpHttpCapabilities::new()),
         );
+    if features.history {
+        session = session.fork(s::SessionForkCapabilities::new());
+    }
     if features.delete_sessions {
         session = session.delete(s::SessionDeleteCapabilities::new());
     }
@@ -149,6 +152,19 @@ pub(super) fn agent(server: Arc<Server>, next_tool_id: Arc<AtomicI64>) -> impl C
                         .elicitation
                         .as_ref()
                         .is_some_and(|elicitation| elicitation.form.is_some());
+                    *server.features.lock().unwrap() = super::server::Features {
+                        notices: true,
+                        compaction: true,
+                        plans: true,
+                        cursors: server.host.features().history,
+                        rewind: params
+                            .capabilities
+                            .session
+                            .as_ref()
+                            .is_some_and(|c| c.rewind.is_some()),
+                        children: server.host.features().children,
+                        editor: server.host.features().editor_activity,
+                    };
                     server.forms.store(forms, Ordering::Release);
                     responder.respond(initialize_response(server.host.as_ref()))
                 }
@@ -262,6 +278,87 @@ pub(super) fn agent(server: Arc<Server>, next_tool_id: Arc<AtomicI64>) -> impl C
             {
                 let server = server.clone();
                 let peer_for = peer_for.clone();
+                async move |params: s::ForkSessionRequest, responder: acp2::Responder<_>, cx| {
+                    let (link, peer) = peer_for(&cx);
+                    let environment = json!({
+                        "cwd": params.cwd, "mcpServers": params.mcp_servers,
+                        "additionalDirectories": params.additional_directories,
+                        "systemPrompt": params.system_prompt,
+                    });
+                    let extras = match session_extras(
+                        &link,
+                        params.system_prompt.as_ref(),
+                        &params.additional_directories,
+                    ) {
+                        Ok(extras) => extras,
+                        Err(e) => return responder.respond_with_error(e),
+                    };
+                    let mcp = match scoped_mcp_servers(&params.mcp_servers) {
+                        Ok(mcp) => mcp,
+                        Err(e) => return responder.respond_with_error(e),
+                    };
+                    let directories = extras.additional_directories.clone();
+                    match super::server::history::fork(
+                        &server,
+                        &peer,
+                        params.session_id.to_string(),
+                        params.cursor_id.map(|id| id.to_string()),
+                        params.cwd.0,
+                        mcp,
+                        extras,
+                    )
+                    .await
+                    {
+                        Ok(session) => {
+                            link.set_directories(&session.acp_id, directories);
+                            link.with_state(&session.acp_id, |state| {
+                                state.environment = Some(environment)
+                            });
+                            let options = session.host.config_options().await;
+                            *session.last_config_options.lock().unwrap() = Some(options.clone());
+                            let commands = session.commands.lock().unwrap().clone();
+                            responder.respond(
+                                s::ForkSessionResponse::new(session.acp_id.clone())
+                                    .config_options(config_options(options))
+                                    .available_commands(available_commands(commands::available(
+                                        &commands,
+                                    ))),
+                            )
+                        }
+                        Err(e) => responder.respond_with_error(e),
+                    }
+                }
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            {
+                let server = server.clone();
+                let peer_for = peer_for.clone();
+                async move |params: s::RewindSessionRequest, responder: acp2::Responder<_>, cx| {
+                    let (link, peer) = peer_for(&cx);
+                    let id = params.session_id.to_string();
+                    let Some(session) = server.session(&id) else {
+                        return responder.respond_with_error(session_not_found(&id));
+                    };
+                    let gate = link.with_state(&id, |s| s.enqueue_gate.clone());
+                    let _gate = gate.lock().await;
+                    match session.rewind(&peer, params.cursor_id.to_string()).await {
+                        Ok(()) => {
+                            link.close_messages(&id);
+                            link.state_snapshot(&id).await;
+                            responder.respond(s::RewindSessionResponse::new())
+                        }
+                        Err(e) => responder.respond_with_error(e),
+                    }
+                }
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            {
+                let server = server.clone();
+                let peer_for = peer_for.clone();
                 async move |params: s::ResumeSessionRequest, responder: acp2::Responder<_>, cx| {
                     let (link, peer) = peer_for(&cx);
                     let environment = json!({
@@ -344,6 +441,9 @@ pub(super) fn agent(server: Arc<Server>, next_tool_id: Arc<AtomicI64>) -> impl C
                             &session_id,
                             s::SessionUpdate::ReplayComplete(s::ReplayComplete::new()),
                         );
+                    }
+                    if !wants_replay {
+                        session.refresh_children(&peer, false).await;
                     }
                     // Current state, never history: the snapshot follows the
                     // replay and precedes the response.
@@ -526,6 +626,8 @@ pub(super) fn agent(server: Arc<Server>, next_tool_id: Arc<AtomicI64>) -> impl C
                     if let Some(session) = server.session(&id) {
                         link.cancel_pending(&id);
                         session.trigger_cancel();
+                    } else {
+                        server.cancel_child(&id).await;
                     }
                     Ok(())
                 }
@@ -649,7 +751,7 @@ fn client_system_prompt(
 }
 
 fn session_info(saved: SavedSession) -> s::SessionInfo {
-    let mut info = s::SessionInfo::new(saved.session_id.to_string(), saved.cwd);
+    let mut info = s::SessionInfo::new(saved.session_id.to_string(), saved.cwd).title(saved.title);
     if let Some(updated) = saved.updated_at {
         let updated: chrono::DateTime<chrono::Utc> = updated.into();
         info = info.updated_at(updated.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));

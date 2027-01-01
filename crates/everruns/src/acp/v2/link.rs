@@ -11,7 +11,7 @@ use agent_client_protocol::Client;
 use agent_client_protocol::v1::schema as v1s;
 use agent_client_protocol::v2::schema as s;
 use agent_client_protocol::v2::{self as acp2, ConnectionTo};
-use everruns_contracts::runtime::session_task::SessionTask;
+
 use everruns_core::EventData;
 use everruns_core::events::Event;
 use serde_json::{Value, json};
@@ -77,6 +77,8 @@ pub(super) struct LinkSession {
     pub(super) tracks_tasks: bool,
     /// Background tasks listed in the last snapshot, by task id.
     pub(super) background: Vec<String>,
+    pub(super) children: HashSet<String>,
+    pub(super) detached: Vec<String>,
     /// Shell tool calls shown as terminals: output received so far.
     pub(super) terminals: HashMap<String, Vec<u8>>,
     /// Files each edit tool call is about to change, captured before it ran.
@@ -155,7 +157,7 @@ impl Link {
         f(sessions.entry(session_id.to_string()).or_default())
     }
 
-    pub(super) fn send(&self, session_id: &str, update: s::SessionUpdate) {
+    pub(in crate::acp) fn send(&self, session_id: &str, update: s::SessionUpdate) {
         let notification = s::UpdateSessionNotification::new(session_id.to_string(), update);
         if let Err(err) = self.cx.send_notification(notification) {
             tracing::warn!(error = %err.with_causes(), "acp v2: failed to send session update");
@@ -185,6 +187,9 @@ impl Link {
 
     pub(in crate::acp) fn session_update(&self, session_id: &str, update: v1s::SessionUpdate) {
         let translated = self.with_state(session_id, |state| {
+            if let v1s::SessionUpdate::SubagentUpdate(child) = &update {
+                state.children.insert(child.session_id.to_string());
+            }
             translate_update(state, update, || self.new_id("msg"))
         });
         match translated {
@@ -408,10 +413,17 @@ impl Link {
         let updates = self.with_state(session_id, |state| {
             state.tracks_tasks = true;
             let mut updates = Vec::new();
-            let running: Vec<&SessionTask> = all
-                .iter()
-                .filter(|task| !task.state.is_terminal())
-                .collect();
+            let mut running = Vec::new();
+            state.detached.clear();
+            for task in all.iter().filter(|task| !task.state.is_terminal()) {
+                if let Some(id) = task.links.child_session_id.map(|id| id.to_string())
+                    && state.children.contains(&id)
+                {
+                    state.detached.push(id);
+                } else {
+                    running.push(task);
+                }
+            }
             for task in &running {
                 updates.push(activity::task_update(task));
             }
@@ -448,6 +460,9 @@ impl Link {
                             activity::task_tool_call_id(task),
                         ))
                     })
+                    .chain(state.detached.iter().map(|id| {
+                        s::BackgroundWork::Subagent(s::BackgroundSubagent::new(id.clone()))
+                    }))
                     .collect()
             })
         })
@@ -613,7 +628,12 @@ impl Link {
     }
 
     pub(super) fn forget(&self, session_id: &str) {
-        self.sessions.lock().unwrap().remove(session_id);
+        let mut sessions = self.sessions.lock().unwrap();
+        if let Some(state) = sessions.remove(session_id) {
+            for child in state.children {
+                sessions.remove(&child);
+            }
+        }
     }
 
     /// `tool_call/cancel` and `terminal/cancel` (a terminal's id is its

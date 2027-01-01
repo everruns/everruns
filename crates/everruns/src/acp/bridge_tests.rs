@@ -278,11 +278,13 @@ fn tool_started_uses_in_progress_status_with_semantic_kind() {
         updates,
         vec![SessionUpdate::ToolCall(
             protocol::ToolCall::new("call_1", "Listing files")
+                .name("bash")
                 .kind(ToolKind::Execute)
                 .status(ToolCallStatus::InProgress)
                 .raw_input(json!({ "command": "ls" })),
         )]
     );
+    assert!(t.progress(60).unwrap().contains("bash"));
     let serialized = serde_json::to_value(&updates[0]).unwrap();
     assert_eq!(serialized["status"], "in_progress");
     assert_eq!(
@@ -549,6 +551,7 @@ fn replay_mode_reconstructs_tool_calls_from_completed_agent_messages() {
         updates,
         vec![SessionUpdate::ToolCall(
             protocol::ToolCall::new("call_1", "bash")
+                .name("bash")
                 .kind(ToolKind::Execute)
                 .status(ToolCallStatus::InProgress)
                 .raw_input(json!({ "command": "ls" })),
@@ -675,4 +678,18 @@ fn tool_completed_image_is_forwarded_to_the_client() {
         }
         other => panic!("expected tool_call_update, got {other:?}"),
     }
+}
+
+#[test]
+fn only_publish_safe_structured_fields() {
+    assert_eq!(
+        structured_result("bash", &json!({"exit_code":2,"stdout":"secret"})),
+        Some(json!({"exitCode":2}))
+    );
+    let search = json!({"results":[{"title":"Docs","url":"https://example.com","internal":"omit"},{"url":"file:///private"}]});
+    assert_eq!(
+        structured_result("web_search", &search),
+        Some(json!({"sources":[{"title":"Docs","url":"https://example.com"}]}))
+    );
+    assert!(structured_result("unknown", &search).is_none());
 }

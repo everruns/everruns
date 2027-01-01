@@ -151,7 +151,14 @@ pub(super) fn translate_update(
                 }
             }
         }
-        "session_info_update" | "usage_update" => {}
+        "session_info_update"
+        | "usage_update"
+        | "notice"
+        | "compaction_update"
+        | "subagent_update"
+        | "cursor_update"
+        | "session_rewound"
+        | "plan_update" => {}
         // v2 removed modes; the `mode` config option carries the level.
         "current_mode_update" => return Ok(Vec::new()),
         other => {
@@ -300,6 +307,28 @@ mod tests {
     use crate::acp::v2::activity;
     use std::sync::atomic::{AtomicU64, Ordering};
 
+    #[test]
+    fn editor_updates_survive_v2_translation() {
+        let updates = [
+            v1s::SessionUpdate::UsageUpdate(v1s::UsageUpdate::new(131, 200)),
+            v1s::SessionUpdate::CompactionUpdate(v1s::CompactionUpdate::new(
+                "compact",
+                v1s::CompactionStatus::Completed,
+            )),
+            v1s::SessionUpdate::Notice(v1s::Notice::new(
+                v1s::NoticeSeverity::Info,
+                "checkpoint saved",
+            )),
+            v1s::SessionUpdate::PlanUpdate(v1s::PlanUpdate::new(v1s::PlanUpdateContent::markdown(
+                "design", "# Design",
+            ))),
+        ];
+        for update in updates {
+            let expected = json!(&update);
+            let actual = translate(&mut LinkSession::default(), update);
+            assert_eq!(actual, expected);
+        }
+    }
     fn translate(state: &mut LinkSession, update: v1s::SessionUpdate) -> Value {
         let mut updates = translate_all(state, update);
         assert_eq!(updates.len(), 1, "one v2 update: {updates:?}");

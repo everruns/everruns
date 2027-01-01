@@ -52,6 +52,7 @@ pub struct Translator {
     /// transient `tool.started` events used by the live bridge.
     started_tool_calls: HashSet<String>,
     previewed_shell_calls: HashSet<String>,
+    running: std::collections::BTreeMap<String, String>,
     /// Replay mode is used only for `session/load`, where ACP requires the
     /// agent to stream the historical user turns back to the client. Live
     /// `session/prompt` handling leaves this off because the client already
@@ -60,6 +61,23 @@ pub struct Translator {
 }
 
 impl Translator {
+    pub(super) fn progress(&self, elapsed: u64) -> Option<String> {
+        if self.running.is_empty() || self.current_message_streamed {
+            return None;
+        }
+        let names = self
+            .running
+            .values()
+            .take(3)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(", ");
+        Some(format!(
+            "\n\nTurn elapsed {elapsed}s. Running tools ({}): {names}.\n\n",
+            self.running.len()
+        ))
+    }
+
     /// For a live turn: the client has the prompt already.
     pub fn new(text: Box<dyn TurnText>) -> Self {
         Self {
@@ -70,6 +88,7 @@ impl Translator {
             seen: HashSet::new(),
             started_tool_calls: HashSet::new(),
             previewed_shell_calls: HashSet::new(),
+            running: Default::default(),
             replay_history: false,
         }
     }
@@ -197,6 +216,7 @@ impl Translator {
                             {
                                 Some(SessionUpdate::ToolCall(
                                     ToolCall::new(call.id.clone(), call.name.clone())
+                                        .name(call.name.clone())
                                         .kind(tool_kind(&call.name))
                                         .status(ToolCallStatus::InProgress)
                                         .raw_input(non_null(call.arguments.clone())),
@@ -247,6 +267,8 @@ impl Translator {
                 if !self.started_tool_calls.insert(data.tool_call.id.clone()) {
                     return Vec::new();
                 }
+                self.running
+                    .insert(data.tool_call.id.clone(), name.to_string());
                 let title = data
                     .narration
                     .as_deref()
@@ -255,6 +277,7 @@ impl Translator {
                     .to_string();
                 vec![SessionUpdate::ToolCall(
                     ToolCall::new(data.tool_call.id.clone(), title)
+                        .name(name.to_string())
                         .kind(tool_kind(name))
                         .status(ToolCallStatus::InProgress)
                         .raw_input(non_null(data.tool_call.arguments.clone())),
@@ -279,6 +302,7 @@ impl Translator {
                 ))]
             }
             EventData::ToolCompleted(data) => {
+                self.running.remove(&data.tool_call_id);
                 if data.tool_name == WRITE_TODOS {
                     // The result echoes the authoritative todo list with
                     // updated statuses; re-emit the plan so the client's view
@@ -317,15 +341,27 @@ impl Translator {
                 {
                     updates.push(SessionUpdate::ToolCall(
                         ToolCall::new(data.tool_call_id.clone(), title.clone())
+                            .name(data.tool_name.clone())
                             .kind(tool_kind(&data.tool_name))
                             .status(ToolCallStatus::InProgress),
                     ));
                 }
                 let mut fields = ToolCallUpdateFields::new().status(status).content(content);
+                if let Some(raw) = result
+                    .as_ref()
+                    .and_then(|v| structured_result(&data.tool_name, v))
+                {
+                    fields = fields.raw_output(raw);
+                }
                 if let Some(error) = data.error.as_deref() {
                     // ACP clients may derive the failure reason from rawOutput
                     // separately from the human-facing summary content.
-                    fields = fields.raw_output(serde_json::json!({ "message": error }));
+                    let mut raw = fields
+                        .raw_output
+                        .take()
+                        .unwrap_or_else(|| serde_json::json!({}));
+                    raw["message"] = error.into();
+                    fields = fields.raw_output(raw);
                 }
                 if self.replay_history {
                     fields = fields.title(title);
@@ -459,6 +495,65 @@ fn plan_from_value(value: &Value) -> Option<Vec<PlanEntry>> {
 
 /// One stream of a shell result, bounded: a v1 tool update repeats its whole
 /// content.
+// Keep the diagnostic and stream limits intact. Never export an arbitrary tool payload.
+fn structured_result(name: &str, result: &Value) -> Option<Value> {
+    use serde_json::json;
+    match name {
+        "grep" | "grep_files" => {
+            let hits = result["matches"]
+                .as_array()?
+                .iter()
+                .filter_map(|hit| {
+                    let (path, line) = if let Some(text) = hit.as_str() {
+                        let mut pieces = text.splitn(3, ':');
+                        (pieces.next()?, pieces.next()?.parse::<u32>().ok()?)
+                    } else {
+                        (
+                            hit["path"].as_str()?,
+                            u32::try_from(hit["line_number"].as_u64()?).ok()?,
+                        )
+                    };
+                    (!path.is_empty() && path.len() <= 4096 && line > 0)
+                        .then(|| json!({"path":path,"line":line}))
+                })
+                .take(64)
+                .collect::<Vec<_>>();
+            (!hits.is_empty()).then(|| json!({"matches":hits}))
+        }
+        "bash" => Some(json!({"exitCode": result["exit_code"].as_i64()?})),
+        "web_fetch" => Some(json!({"status":result["status"].as_u64()?})),
+        "web_search" | "search_web" | "duckduckgo_instant_answer" => {
+            let rows = result
+                .get("results")
+                .or_else(|| result.get("sources"))
+                .unwrap_or(result)
+                .as_array()?;
+            let sources = rows
+                .iter()
+                .filter_map(|row| {
+                    let url = row["url"].as_str()?;
+                    if url.len() > 2048
+                        || !url.starts_with("https://") && !url.starts_with("http://")
+                    {
+                        return None;
+                    }
+                    let title = row
+                        .get("title")
+                        .unwrap_or(&row["text"])
+                        .as_str()
+                        .unwrap_or(url)
+                        .chars()
+                        .take(256)
+                        .collect::<String>();
+                    Some(json!({"url":url,"title":title}))
+                })
+                .take(32)
+                .collect::<Vec<_>>();
+            (!sources.is_empty()).then(|| json!({"sources":sources}))
+        }
+        _ => None,
+    }
+}
 fn shell_stream(result: &Value, key: &str) -> Option<String> {
     const LIMIT: usize = 32 * 1024;
     let text = result.get(key)?.as_str()?.trim_end();

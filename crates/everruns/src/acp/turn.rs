@@ -145,7 +145,7 @@ pub(super) async fn run_prompt(
         return StopReason::Cancelled;
     }
     for text in session.host.before_prompt().await {
-        peer.say(&session.acp_id, text);
+        session.notice(peer, text);
     }
     // An admitted message is in the log already, so it is not a command.
     let command = if admitted.is_none() {
@@ -320,7 +320,7 @@ async fn run_once(
         async move {
             let say = |text: String| {
                 changed_settings.store(true, Ordering::SeqCst);
-                peer.say(&session.acp_id, text);
+                session.notice(&peer, text);
             };
             let request = TurnRequest {
                 input,
@@ -332,6 +332,11 @@ async fn run_once(
     });
 
     let mut translator = Translator::new(host.turn_text());
+    let mut children_at = tokio::time::Instant::now();
+    let mut poll = tokio::time::interval(TURN_POLL_INTERVAL);
+    poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let started = tokio::time::Instant::now();
+    let mut next_progress = started + Duration::from_secs(60);
     let mut cancelled = false;
     loop {
         tokio::select! {
@@ -346,7 +351,7 @@ async fn run_once(
             item = watch.live.next() => match item {
                 FeedItem::Event(event) => {
                     if scope.accepts(host.as_ref(), &event).await {
-                        forward(peer, acp_id, &mut translator, &event);
+                        forward(peer, session, &mut translator, &event);
                     }
                 }
                 FeedItem::Lagged => {
@@ -356,7 +361,19 @@ async fn run_once(
                 }
                 FeedItem::Closed => break,
             },
-            _ = tokio::time::sleep(TURN_POLL_INTERVAL) => {
+            _ = poll.tick() => {
+                let now=tokio::time::Instant::now();
+                if now>=children_at {
+                    session.refresh_children(peer,false).await;
+                    children_at=now+Duration::from_secs(1);
+                }
+                if now>=next_progress {
+                    next_progress=now+Duration::from_secs(60);
+                    if session.view.features.editor && host.show_progress() && let Some(progress)=translator.progress(started.elapsed().as_secs()) {
+                        session.notice(peer,progress);
+                    }
+                }
+
                 if turn.is_finished() {
                     break;
                 }
@@ -369,6 +386,7 @@ async fn run_once(
         // Answer only after the cancellation is complete.
         let _ = turn.await;
         host.turn_cancelled().await;
+        finish_updates(peer, session).await;
         return Ended::without_turn(StopReason::Cancelled);
     }
     // A closed feed can end the loop before the turn does.
@@ -376,11 +394,12 @@ async fn run_once(
     // Send what arrived between the last poll and the end. The translator
     // skips events it has seen.
     drain(peer, session, watch.log, &mut scope, &mut translator).await;
+    finish_updates(peer, session).await;
     if changed_settings.load(Ordering::SeqCst) {
         server::emit_config_options(peer, session).await;
     }
     if let Some(notice) = host.take_notice() {
-        peer.say(acp_id, notice);
+        session.notice(peer, notice);
     }
     match outcome {
         Ok(Ok(turn)) => {
@@ -451,21 +470,37 @@ async fn drain(
     });
     for event in &events[start..] {
         if scope.accepts(session.host.as_ref(), event).await {
-            forward(peer, &session.acp_id, translator, event);
+            forward(peer, session, translator, event);
         }
     }
+    // The cursor anchor is in the same durable batch. Avoid fetching the
+    // entire conversation again for every prompt.
+    session.announce_cursors(peer, false, &events[start..]);
 }
 
 /// Send one event's updates. A v2 link also sees the event itself before and
 /// after them, for what v1 has no update for (terminal output, diffs, usage,
 /// message replacement).
-pub(super) fn forward(peer: &Peer, acp_id: &str, translator: &mut Translator, event: &Event) {
+pub(super) fn forward(peer: &Peer, session: &Live, translator: &mut Translator, event: &Event) {
+    let acp_id = &session.acp_id;
     if translator.has_seen(event) {
         return;
     }
     translator.terminal_updates = peer.shows_terminals();
     peer.before_event(acp_id, event);
-    for update in translator.on_event(event) {
+    if let Some((used, size)) = session.host.context_usage(event) {
+        peer.session_update(
+            acp_id,
+            SessionUpdate::UsageUpdate(agent_client_protocol::v1::schema::UsageUpdate::new(
+                used, size,
+            )),
+        );
+    }
+    if let Some(update) = session.view.activity(event) {
+        peer.session_update(acp_id, update);
+    }
+    for mut update in translator.on_event(event) {
+        session.view.enrich(&mut update);
         peer.session_update(acp_id, update);
     }
     peer.after_event(acp_id, event);
@@ -557,6 +592,14 @@ impl TurnScope {
         }
         Ok(())
     }
+}
+
+async fn finish_updates(peer: &Peer, session: &Live) {
+    if let Some(update) = session.view.finish_turn() {
+        peer.session_update(&session.acp_id, update);
+    }
+
+    session.refresh_children(peer, false).await;
 }
 
 #[cfg(test)]

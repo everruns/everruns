@@ -120,6 +120,14 @@ implements `AcpHost` and `AcpSession` from `everruns::acp::host` and calls
 same protocol code. The traits are in the
 [API docs](https://docs.rs/everruns/latest/everruns/acp/host/).
 
+Use `HostFeatures::editor_activity(true)` on your host to enable bounded
+text diffs on version 1 and reminders for long-running tools. The
+`children` option exposes linked subagents to clients that support them.
+
+Enable `history` when your sessions can copy conversation history into a new
+session. Clients can fork an open, idle session. Version 2 clients that
+negotiate rewind can also return to a checkpoint your host announced.
+
 ## Related
 
 - [Runnable example](https://github.com/everruns/everruns/blob/main/crates/everruns/examples/acp_agent.rs)
