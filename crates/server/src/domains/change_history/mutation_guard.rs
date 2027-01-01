@@ -79,7 +79,7 @@ pub(crate) fn subject(ctx: &Ctx, change: Change, params: &serde_json::Value) -> 
 }
 fn busy() -> CommandError {
     CommandError::conflict("This resource is being changed. Keep your draft and try again.")
-        .with_code("entity_change_busy")
+        .with_code(&everruns_contracts::error_codes::ENTITY_CHANGE_BUSY)
 }
 pub(crate) async fn run<T, F>(
     ctx: &Ctx,

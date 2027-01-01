@@ -207,11 +207,10 @@ impl Command for BatchSetSessionSecrets {
         let session_id = q::parse_owned_session_id(&self.session_id)?;
         q::verify_session_ownership(&ctx.db, ctx.org_id(), session_id).await?;
 
-        let encryption = ctx.encryption.as_ref().ok_or_else(|| {
-            CommandError::bad_request(
-                "Encryption not configured. Set SECRETS_ENCRYPTION_KEY environment variable.",
-            )
-        })?;
+        let encryption = ctx
+            .encryption
+            .as_ref()
+            .ok_or_else(crate::domains::common::encryption_not_configured)?;
 
         if self.secrets.is_empty() {
             return Ok(BatchSetSecretsResponse { count: 0 });

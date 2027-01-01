@@ -354,7 +354,7 @@ pub async fn execute_command(
                      use a new key for a new request",
                     stored.command
                 ))
-                .with_code("idempotency_key_reused")
+                .with_code(&everruns_contracts::error_codes::IDEMPOTENCY_KEY_REUSED)
                 .into())
             }
             IdempotencyClaim::Existing(stored) => match stored.response {
@@ -368,7 +368,7 @@ pub async fn execute_command(
                 None => Err(CommandError::conflict(
                     "A request with this Idempotency-Key is still running; retry later",
                 )
-                .with_code("idempotency_key_in_progress")
+                .with_code(&everruns_contracts::error_codes::IDEMPOTENCY_KEY_IN_PROGRESS)
                 .into()),
             },
             IdempotencyClaim::Claimed => {
@@ -440,7 +440,7 @@ pub async fn execute_command(
                     return Err(CommandError::conflict(
                         "A request with this Idempotency-Key is still running; retry later",
                     )
-                    .with_code("idempotency_key_in_progress")
+                    .with_code(&everruns_contracts::error_codes::IDEMPOTENCY_KEY_IN_PROGRESS)
                     .into());
                 }
                 attempt.await

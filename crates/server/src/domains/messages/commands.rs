@@ -380,7 +380,7 @@ fn export_too_large() -> CommandError {
         "This session's history is larger than {} MiB, more than one export can hold.",
         EXPORT_MAX_BYTES >> 20
     ))
-    .with_code("session_too_large_to_export")
+    .with_code(&everruns_contracts::error_codes::SESSION_TOO_LARGE_TO_EXPORT)
 }
 
 /// A session's whole event log for an export: from the control plane's
@@ -470,7 +470,8 @@ pub async fn export_session_segment(
         // THREAT[TM-DOS/TM-API]: reject malformed, oversized, or foreign-session
         // cursors before loading the session event log or folding ATIF steps.
         crate::atif::decode_segment_cursor(raw_cursor, &session_id.to_string()).map_err(|e| {
-            CommandError::bad_request(e.to_string()).with_code("atif_cursor_invalid")
+            CommandError::bad_request(e.to_string())
+                .with_code(&everruns_contracts::error_codes::ATIF_CURSOR_INVALID)
         })?;
     }
 
@@ -490,7 +491,10 @@ pub async fn export_session_segment(
         max_bytes,
         link_base,
     )
-    .map_err(|e| CommandError::bad_request(e.to_string()).with_code("atif_cursor_invalid"))?;
+    .map_err(|e| {
+        CommandError::bad_request(e.to_string())
+            .with_code(&everruns_contracts::error_codes::ATIF_CURSOR_INVALID)
+    })?;
 
     let body =
         serde_json::to_string(&segment.document).map_err(|e| CommandError::internal(e.into()))?;

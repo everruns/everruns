@@ -475,7 +475,7 @@ pub async fn export_session_jsonl(
             export.body.len(),
             state.atif_export_max_bytes,
         ))
-        .with_code("atif_export_too_large")
+        .with_code(&everruns_contracts::error_codes::ATIF_EXPORT_TOO_LARGE)
         .into_response(StatusCode::PAYLOAD_TOO_LARGE));
     }
     let (content_type, filename) = match query.format {

@@ -38,7 +38,7 @@ pub struct AuthError {
     #[serde(skip)]
     pub status: StatusCode,
     #[serde(skip)]
-    pub code: Option<&'static str>,
+    pub code: Option<&'static everruns_contracts::error_codes::ErrorCode>,
 }
 
 impl AuthError {
@@ -46,7 +46,7 @@ impl AuthError {
         Self {
             error: message.to_string(),
             status: StatusCode::UNAUTHORIZED,
-            code: Some("unauthorized"),
+            code: Some(&everruns_contracts::error_codes::UNAUTHORIZED),
         }
     }
 
@@ -54,7 +54,7 @@ impl AuthError {
         Self {
             error: message.to_string(),
             status: StatusCode::FORBIDDEN,
-            code: Some("forbidden"),
+            code: Some(&everruns_contracts::error_codes::FORBIDDEN),
         }
     }
 
@@ -62,7 +62,7 @@ impl AuthError {
         Self {
             error: message.to_string(),
             status: StatusCode::UNPROCESSABLE_ENTITY,
-            code: Some("unprocessable"),
+            code: Some(&everruns_contracts::error_codes::UNPROCESSABLE),
         }
     }
 
@@ -70,7 +70,7 @@ impl AuthError {
         Self {
             error: message.to_string(),
             status: StatusCode::NOT_FOUND,
-            code: Some("not_found"),
+            code: Some(&everruns_contracts::error_codes::NOT_FOUND),
         }
     }
 
@@ -81,7 +81,7 @@ impl AuthError {
         Self {
             error: message.to_string(),
             status: StatusCode::BAD_REQUEST,
-            code: Some("bad_request"),
+            code: Some(&everruns_contracts::error_codes::BAD_REQUEST),
         }
     }
 
@@ -94,7 +94,7 @@ impl AuthError {
         Self {
             error: message.to_string(),
             status: StatusCode::CONFLICT,
-            code: Some("conflict"),
+            code: Some(&everruns_contracts::error_codes::CONFLICT),
         }
     }
 
@@ -105,7 +105,7 @@ impl AuthError {
         Self {
             error: message.to_string(),
             status: StatusCode::TOO_MANY_REQUESTS,
-            code: Some("rate_limited"),
+            code: Some(&everruns_contracts::error_codes::RATE_LIMITED),
         }
     }
 
@@ -116,7 +116,7 @@ impl AuthError {
         Self {
             error: message.to_string(),
             status: StatusCode::INTERNAL_SERVER_ERROR,
-            code: Some("internal_error"),
+            code: Some(&everruns_contracts::error_codes::INTERNAL_ERROR),
         }
     }
 
@@ -129,7 +129,7 @@ impl AuthError {
         Self {
             error: message.to_string(),
             status: StatusCode::SERVICE_UNAVAILABLE,
-            code: Some("service_unavailable"),
+            code: Some(&everruns_contracts::error_codes::SERVICE_UNAVAILABLE),
         }
     }
 }
@@ -143,7 +143,7 @@ impl IntoResponse for AuthError {
             body = body.with_code(code);
         }
         let mut response = body.into_response(self.status).into_response();
-        crate::auth::pat_scope::add_challenge(self.code, &mut response);
+        crate::auth::pat_scope::add_challenge(self.code.map(|c| c.code), &mut response);
         if self.status == StatusCode::SERVICE_UNAVAILABLE {
             response
                 .headers_mut()

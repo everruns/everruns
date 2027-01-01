@@ -1018,7 +1018,7 @@ pub async fn trigger_health_check(
     {
         return Err(
             ErrorResponse::new("Too many requests. Please try again later.")
-                .with_code("rate_limited")
+                .with_code(&everruns_contracts::error_codes::RATE_LIMITED)
                 .with_retry_after(60)
                 .into_response(StatusCode::TOO_MANY_REQUESTS),
         );

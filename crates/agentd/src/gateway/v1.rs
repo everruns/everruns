@@ -95,7 +95,7 @@ pub fn routes() -> Router<Arc<Gateway>> {
 }
 
 /// The code a stage 2 feature answers with, for clients that branch on it.
-pub const NOT_YET: &str = "data_plane_v2_unsupported";
+pub const NOT_YET: &str = everruns_contracts::error_codes::DATA_PLANE_V2_UNSUPPORTED.code;
 
 /// A session call this data plane does not serve yet.
 async fn not_yet(method: Method, Path((_, feature)): Path<(String, String)>) -> Response {
@@ -103,7 +103,7 @@ async fn not_yet(method: Method, Path((_, feature)): Path<(String, String)>) -> 
     (
         StatusCode::NOT_IMPLEMENTED,
         Json(json!({
-            "type": "https://everruns.com/docs/errors/data_plane_v2_unsupported",
+            "type": everruns_contracts::error_codes::DATA_PLANE_V2_UNSUPPORTED.reference_url(),
             "title": "Not Implemented",
             "status": 501,
             "code": NOT_YET,
@@ -188,6 +188,7 @@ fn unsupported_content(kind: &str) -> Response {
     (
         StatusCode::NOT_IMPLEMENTED,
         Json(json!({
+            "type": everruns_contracts::error_codes::DATA_PLANE_V2_UNSUPPORTED.reference_url(),
             "title": "Not Implemented",
             "status": 501,
             "code": NOT_YET,

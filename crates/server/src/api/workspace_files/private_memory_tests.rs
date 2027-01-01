@@ -203,12 +203,10 @@ fn assert_no_private(paths: &[String]) {
     );
 }
 
-fn assert_forbidden_without_leak(err: (StatusCode, String)) {
+fn assert_forbidden_without_leak(err: (StatusCode, Json<ErrorResponse>)) {
     assert_eq!(err.0, StatusCode::FORBIDDEN, "unexpected error: {err:?}");
-    assert!(
-        !err.1.contains(SECRET_NAME),
-        "error leaks filename: {err:?}"
-    );
+    let body = serde_json::to_string(&err.1.0).unwrap();
+    assert!(!body.contains(SECRET_NAME), "error leaks filename: {err:?}");
 }
 
 async fn listing(

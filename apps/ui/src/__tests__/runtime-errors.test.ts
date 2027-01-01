@@ -1,3 +1,4 @@
+import { errorFix } from "@/components/chat/chat-error-help";
 import {
   getLocalizedOutputMessageText,
   localizeRuntimeError,
@@ -248,4 +249,14 @@ it("localizes model refusals without suggesting a retry", () => {
     "Модель відмовилася виконати цей запит.",
   );
   expect(isRetryableRuntimeError(error)).toBe(false);
+});
+
+describe("errorFix", () => {
+  it("opens only web addresses that a provider's error names", () => {
+    const fix = (confirm_url: unknown) =>
+      errorFix({ code: "provider_attestation_required", fields: { confirm_url } }, "s");
+    expect(fix("https://openrouter.ai/settings/preferences")?.external).toBe(true);
+    expect(fix("javascript:alert(1)")).toBeUndefined();
+    expect(fix(undefined)).toBeUndefined();
+  });
 });

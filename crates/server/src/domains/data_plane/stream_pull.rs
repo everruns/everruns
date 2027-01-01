@@ -174,7 +174,7 @@ async fn read_leased(
         let response = request.send().await?;
         let status = response.status();
         if !status.is_success() {
-            let reason = everruns_contracts::http_body::error_text(response).await;
+            let reason = everruns_contracts::http_body::refusal(response).await;
             anyhow::bail!("the stream answered HTTP {status}: {reason}");
         }
         let page: Value = response.json().await?;

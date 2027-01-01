@@ -228,7 +228,11 @@ impl SessionService {
             .await?
             .ok_or_else(|| ResourceNotFoundError::new("Harness"))?;
         if harness.status != "active" {
-            anyhow::bail!("Archived or deleted harnesses cannot be assigned");
+            return Err(crate::errors::BadRequestError::new(
+                "Archived or deleted harnesses cannot be assigned",
+            )
+            .with_code(&everruns_contracts::error_codes::RESOURCE_NOT_ACTIVE)
+            .into());
         }
         let effective_harness = resolve_effective_harness(self.db.as_ref(), org_id, harness_id)
             .await?
@@ -240,7 +244,11 @@ impl SessionService {
                 .await?
                 .ok_or_else(|| ResourceNotFoundError::new("Agent"))?;
             if agent.status != "active" {
-                anyhow::bail!("Archived or deleted agents cannot be assigned");
+                return Err(crate::errors::BadRequestError::new(
+                    "Archived or deleted agents cannot be assigned",
+                )
+                .with_code(&everruns_contracts::error_codes::RESOURCE_NOT_ACTIVE)
+                .into());
             }
             Some(agent)
         } else {
@@ -292,7 +300,11 @@ impl SessionService {
                 .await?
                 .ok_or_else(|| ResourceNotFoundError::new("Agent identity"))?;
             if identity.status != "active" {
-                anyhow::bail!("Archived or deleted actors cannot be assigned");
+                return Err(crate::errors::BadRequestError::new(
+                    "Archived or deleted actors cannot be assigned",
+                )
+                .with_code(&everruns_contracts::error_codes::RESOURCE_NOT_ACTIVE)
+                .into());
             }
             Some(identity.id)
         } else {
@@ -518,7 +530,7 @@ impl SessionService {
             return Err(crate::errors::ConflictError::new(
                 "the organization's data plane did not take the session; try again",
             )
-            .with_code("data_plane_unavailable")
+            .with_code(&everruns_contracts::error_codes::DATA_PLANE_UNAVAILABLE)
             .into());
         }
         let row = if requested_goal.is_some() {

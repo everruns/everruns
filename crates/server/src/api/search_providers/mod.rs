@@ -525,10 +525,7 @@ async fn run_test(
         let key = state
             .encryption
             .as_ref()
-            .ok_or_else(|| {
-                ErrorResponse::new("Encryption not configured")
-                    .into_response(StatusCode::INTERNAL_SERVER_ERROR)
-            })?
+            .ok_or_else(crate::domains::common::encryption_not_configured)?
             .decrypt_to_string(encrypted)
             .map_err(internal("Failed to decrypt search account key"))?;
         account_search_driver(&row.provider, key, row.provider_metadata.as_ref())

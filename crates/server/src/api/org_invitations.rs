@@ -31,6 +31,7 @@ use axum::{
     routing::{get, post},
 };
 use everruns_contracts::error_causes::WithCauses as _;
+use everruns_contracts::error_codes::{self, ErrorCode};
 use everruns_core::OrgRole;
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
@@ -269,12 +270,12 @@ fn to_invitation_response(row: &crate::storage::OrgInvitationRow) -> InvitationR
 #[derive(Debug)]
 pub struct InviteError {
     pub status: StatusCode,
-    pub code: &'static str,
+    pub code: &'static ErrorCode,
     pub message: String,
 }
 
 impl InviteError {
-    fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
+    fn new(status: StatusCode, code: &'static ErrorCode, message: impl Into<String>) -> Self {
         Self {
             status,
             code,
@@ -295,7 +296,7 @@ fn internal(context: &str, err: anyhow::Error) -> InviteError {
     tracing::error!(error = %err.with_causes(), "org invitation: {context}");
     InviteError::new(
         StatusCode::INTERNAL_SERVER_ERROR,
-        "internal_error",
+        &error_codes::INTERNAL_ERROR,
         "Internal server error",
     )
 }
@@ -373,7 +374,7 @@ pub async fn create_invitation(
     if !is_plausible_email(&email) {
         return Err(InviteError::new(
             StatusCode::BAD_REQUEST,
-            "invalid_email",
+            &error_codes::INVALID_EMAIL,
             "A valid email address is required",
         ));
     }
@@ -381,7 +382,7 @@ pub async fn create_invitation(
     let role: OrgRole = role_raw.unwrap_or("member").parse().map_err(|_| {
         InviteError::new(
             StatusCode::BAD_REQUEST,
-            "invalid_role",
+            &error_codes::INVALID_ROLE,
             "Invalid role. Must be 'owner', 'admin', or 'member'",
         )
     })?;
@@ -390,7 +391,7 @@ pub async fn create_invitation(
     if role == OrgRole::Owner && !caller_role.has_permission(OrgRole::Owner) {
         return Err(InviteError::new(
             StatusCode::FORBIDDEN,
-            "insufficient_role",
+            &error_codes::INSUFFICIENT_ROLE,
             "Only owners can invite owners",
         ));
     }
@@ -407,7 +408,7 @@ pub async fn create_invitation(
     {
         return Err(InviteError::new(
             StatusCode::CONFLICT,
-            "already_member",
+            &error_codes::ALREADY_MEMBER,
             "That user is already a member of this organization",
         ));
     }
@@ -424,7 +425,7 @@ pub async fn create_invitation(
         if existing.expires_at > chrono::Utc::now() {
             return Err(InviteError::new(
                 StatusCode::CONFLICT,
-                "invite_already_pending",
+                &error_codes::INVITE_ALREADY_PENDING,
                 "An active invitation already exists for that email",
             ));
         }
@@ -444,7 +445,7 @@ pub async fn create_invitation(
     if member_count >= max_members {
         return Err(InviteError::new(
             StatusCode::CONFLICT,
-            "member_limit_reached",
+            &error_codes::MEMBER_LIMIT_REACHED,
             format!("Member limit reached (max {max_members})"),
         ));
     }
@@ -483,7 +484,7 @@ pub struct AcceptedInvitation {
 fn invalid_invitation() -> InviteError {
     InviteError::new(
         StatusCode::NOT_FOUND,
-        "invite_invalid",
+        &error_codes::INVITE_INVALID,
         "Invitation not found",
     )
 }
@@ -500,7 +501,7 @@ async fn accepting_user(
         .ok_or_else(|| {
             InviteError::new(
                 StatusCode::UNAUTHORIZED,
-                "user_not_found",
+                &error_codes::USER_NOT_FOUND,
                 "Authenticated user not found",
             )
         })?;
@@ -508,7 +509,7 @@ async fn accepting_user(
     if !user.email_verified {
         return Err(InviteError::new(
             StatusCode::FORBIDDEN,
-            "invite_email_unverified",
+            &error_codes::INVITE_EMAIL_UNVERIFIED,
             "Verify your email address to manage invitations",
         ));
     }
@@ -525,7 +526,7 @@ async fn accept_invitation_row(
     if normalize_email(&user.email) != row.email {
         return Err(InviteError::new(
             StatusCode::FORBIDDEN,
-            "invite_email_mismatch",
+            &error_codes::INVITE_EMAIL_MISMATCH,
             "This invitation was issued to a different email address",
         ));
     }
@@ -533,21 +534,21 @@ async fn accept_invitation_row(
     if row.revoked_at.is_some() {
         return Err(InviteError::new(
             StatusCode::CONFLICT,
-            "invite_revoked",
+            &error_codes::INVITE_REVOKED,
             "This invitation has been revoked",
         ));
     }
     if row.accepted_at.is_some() {
         return Err(InviteError::new(
             StatusCode::CONFLICT,
-            "invite_already_accepted",
+            &error_codes::INVITE_ALREADY_ACCEPTED,
             "This invitation has already been accepted",
         ));
     }
     if row.expires_at <= chrono::Utc::now() {
         return Err(InviteError::new(
             StatusCode::GONE,
-            "invite_expired",
+            &error_codes::INVITE_EXPIRED,
             "This invitation has expired",
         ));
     }
@@ -561,14 +562,14 @@ async fn accept_invitation_row(
         AcceptOrgInvitationOutcome::MemberLimitReached => {
             return Err(InviteError::new(
                 StatusCode::CONFLICT,
-                "member_limit_reached",
+                &error_codes::MEMBER_LIMIT_REACHED,
                 format!("Member limit reached (max {max_members})"),
             ));
         }
         AcceptOrgInvitationOutcome::NotActionable => {
             return Err(InviteError::new(
                 StatusCode::CONFLICT,
-                "invite_not_actionable",
+                &error_codes::INVITE_NOT_ACTIONABLE,
                 "This invitation is no longer actionable",
             ));
         }
@@ -1011,7 +1012,7 @@ mod tests {
         .await
         .expect_err("admin cannot invite owner");
         assert_eq!(err.status, StatusCode::FORBIDDEN);
-        assert_eq!(err.code, "insufficient_role");
+        assert_eq!(err.code.code, "insufficient_role");
     }
 
     #[tokio::test]
@@ -1050,7 +1051,7 @@ mod tests {
         .await
         .expect_err("duplicate rejected");
         assert_eq!(err.status, StatusCode::CONFLICT);
-        assert_eq!(err.code, "invite_already_pending");
+        assert_eq!(err.code.code, "invite_already_pending");
     }
 
     #[tokio::test]
@@ -1172,7 +1173,7 @@ mod tests {
             .await
             .expect_err("unverified local account rejected");
         assert_eq!(err.status, StatusCode::FORBIDDEN);
-        assert_eq!(err.code, "invite_email_unverified");
+        assert_eq!(err.code.code, "invite_email_unverified");
         assert!(!db.is_organization_member(org_id, invitee).await.unwrap());
     }
 
@@ -1188,7 +1189,7 @@ mod tests {
             .await
             .expect_err("case-normalized unverified account rejected");
         assert_eq!(err.status, StatusCode::FORBIDDEN);
-        assert_eq!(err.code, "invite_email_unverified");
+        assert_eq!(err.code.code, "invite_email_unverified");
         assert!(!db.is_organization_member(org_id, invitee).await.unwrap());
     }
 
@@ -1204,7 +1205,7 @@ mod tests {
             .await
             .expect_err("wrong email rejected");
         assert_eq!(err.status, StatusCode::FORBIDDEN);
-        assert_eq!(err.code, "invite_email_mismatch");
+        assert_eq!(err.code.code, "invite_email_mismatch");
     }
 
     #[tokio::test]
@@ -1239,7 +1240,7 @@ mod tests {
             .await
             .expect_err("revoked rejected");
         assert_eq!(err.status, StatusCode::CONFLICT);
-        assert_eq!(err.code, "invite_revoked");
+        assert_eq!(err.code.code, "invite_revoked");
     }
 
     #[tokio::test]
@@ -1256,7 +1257,7 @@ mod tests {
         let err = accept_invitation(&db, &token, invitee, 50)
             .await
             .expect_err("second accept rejected");
-        assert_eq!(err.code, "invite_already_accepted");
+        assert_eq!(err.code.code, "invite_already_accepted");
     }
 
     #[tokio::test]
@@ -1267,7 +1268,7 @@ mod tests {
             .await
             .expect_err("unknown token");
         assert_eq!(err.status, StatusCode::NOT_FOUND);
-        assert_eq!(err.code, "invite_invalid");
+        assert_eq!(err.code.code, "invite_invalid");
     }
 
     #[tokio::test]
@@ -1277,7 +1278,7 @@ mod tests {
         let err = accept_invitation(&db, "not-a-token", invitee, 50)
             .await
             .expect_err("malformed token");
-        assert_eq!(err.code, "invite_invalid");
+        assert_eq!(err.code.code, "invite_invalid");
     }
 
     #[tokio::test]

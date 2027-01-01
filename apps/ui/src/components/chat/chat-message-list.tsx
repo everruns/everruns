@@ -56,6 +56,7 @@ import { MessageImage, getMessageImages } from "@/components/chat/image-attachme
 import { MessageContent } from "@/components/chat/message-content";
 import { WorkLogNarration } from "@/components/chat/work-log-narration";
 import { ChatErrorAlert } from "@/components/chat/chat-error-alert";
+import { ChatErrorHelp } from "@/components/chat/chat-error-help";
 import { ContinueTurnButton } from "@/components/costs/continue-turn-button";
 import { ToolErrorDisclosureProvider } from "@/components/chat/tool-error-disclosure";
 import {
@@ -128,6 +129,7 @@ import {
   getRuntimeErrorFromTurnFailed,
   isRetryableRuntimeError,
   localizeRuntimeError,
+  type RuntimeErrorInfo,
 } from "@/lib/runtime-errors";
 import type { SupportedLocale } from "@/lib/i18n";
 import {
@@ -311,8 +313,12 @@ export const ChatMessageList = memo(function ChatMessageList({
   sessionActive = false,
   messageActions = false,
 }: ChatMessageListProps) {
-  const askAction = (error?: { code?: string | null }) =>
-    error?.code === "budget_paused" ? <ContinueTurnButton sessionId={sessionId} /> : undefined;
+  const errorAction = (error?: RuntimeErrorInfo) =>
+    error?.code === "budget_paused" ? (
+      <ContinueTurnButton sessionId={sessionId} />
+    ) : error ? (
+      <ChatErrorHelp error={error} sessionId={sessionId} />
+    ) : undefined;
   const { locale, displayLocale, t } = useLocale();
   const ui = useUiTranslations();
   const { data: providers } = useProviders();
@@ -1118,7 +1124,8 @@ export const ChatMessageList = memo(function ChatMessageList({
                     retryable={isRetryableRuntimeError(
                       getRuntimeErrorFromTurnFailed(turnFailedData),
                     )}
-                    action={askAction(getRuntimeErrorFromTurnFailed(turnFailedData))}
+                    selfExplaining={!!turnFailedData.error_code}
+                    action={errorAction(getRuntimeErrorFromTurnFailed(turnFailedData))}
                   />
                 );
               }
@@ -1222,7 +1229,8 @@ export const ChatMessageList = memo(function ChatMessageList({
                     key={event.id}
                     message={textContent}
                     retryable={isRetryableRuntimeError(outputError)}
-                    action={askAction(outputError)}
+                    selfExplaining
+                    action={errorAction(outputError)}
                   />
                 );
               }

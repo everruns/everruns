@@ -1,8 +1,8 @@
 // MCP scripting catalog — inventory is the only source of truth.
 
+use super::dispatch_error::format_dispatch_error;
 use crate::domains::common::CommandError;
 use bashkit_scripted_tool::{ScriptedTool, ToolArgs, ToolDef};
-use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::pin::Pin;
@@ -778,41 +778,6 @@ fn property_is_aggregate(
     false
 }
 
-/// Stable, lower_snake_case label for a `CommandError` kind. Surfaced as
-/// the leading token of the dispatch error string so MCP/bashkit consumers
-/// can tell whether a failure is a bad request, a forbidden call, a missing
-/// resource, or an internal exception without parsing free-form text.
-fn command_error_kind(err: &CommandError) -> &'static str {
-    use crate::domains::common::CommandErrorKind;
-    match &err.kind {
-        CommandErrorKind::BadRequest(_) => "bad_request",
-        CommandErrorKind::Unprocessable(_) => "unprocessable",
-        CommandErrorKind::Forbidden(_) => "forbidden",
-        CommandErrorKind::NotFound(_) => "not_found",
-        CommandErrorKind::Conflict(_) => "conflict",
-        CommandErrorKind::RateLimited(_) => "rate_limited",
-        CommandErrorKind::Unavailable(_) => "unavailable",
-        CommandErrorKind::Internal(_) => "internal",
-    }
-}
-
-/// Format a dispatch failure as `<kind>: <message>`. Bashkit prefixes the
-/// builtin name on its own (e.g. `update_model: …`), so we deliberately do
-/// not duplicate it here. The result is the structured error contract for
-/// MCP-facing builtins.
-///
-/// Agent-actionable extensions (`code`, `allowed_actions`, `retry_after_seconds`)
-/// flow through `CommandError` but are intentionally not appended here — the
-/// `<kind>: <message>` wire is a documented contract. Surfacing extensions
-/// over MCP is tracked as an additive contract change.
-fn format_dispatch_error(err: &CommandError) -> String {
-    if let crate::domains::common::CommandErrorKind::Internal(inner) = &err.kind {
-        tracing::error!(error = %inner.with_causes(), "Platform command failed");
-        return format!("internal: {}", crate::middleware::internal_error_message());
-    }
-    format!("{}: {err}", command_error_kind(err))
-}
-
 fn make_inventory_callback(
     desc: &'static crate::domains::common::CommandDescriptor,
     ctx: CatalogContext,
@@ -1373,69 +1338,6 @@ mod tests {
     // "true", expected bool` instead of the historical opaque
     // `update_model: callback failed`.
     // ========================================================================
-
-    #[test]
-    fn command_error_kind_covers_every_variant() {
-        use anyhow::anyhow;
-        // If a new variant is added to `CommandError`, this match must be
-        // updated — exhaustively covering each one here keeps the contract
-        // honest. The literal strings are part of the public MCP error
-        // contract and should not change without a corresponding spec update.
-        assert_eq!(
-            command_error_kind(&CommandError::bad_request("x")),
-            "bad_request"
-        );
-        assert_eq!(
-            command_error_kind(&CommandError::unprocessable("x")),
-            "unprocessable"
-        );
-        assert_eq!(
-            command_error_kind(&CommandError::forbidden("x")),
-            "forbidden"
-        );
-        assert_eq!(
-            command_error_kind(&CommandError::not_found_msg("x")),
-            "not_found"
-        );
-        assert_eq!(command_error_kind(&CommandError::conflict("x")), "conflict");
-        assert_eq!(
-            command_error_kind(&CommandError::internal(anyhow!("boom"))),
-            "internal"
-        );
-    }
-
-    #[test]
-    fn format_dispatch_error_prefixes_kind_before_message() {
-        let err = CommandError::bad_request("invalid type: string \"true\", expected bool");
-        assert_eq!(
-            format_dispatch_error(&err),
-            "bad_request: invalid type: string \"true\", expected bool"
-        );
-    }
-
-    #[test]
-    fn format_dispatch_error_distinguishes_internal_from_authz() {
-        use anyhow::anyhow;
-        let internal = format_dispatch_error(&CommandError::internal(anyhow!(
-            "database connection refused"
-        )));
-        let forbidden = format_dispatch_error(&CommandError::forbidden("permission denied"));
-        assert_eq!(internal, "internal: Internal server error");
-        assert!(!internal.contains("database connection refused"));
-        assert!(forbidden.starts_with("forbidden:"));
-        assert_ne!(internal, forbidden);
-    }
-
-    #[test]
-    fn format_dispatch_error_redacts_unique_conflict_details() {
-        let raw = "error returned from database: duplicate key value violates unique constraint \
-                   \"idx_mcp_servers_org_name_live\" at sqlx-postgres/src/connection.rs:666";
-        let error = crate::domains::common::classify_anyhow(anyhow::anyhow!(raw));
-        let formatted = format_dispatch_error(&error);
-
-        assert_eq!(formatted, "conflict: Resource already exists");
-        assert!(!formatted.contains(raw));
-    }
 
     #[tokio::test]
     async fn scripted_command_transport_sanitizes_database_conflicts_only() {

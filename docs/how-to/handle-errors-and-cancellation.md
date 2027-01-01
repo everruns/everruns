@@ -24,7 +24,7 @@ async for event in client.events.stream(session.id):
 `error` is a human-readable string. `error_code` is a stable, machine-readable string; branch on it, not on the message text. Use it to decide whether to retry, surface to the user, or escalate:
 
 ```python
-RETRYABLE = {"provider_rate_limited", "provider_unavailable", "dependency_unavailable"}
+RETRYABLE = {"provider_rate_limited", "provider_unavailable", "provider_response_invalid", "storage_unavailable"}
 
 if event.type == "turn.failed":
     code = event.data.get("error_code")
@@ -77,7 +77,7 @@ Use this example only with an idle session that has a single message writer, and
 import asyncio
 from contextlib import aclosing
 
-RETRYABLE = {"provider_rate_limited", "provider_unavailable", "dependency_unavailable"}
+RETRYABLE = {"provider_rate_limited", "provider_unavailable", "provider_response_invalid", "storage_unavailable"}
 TERMINAL = ["turn.completed", "turn.failed", "turn.cancelled", "turn.sealed"]
 
 async def send_with_retry(client, session_id, content, attempts=2, timeout=120):
@@ -149,7 +149,15 @@ service is back. A slow website or a blocked URL never counts as an outage.
 | `context_summary_failed` | Compaction could not summarize earlier history: the summary was cut off or empty even after its retry with more output room | Send the message again, or use a model with a larger output limit for summaries |
 | `budget_exhausted` / `budget_paused` | The budget has no room left, or is paused | Raise or resume the budget, see [Enforce a budget](/how-to/enforce-a-budget/) |
 | `blocked_by_hook` | A `user_prompt_submit` hook rejected the message | Change the message or the hook |
-| `processing_error` | Unclassified failure, or details hidden by disclosure mode | Check server logs |
+| `provider_request_rejected` | The provider did not accept the request, for a reason no other code names | Choose another model, or check the model's settings. A retry does not help |
+| `provider_response_invalid` | The provider's answer broke off or was empty | Retry; if it keeps happening, choose another model |
+| `storage_unavailable` | The storage behind the session did not answer | Retry shortly |
+| `dependency_unavailable` | The session's agent or harness was archived or deleted. `dependency` and `state` say which | Restore it, or start a session with another agent |
+| `processing_error` | Unclassified failure, or details hidden by disclosure mode | Retry unless `retryable` is `false`, then look up `reference` in the server logs |
+
+`processing_error` and `storage_unavailable` carry `reference` in `error_fields`:
+the turn's ID. The server logs the failure with the same `turn_id`, next to its
+full cause.
 
 Cancellation is not a failure: `sessions.cancel` produces `turn.cancelled`, which needs no retry.
 

@@ -153,7 +153,7 @@ fn normalize_pat_scopes(requested: &[String]) -> Result<Vec<String>, AuthError> 
                     [\"*\"] for a full-access token, or pass [\"read\"] for a read-only token."
                 .to_string(),
             status: StatusCode::BAD_REQUEST,
-            code: Some("unsupported_pat_scopes"),
+            code: Some(&everruns_contracts::error_codes::UNSUPPORTED_PAT_SCOPES),
         }),
     }
 }
@@ -199,7 +199,7 @@ async fn create_personal_access_token(
                 state.resource_limits.max_personal_access_tokens_per_user
             ),
             status: StatusCode::CONFLICT,
-            code: Some("personal_access_token_limit_reached"),
+            code: Some(&everruns_contracts::error_codes::PERSONAL_ACCESS_TOKEN_LIMIT_REACHED),
         });
     }
 
@@ -219,7 +219,7 @@ async fn create_personal_access_token(
                         "expires_in_days must be between {PAT_EXPIRES_MIN_DAYS} and {PAT_EXPIRES_MAX_DAYS}"
                     ),
                     status: StatusCode::BAD_REQUEST,
-                    code: Some("invalid_expires_in_days"),
+                    code: Some(&everruns_contracts::error_codes::INVALID_EXPIRES_IN_DAYS),
                 });
             }
             Duration::try_days(days)
@@ -229,7 +229,7 @@ async fn create_personal_access_token(
                         "expires_in_days must be between {PAT_EXPIRES_MIN_DAYS} and {PAT_EXPIRES_MAX_DAYS}"
                     ),
                     status: StatusCode::BAD_REQUEST,
-                    code: Some("invalid_expires_in_days"),
+                    code: Some(&everruns_contracts::error_codes::INVALID_EXPIRES_IN_DAYS),
                 })
         })
         .transpose()?;
@@ -386,7 +386,11 @@ mod tests {
         ] {
             let err = normalize_pat_scopes(&scopes(requested)).unwrap_err();
             assert_eq!(err.status, StatusCode::BAD_REQUEST, "{requested:?}");
-            assert_eq!(err.code, Some("unsupported_pat_scopes"), "{requested:?}");
+            assert_eq!(
+                err.code.map(|c| c.code),
+                Some("unsupported_pat_scopes"),
+                "{requested:?}"
+            );
         }
     }
 }

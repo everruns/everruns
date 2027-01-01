@@ -210,12 +210,20 @@ export const messages: Readonly<Record<string, string>> = {
   Details: "详情",
   "The AI provider is experiencing issues. Please try again shortly.":
     "AI 提供商遇到问题。请稍后重试。",
-  "I encountered an error while processing your request. Please try again later.":
-    "我在处理您的请求时遇到错误。请稍后重试。",
+  "Something failed on the server, so the turn stopped. Send the message again. If it fails again, ask an administrator to look at the server logs.":
+    "服务器出现故障，本次回复已停止。请重新发送消息。如果再次失败，请让管理员查看服务器日志。",
+  "Something failed on the server, and sending the message again will not help. Ask an administrator to look at the server logs.":
+    "服务器出现故障，重新发送消息也无济于事。请让管理员查看服务器日志。",
+  "The storage behind this chat did not answer, so the turn stopped. Send the message again shortly.":
+    "此聊天的存储没有响应，本次回复已停止。请稍后重新发送消息。",
+  "The AI provider did not accept this request, and sending it again will not help. Choose another model, or ask an administrator to check the model's settings.":
+    "AI 提供商未接受此请求，重新发送也无济于事。请选择其他模型，或让管理员检查该模型的设置。",
+  "The AI provider's answer broke off or came back empty. Send the message again. If it keeps happening, choose another model.":
+    "AI 提供商的回答中断或为空。请重新发送消息。如果问题持续出现，请选择其他模型。",
   "The AI provider no longer holds this session's remote state. Send your message again to continue in a new provider session, which starts from the recent conversation in this session's record.":
     "AI 提供者不再保留此会话的远程状态。再次发送您的消息以继续新的提供商会话，该会话从此会话记录中的最近对话开始。",
-  "Execution stopped because a required dependency is unavailable.":
-    "由于所需的依赖项不可用，执行已停止。",
+  "This chat's agent or harness was archived or deleted, so it cannot run. Restore it, or start a chat with another agent.":
+    "此聊天的代理或 harness 已被归档或删除，因此无法运行。请恢复它，或与其他代理开始新聊天。",
   "A connected tool uses an input schema that this model provider does not support. Update the integration or choose a different model provider, then try again.":
     "连接的工具使用此模型提供程序不支持的输入架构。更新集成或选择其他模型提供商，然后重试。",
   "The conversation history had to be summarized before this turn, but the model's summary came back cut off or empty, even after a retry with more room. Nothing was lost. Send the message again to retry, or use a model with a larger output limit for summaries.":

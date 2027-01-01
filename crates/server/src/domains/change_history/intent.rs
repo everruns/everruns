@@ -211,14 +211,14 @@ pub fn validate_reason(raw: &str) -> Result<String, CommandError> {
     if reason.is_empty() {
         return Err(
             CommandError::bad_request("Change reason must not be empty; omit it instead")
-                .with_code("invalid_change_reason"),
+                .with_code(&everruns_contracts::error_codes::INVALID_CHANGE_REASON),
         );
     }
     if reason.chars().count() > MAX_REASON_CHARS {
         return Err(CommandError::bad_request(format!(
             "Change reason is longer than {MAX_REASON_CHARS} characters"
         ))
-        .with_code("invalid_change_reason"));
+        .with_code(&everruns_contracts::error_codes::INVALID_CHANGE_REASON));
     }
     if reason
         .chars()
@@ -226,7 +226,7 @@ pub fn validate_reason(raw: &str) -> Result<String, CommandError> {
     {
         return Err(
             CommandError::bad_request("Change reason must not contain control characters")
-                .with_code("invalid_change_reason"),
+                .with_code(&everruns_contracts::error_codes::INVALID_CHANGE_REASON),
         );
     }
     // THREAT[TM-AGENT-016]: history is readable by everyone with entity read
@@ -237,7 +237,7 @@ pub fn validate_reason(raw: &str) -> Result<String, CommandError> {
             "Change reason looks like it contains {label}. Reasons are stored in entity history; \
              describe the change without the credential"
         ))
-        .with_code("invalid_change_reason"));
+        .with_code(&everruns_contracts::error_codes::INVALID_CHANGE_REASON));
     }
     Ok(reason.to_string())
 }
@@ -332,7 +332,7 @@ mod tests {
             "rotate sk-ant-api03-abcdefghijklmnopqrstuvwxyz012345",
         ] {
             let err = validate_reason(reason).expect_err(reason);
-            assert_eq!(err.code.as_deref(), Some("invalid_change_reason"));
+            assert_eq!(err.code, Some("invalid_change_reason"));
         }
     }
 

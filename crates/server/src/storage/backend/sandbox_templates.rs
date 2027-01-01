@@ -202,10 +202,18 @@ impl StorageBackend {
                 return Ok(None);
             };
             if managed {
-                anyhow::bail!("managed Sandbox Templates cannot be revised");
+                return Err(crate::errors::BadRequestError::new(
+                    "managed Sandbox Templates cannot be revised",
+                )
+                .with_code(&everruns_contracts::error_codes::BUILT_IN_RESOURCE)
+                .into());
             }
             if status != "active" {
-                anyhow::bail!("archived Sandbox Templates cannot be revised");
+                return Err(crate::errors::BadRequestError::new(
+                    "archived Sandbox Templates cannot be revised",
+                )
+                .with_code(&everruns_contracts::error_codes::RESOURCE_NOT_ACTIVE)
+                .into());
             }
             let revision_id = SandboxTemplateRevisionId::new();
             sqlx::query("INSERT INTO execution_environment_revisions (id,environment_id,revision,profile) VALUES ($1,$2,$3,$4)")

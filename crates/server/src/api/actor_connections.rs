@@ -202,10 +202,10 @@ pub async fn create_api_key_connection(
         .into_response(StatusCode::BAD_REQUEST));
     }
 
-    let encryption = state.encryption.as_ref().ok_or_else(|| {
-        ErrorResponse::new("Encryption not configured".to_string())
-            .into_response(StatusCode::INTERNAL_SERVER_ERROR)
-    })?;
+    let encryption = state
+        .encryption
+        .as_ref()
+        .ok_or_else(crate::domains::common::encryption_not_configured)?;
 
     // Build form fields map for validation
     let mut fields = std::collections::HashMap::new();
@@ -325,10 +325,10 @@ pub async fn verify_connection(
             .into_response(StatusCode::INTERNAL_SERVER_ERROR)
     })?;
 
-    let encryption = state.encryption.as_ref().ok_or_else(|| {
-        ErrorResponse::new("Encryption not configured".to_string())
-            .into_response(StatusCode::INTERNAL_SERVER_ERROR)
-    })?;
+    let encryption = state
+        .encryption
+        .as_ref()
+        .ok_or_else(crate::domains::common::encryption_not_configured)?;
 
     let api_key = encryption.decrypt_to_string(&encrypted).map_err(|e| {
         tracing::error!(error = %e.with_causes(), "Failed to decrypt stored credential");

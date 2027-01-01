@@ -131,7 +131,7 @@ async fn create_session_enforces_shared_org_rate_limit() {
         .expect_err("exhausted per-org bucket must reject command dispatch");
 
     assert!(matches!(err.kind, CommandErrorKind::RateLimited(_)));
-    assert_eq!(err.code.as_deref(), Some("rate_limited"));
+    assert_eq!(err.code, Some("rate_limited"));
     assert_eq!(err.retry_after_seconds, Some(60));
 }
 
@@ -157,7 +157,7 @@ async fn fork_session_enforces_shared_org_rate_limit() {
     .expect_err("exhausted per-org bucket must reject fork dispatch");
 
     assert!(matches!(err.kind, CommandErrorKind::RateLimited(_)));
-    assert_eq!(err.code.as_deref(), Some("rate_limited"));
+    assert_eq!(err.code, Some("rate_limited"));
     assert_eq!(err.retry_after_seconds, Some(60));
 }
 

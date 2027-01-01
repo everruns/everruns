@@ -13,6 +13,7 @@ pub mod data_plane;
 pub mod fs;
 pub mod input;
 pub(crate) mod permissions;
+pub(crate) mod problem;
 pub mod reads;
 pub mod sse;
 pub(crate) mod storage;
@@ -48,32 +49,12 @@ fn unavailable(error: impl std::fmt::Display) -> ApiError {
 }
 
 /// A shard short of memory refused new work: the caller retries later
-/// (`retry_after` adds the hint as a header).
+/// (`problem::documents` adds the hint).
 fn busy(shard: ShardId, retry_after_ms: u64) -> ApiError {
     (
         StatusCode::TOO_MANY_REQUESTS,
         format!("shard {shard} is short of memory; retry after {retry_after_ms} ms"),
     )
-}
-
-/// Every 429 tells the caller when to retry.
-///
-/// Decision: one hint for every refusal (the shard's own, rounded up to
-/// seconds), carried as a header by this layer, so the error type stays a
-/// status and a message.
-async fn retry_after(
-    request: axum::extract::Request,
-    next: axum::middleware::Next,
-) -> axum::response::Response {
-    let mut response = next.run(request).await;
-    if response.status() == StatusCode::TOO_MANY_REQUESTS {
-        let seconds = crate::pressure::RETRY_AFTER_MS.div_ceil(1000);
-        response
-            .headers_mut()
-            .entry(axum::http::header::RETRY_AFTER)
-            .or_insert_with(|| axum::http::HeaderValue::from(seconds));
-    }
-    response
 }
 
 /// How long a gateway call may take, over every member it tries.

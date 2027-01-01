@@ -45,7 +45,9 @@ impl Command for EnsurePlatformChat {
         let req = serde_json::from_value(serde_json::json!({"source":"chat", "agent_name":crate::platform_chat_agent::NAME, "title":"Chat", "tags":["chat", starter::PLATFORM_CHAT_STARTER_TAG]})).map_err(|e| CommandError::internal(e.into()))?;
         match CreateSession(req).run(ctx).await {
             Ok(session) => Ok(session),
-            Err(error) if error.code.as_deref() == Some(crate::errors::ALREADY_EXISTS_CODE) => {
+            Err(error)
+                if error.code == Some(everruns_contracts::error_codes::ALREADY_EXISTS.code) =>
+            {
                 live_starter(ctx, user).await?.ok_or(error)
             }
             Err(error) => Err(error),

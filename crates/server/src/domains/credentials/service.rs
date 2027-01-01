@@ -120,7 +120,7 @@ pub async fn execute(
             let encryption = ctx
                 .encryption
                 .as_deref()
-                .ok_or_else(|| CommandError::unavailable("Credential encryption is unavailable"))?;
+                .ok_or_else(crate::domains::common::encryption_not_configured)?;
             let mut result = Vec::new();
             for name in request.names {
                 let candidates: Vec<_> = rows
@@ -658,7 +658,7 @@ async fn commit(
     let encryption = ctx
         .encryption
         .as_deref()
-        .ok_or_else(|| CommandError::unavailable("Credential encryption unavailable"))?;
+        .ok_or_else(crate::domains::common::encryption_not_configured)?;
     for ((spec, t), value) in plan.captures.iter().zip(targets.iter()).zip(values.iter()) {
         let expected = target(&actor, spec)?;
         if expected.owner_id != t.owner_id

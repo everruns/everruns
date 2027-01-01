@@ -162,52 +162,12 @@ pub fn sanitized_internal_error<Kind>(
     )
 }
 
-fn classify_anyhow_error(error: &anyhow::Error) -> Option<(StatusCode, Json<ErrorResponse>)> {
-    let message = error.to_string();
-    let lowered = message.to_ascii_lowercase();
-
-    if crate::errors::is_database_unique_violation(error) {
-        // THREAT[TM-API-005]: Keep storage diagnostics in server logs only.
-        tracing::warn!(error = %error.with_causes(), "database uniqueness conflict");
-        return Some(
-            ErrorResponse::new(crate::errors::ALREADY_EXISTS_DETAIL)
-                .with_code(crate::errors::ALREADY_EXISTS_CODE)
-                .into_response(StatusCode::CONFLICT),
-        );
-    }
-    if crate::errors::is_domain_already_exists_message(&message) {
-        return Some(
-            ErrorResponse::new(message)
-                .with_code(crate::errors::ALREADY_EXISTS_CODE)
-                .into_response(StatusCode::CONFLICT),
-        );
-    }
-
-    let is_bad_request = [
-        "invalid base url",
-        "provider type cannot",
-        "cannot be assigned",
-        "cannot be edited",
-        "must be archived before deletion",
-        "cannot delete built-in",
-        "cannot modify built-in",
-        "cannot publish archived",
-        "cannot unpublish archived",
-        "cannot update archived",
-        "cannot archive built-in",
-        "invalid mcp capability reference",
-        "invalid skill capability reference",
-        "unsupported locale",
-        "unsupported timezone",
-    ]
-    .iter()
-    .any(|pattern| lowered.contains(pattern));
-
-    if is_bad_request {
-        return Some(ErrorResponse::new(message).into_response(StatusCode::BAD_REQUEST));
-    }
-
-    None
+/// A problem document for a handler that knows only a status and a message.
+pub(crate) fn problem(
+    status: StatusCode,
+    message: impl Into<String>,
+) -> (StatusCode, Json<ErrorResponse>) {
+    ErrorResponse::new(message).into_response(status)
 }
 
 // ============================================================================
@@ -231,20 +191,12 @@ impl<T> ApiPolicyResultExt<T> for Result<T, anyhow::Error> {
         operation: &str,
     ) -> Result<T, (StatusCode, Json<ErrorResponse>)> {
         self.map_err(|e| {
-            if let Some(not_found) = e.downcast_ref::<crate::errors::ResourceNotFoundError>() {
-                ErrorResponse::not_found(not_found.resource())
-            } else if let Some(bad_request) = e.downcast_ref::<crate::errors::BadRequestError>() {
-                ErrorResponse::new(bad_request.message()).into_response(StatusCode::BAD_REQUEST)
-            } else if let Some(limit) = e.downcast_ref::<crate::errors::ResourceLimitError>() {
-                ErrorResponse::conflict(limit.message())
-            } else if let Some(policy_err) = e.downcast_ref::<everruns_core::PolicyError>() {
-                ErrorResponse::new(&policy_err.message).into_response(StatusCode::FORBIDDEN)
-            } else if let Some(response) = classify_anyhow_error(&e) {
-                response
-            } else {
-                tracing::error!(operation, error = %e.with_causes(), "API operation failed");
-                ErrorResponse::internal_error()
+            let error = crate::domains::common::classify_anyhow(e);
+            if let crate::domains::common::CommandErrorKind::Internal(fault) = &error.kind {
+                tracing::error!(operation, error = %fault.with_causes(), "API operation failed");
+                return ErrorResponse::internal_error();
             }
+            error.into()
         })
     }
 }

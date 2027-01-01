@@ -105,7 +105,7 @@ async fn profile_history_is_private_global_to_its_owner_exported_and_erased_on_d
     .await
     .unwrap();
     let stale = command("restore_entity_revision", json!({"entity_ref":id,"kind":"user_profile","revision":1,"expected_revision":2,"fields":["name"]}), &ctx).await.unwrap_err();
-    assert_eq!(stale.code.as_deref(), Some("entity_revision_changed"));
+    assert_eq!(stale.code, Some("entity_revision_changed"));
     let restored = command("restore_entity_revision", json!({"entity_ref":id,"kind":"user_profile","revision":1,"expected_revision":3,"fields":["name"]}), &ctx).await.unwrap();
     assert_eq!(restored["entity"]["name"], "Private original name");
     let export = db.export_user_data(user.id).await.unwrap().unwrap();
@@ -204,7 +204,7 @@ async fn alternate_profile_uuid_spellings_share_one_revision_and_save_guard() {
     )
     .await
     .unwrap_err();
-    assert_eq!(error.code.as_deref(), Some("entity_revision_changed"));
+    assert_eq!(error.code, Some("entity_revision_changed"));
     assert_eq!(
         command("get_account_profile", json!({"id":canonical}), &ctx)
             .await

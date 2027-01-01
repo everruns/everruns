@@ -305,7 +305,7 @@ fn command_check_follows_the_command_class() {
     assert!(enforce_command(Some(PatScope::Read), user, read).is_ok());
     let denied = enforce_command(Some(PatScope::Read), user, write).unwrap_err();
     assert_eq!(denied.status, StatusCode::FORBIDDEN);
-    assert_eq!(denied.code, Some(INSUFFICIENT_SCOPE));
+    assert_eq!(denied.code.map(|c| c.code), Some(INSUFFICIENT_SCOPE));
     assert!(enforce_command(Some(PatScope::NoAccess), user, read).is_err());
 
     for desc in [read, write] {
@@ -332,7 +332,7 @@ fn read_only_caller_runs_only_read_commands() {
     assert!(enforce_caller(&caller(true), read).is_ok());
     let denied = enforce_caller(&caller(true), write).unwrap_err();
     assert_eq!(denied.status(), StatusCode::FORBIDDEN);
-    assert_eq!(denied.code.as_deref(), Some(INSUFFICIENT_SCOPE));
+    assert_eq!(denied.code, Some(INSUFFICIENT_SCOPE));
     for desc in [read, write] {
         assert!(enforce_caller(&caller(false), desc).is_ok());
     }
@@ -369,12 +369,7 @@ async fn command_run_refuses_every_write_command_for_a_read_only_caller() {
             // `{}` does not parse into this command's params: never ran.
             Err(err) if err.code.is_none() && err.status() == StatusCode::BAD_REQUEST => {}
             Err(err) => {
-                assert_eq!(
-                    err.code.as_deref(),
-                    Some(INSUFFICIENT_SCOPE),
-                    "{}",
-                    meta.name
-                );
+                assert_eq!(err.code, Some(INSUFFICIENT_SCOPE), "{}", meta.name);
                 refused += 1;
             }
             Ok(_) => panic!("{} ran for a read-only caller", meta.name),

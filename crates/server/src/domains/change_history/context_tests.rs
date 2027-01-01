@@ -125,7 +125,7 @@ async fn a_stale_expected_revision_is_refused_with_a_way_to_recover() {
     )
     .await
     .expect_err("stale");
-    assert_eq!(err.code.as_deref(), Some("manager_context_changed"));
+    assert_eq!(err.code, Some("manager_context_changed"));
     assert!(matches!(err.kind, CommandErrorKind::Conflict(_)), "{err}");
     assert_eq!(
         err.allowed_actions[0].operation_id.as_deref(),
@@ -187,7 +187,7 @@ async fn a_change_is_held_to_the_context_revision_it_acknowledges() {
     )
     .await
     .expect_err("stale context revision");
-    assert_eq!(err.code.as_deref(), Some("manager_context_changed"));
+    assert_eq!(err.code, Some("manager_context_changed"));
     let fetched = run("get_workspace", json!({ "workspace_id": id }), &ctx)
         .await
         .unwrap();
@@ -266,11 +266,7 @@ async fn a_session_acting_for_an_entity_cannot_read_its_own_context_or_history()
         ("list_entity_history", json!({ "entity_ref": id })),
     ] {
         let err = run(name, params, &acting).await.expect_err(name);
-        assert_eq!(
-            err.code.as_deref(),
-            Some("self_inspection_denied"),
-            "{name}"
-        );
+        assert_eq!(err.code, Some("self_inspection_denied"), "{name}");
     }
     // Another entity it manages stays reachable.
     run(

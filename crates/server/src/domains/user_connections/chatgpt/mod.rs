@@ -23,9 +23,11 @@ pub fn visible(settings: &Value, caller: &Caller) -> bool {
     }
 }
 pub async fn initial_settings(db: Arc<StorageBackend>, caller: &Caller) -> Result<Value> {
-    let user = caller
-        .user_id
-        .ok_or_else(|| anyhow!("ChatGPT sign-in requires a user account"))?;
+    let user = caller.user_id.ok_or_else(|| {
+        anyhow::Error::from(crate::errors::BadRequestError::new(
+            "ChatGPT sign-in requires a user account",
+        ))
+    })?;
     let principal = crate::domains::users::PrincipalService::new(db)
         .default_runtime_owner_principal(caller, None)
         .await?;
@@ -135,8 +137,7 @@ pub fn store(
 ) -> Result<DbTokenStore> {
     Ok(DbTokenStore {
         db,
-        encryption: encryption
-            .ok_or_else(|| anyhow!("Encryption must be configured for ChatGPT sign-in"))?,
+        encryption: encryption.ok_or_else(crate::domains::common::encryption_not_configured)?,
         org,
         provider: id,
     })
@@ -175,7 +176,7 @@ pub async fn check_session(
     let session = db
         .get_session(row.org_id, session.into())
         .await?
-        .ok_or_else(|| anyhow!("Session not found"))?;
+        .ok_or_else(|| crate::errors::ResourceNotFoundError::new("Session"))?;
     anyhow::ensure!(
         session.owner_principal_id.to_string() == owner && session.playground_user_id.is_none(),
         "This ChatGPT account belongs to another runtime identity. Select your own account or an organization provider."
@@ -188,7 +189,7 @@ pub async fn disconnect(store: &DbTokenStore) -> Result<()> {
         .db
         .get_provider(store.org, store.provider.uuid())
         .await?
-        .ok_or_else(|| anyhow!("Provider not found"))?;
+        .ok_or_else(|| crate::errors::ResourceNotFoundError::new("Provider"))?;
     let mut settings = row.settings;
     // Invalidate listeners on other replicas before any asynchronous revocation.
     settings["chatgpt"]["generation"] = json!(uuid::Uuid::new_v4());
@@ -223,7 +224,7 @@ pub async fn disconnect(store: &DbTokenStore) -> Result<()> {
         .db
         .get_provider(store.org, store.provider.uuid())
         .await?
-        .ok_or_else(|| anyhow!("Provider not found"))?;
+        .ok_or_else(|| crate::errors::ResourceNotFoundError::new("Provider"))?;
     let mut settings = row.settings;
     settings["chatgpt"]["status"] = "disconnected".into();
     settings["chatgpt"]["error"] = Value::Null;

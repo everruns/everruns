@@ -41,6 +41,7 @@ use crate::domains::agent_channels::record::slack_provisioning::SlackProvisionin
 use crate::domains::agents::AGENT_MANAGE;
 use crate::domains::common::*;
 use crate::storage::HealthIssueRow;
+use everruns_contracts::error_codes;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use utoipa::ToSchema;
@@ -587,7 +588,8 @@ fn provisioning_error(error: SlackProvisioningError) -> CommandError {
         }
         SlackProvisioningError::Rejected(code) => {
             tracing::warn!(slack_error = %code, "Slack refused a health fix");
-            CommandError::unprocessable(format!("Slack refused the change: {code}")).with_code(code)
+            CommandError::unprocessable(format!("Slack refused the change: {code}"))
+                .with_code(&error_codes::SLACK_REJECTED)
         }
         SlackProvisioningError::RejectedWithProblems { code, problems } => {
             tracing::warn!(slack_error = %code, ?problems, "Slack refused a health fix");
@@ -595,7 +597,7 @@ fn provisioning_error(error: SlackProvisioningError) -> CommandError {
                 "Slack refused the change: {code} ({})",
                 problems.join("; ")
             ))
-            .with_code(code)
+            .with_code(&error_codes::SLACK_REJECTED)
         }
         other => CommandError::conflict(other.to_string()),
     }
@@ -613,7 +615,7 @@ fn by_hand_error(error: SlackProvisioningError) -> CommandError {
             CommandError::conflict(
                 "Slack would not let this organization's workspace connection edit the app. Use the manual steps, or connect the workspace as someone who can edit the app.",
             )
-            .with_code(code.clone())
+            .with_code(&error_codes::SLACK_NO_ACCESS)
         }
         _ => provisioning_error(error),
     }
@@ -634,11 +636,11 @@ impl AppLookupError {
             AppLookupError::Rejected(code) if code == "missing_scope" => CommandError::conflict(
                 "Slack would not say which app this bot belongs to, because the bot lacks the users:read permission. Use the manual steps.",
             )
-            .with_code(code),
+            .with_code(&error_codes::SLACK_NO_ACCESS),
             AppLookupError::Rejected(code) => CommandError::unprocessable(format!(
                 "Slack would not say which app this bot belongs to: {code}"
             ))
-            .with_code(code),
+            .with_code(&error_codes::SLACK_REJECTED),
             AppLookupError::Unavailable => {
                 CommandError::unavailable("Could not reach Slack. Try again in a moment.")
             }

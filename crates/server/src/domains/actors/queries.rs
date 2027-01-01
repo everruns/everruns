@@ -82,14 +82,18 @@ pub async fn get_by_id(
 
 pub fn validate_locale(locale: &str) -> anyhow::Result<()> {
     if !everruns_core::localization::is_allowed_locale(locale) {
-        anyhow::bail!("Unsupported locale: {locale}");
+        return Err(
+            crate::errors::BadRequestError::new(format!("Unsupported locale: {locale}")).into(),
+        );
     }
     Ok(())
 }
 
 pub fn validate_timezone(tz: &str) -> anyhow::Result<()> {
     if !everruns_core::localization::is_allowed_timezone(tz) {
-        anyhow::bail!("Unsupported timezone: {tz}");
+        return Err(
+            crate::errors::BadRequestError::new(format!("Unsupported timezone: {tz}")).into(),
+        );
     }
     Ok(())
 }

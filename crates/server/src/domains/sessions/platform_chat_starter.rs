@@ -23,7 +23,7 @@ pub(crate) fn classify_create_session_error(error: anyhow::Error) -> CommandErro
         // THREAT[TM-API-005]: Keep storage diagnostics in server logs only.
         tracing::debug!(error = %error.with_causes(), "platform chat starter already exists");
         return CommandError::conflict(crate::errors::ALREADY_EXISTS_DETAIL)
-            .with_code(crate::errors::ALREADY_EXISTS_CODE);
+            .with_code(&everruns_contracts::error_codes::ALREADY_EXISTS);
     }
     classify_anyhow(error)
 }
@@ -127,8 +127,8 @@ mod tests {
                 if detail == crate::errors::ALREADY_EXISTS_DETAIL
         ));
         assert_eq!(
-            err.code.as_deref(),
-            Some(crate::errors::ALREADY_EXISTS_CODE)
+            err.code,
+            Some(everruns_contracts::error_codes::ALREADY_EXISTS.code)
         );
     }
 

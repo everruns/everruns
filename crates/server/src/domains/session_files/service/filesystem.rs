@@ -42,7 +42,7 @@ impl SessionFileSystem for WorkspaceFileService {
         path: &str,
         content: &str,
     ) -> everruns_contracts::error::Result<bool> {
-        Self::validate_path(path).map_err(file_system_error)?;
+        refusal::validate_path(path).map_err(file_system_error)?;
         let Some((mount, inner)) = self.route_memory(session.uuid(), path).await else {
             return Err(everruns_contracts::error::AgentLoopError::config(
                 "artifact destination must be Memory",
@@ -100,7 +100,7 @@ impl SessionFileSystem for WorkspaceFileService {
     ) -> everruns_contracts::error::Result<()> {
         let session_id_uuid = session_id.uuid();
         let path = Self::normalize_path(&file.path);
-        Self::validate_path(&path).map_err(file_system_error)?;
+        refusal::validate_path(&path).map_err(file_system_error)?;
         self.ensure_path_not_virtual(session_id_uuid, &path)
             .map_err(file_system_error)?;
         self.ensure_parent_path_writable(session_id_uuid, &path)

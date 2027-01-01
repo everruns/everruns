@@ -4,7 +4,8 @@
 //
 // Split out of `service.rs`, which is on the source-file size debt list.
 
-use anyhow::{Result, anyhow};
+use crate::domains::session_files::refusal;
+use anyhow::Result;
 use regex::{Regex, RegexBuilder};
 use uuid::Uuid;
 
@@ -91,7 +92,7 @@ pub(super) fn build_grep_regex(pattern: &str) -> Result<Regex> {
     RegexBuilder::new(pattern)
         .size_limit(MAX_GREP_REGEX_SIZE)
         .build()
-        .map_err(|e| anyhow!("Invalid or too-complex regex pattern: {e}"))
+        .map_err(|e| refusal::invalid_pattern(format!("Invalid or too-complex regex pattern: {e}")))
 }
 
 /// Search session files using grep-like regex pattern matching.
@@ -117,21 +118,26 @@ pub(super) async fn grep_session_files_excluding(
     // TM-DOS-008: cap content/path pattern lengths, then cap content-regex NFA size.
     anyhow::ensure!(
         pattern.len() <= MAX_GREP_PATTERN_LEN,
-        "Regex pattern too long (max {} characters)",
-        MAX_GREP_PATTERN_LEN
+        refusal::invalid_pattern(format!(
+            "Regex pattern too long (max {} characters)",
+            MAX_GREP_PATTERN_LEN
+        ))
     );
     if let Some(pp) = path_pattern {
         anyhow::ensure!(
             pp.len() <= MAX_GREP_PATTERN_LEN,
-            "Path pattern too long (max {} characters)",
-            MAX_GREP_PATTERN_LEN
+            refusal::invalid_pattern(format!(
+                "Path pattern too long (max {} characters)",
+                MAX_GREP_PATTERN_LEN
+            ))
         );
     }
 
     let regex = build_grep_regex(pattern)?;
     let path_matcher = path_pattern
         .map(everruns_core::session_path::GrepPathPattern::new)
-        .transpose()?;
+        .transpose()
+        .map_err(|e| refusal::invalid_pattern(e.to_string()))?;
 
     // A present path filter tells storage to return metadata candidates without
     // scanning content. The shared matcher below then narrows those candidates
@@ -169,8 +175,10 @@ pub(super) async fn grep_session_files_excluding(
         let file_size = file_info.size_bytes.max(0) as usize;
         anyhow::ensure!(
             total_scanned.saturating_add(file_size) <= MAX_GREP_TOTAL_SCAN_BYTES,
-            "Grep request exceeds maximum scan size ({} bytes); narrow the path filter or pattern",
-            MAX_GREP_TOTAL_SCAN_BYTES
+            refusal::invalid_pattern(format!(
+                "Grep request exceeds maximum scan size ({} bytes); narrow the path filter or pattern",
+                MAX_GREP_TOTAL_SCAN_BYTES
+            ))
         );
         total_scanned += file_size;
 
@@ -213,32 +221,41 @@ pub(crate) async fn grep_session_files_with_options(
 ) -> Result<GrepSearchResult> {
     anyhow::ensure!(
         pattern.len() <= MAX_GREP_PATTERN_LEN,
-        "Regex pattern too long (max {} characters)",
-        MAX_GREP_PATTERN_LEN
+        refusal::invalid_pattern(format!(
+            "Regex pattern too long (max {} characters)",
+            MAX_GREP_PATTERN_LEN
+        ))
     );
     if let Some(path_pattern) = options.path_pattern.as_deref() {
         anyhow::ensure!(
             path_pattern.len() <= MAX_GREP_PATTERN_LEN,
-            "Path pattern too long (max {} characters)",
-            MAX_GREP_PATTERN_LEN
+            refusal::invalid_pattern(format!(
+                "Path pattern too long (max {} characters)",
+                MAX_GREP_PATTERN_LEN
+            ))
         );
     }
     anyhow::ensure!(
         options.before_context <= everruns_core::GREP_MAX_CONTEXT_LINES,
-        "before_context exceeds maximum of {}",
-        everruns_core::GREP_MAX_CONTEXT_LINES
+        refusal::invalid_pattern(format!(
+            "before_context exceeds maximum of {}",
+            everruns_core::GREP_MAX_CONTEXT_LINES
+        ))
     );
     anyhow::ensure!(
         options.after_context <= everruns_core::GREP_MAX_CONTEXT_LINES,
-        "after_context exceeds maximum of {}",
-        everruns_core::GREP_MAX_CONTEXT_LINES
+        refusal::invalid_pattern(format!(
+            "after_context exceeds maximum of {}",
+            everruns_core::GREP_MAX_CONTEXT_LINES
+        ))
     );
     let regex = build_grep_regex(pattern)?;
     let path_matcher = options
         .path_pattern
         .as_deref()
         .map(everruns_core::session_path::GrepPathPattern::new)
-        .transpose()?;
+        .transpose()
+        .map_err(|e| refusal::invalid_pattern(e.to_string()))?;
     let rows = db
         .grep_session_files(
             session_id,
@@ -265,8 +282,10 @@ pub(crate) async fn grep_session_files_with_options(
         total_scanned = total_scanned.saturating_add(row.size_bytes.max(0) as usize);
         anyhow::ensure!(
             total_scanned <= MAX_GREP_TOTAL_SCAN_BYTES,
-            "Grep request exceeds maximum scan size ({} bytes); narrow the path filter or pattern",
-            MAX_GREP_TOTAL_SCAN_BYTES
+            refusal::invalid_pattern(format!(
+                "Grep request exceeds maximum scan size ({} bytes); narrow the path filter or pattern",
+                MAX_GREP_TOTAL_SCAN_BYTES
+            ))
         );
         if let Some(file) = db.get_session_file(session_id, &row.path).await?
             && let Some(content) = file.content
@@ -286,8 +305,10 @@ pub(crate) async fn grep_session_files_with_options(
                 total_scanned = total_scanned.saturating_add(text.len());
                 anyhow::ensure!(
                     total_scanned <= MAX_GREP_TOTAL_SCAN_BYTES,
-                    "Grep request exceeds maximum scan size ({} bytes); narrow the path filter or pattern",
-                    MAX_GREP_TOTAL_SCAN_BYTES
+                    refusal::invalid_pattern(format!(
+                        "Grep request exceeds maximum scan size ({} bytes); narrow the path filter or pattern",
+                        MAX_GREP_TOTAL_SCAN_BYTES
+                    ))
                 );
                 text_files.push((path, text));
             }

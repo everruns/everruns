@@ -39,10 +39,12 @@ pub(crate) async fn ensure_identity_for_agent(
         .await?
         .ok_or_else(|| anyhow::anyhow!("Actor not found"))?;
     if identity.status != "active" || identity.usage != "service" {
-        anyhow::bail!(
+        return Err(crate::errors::BadRequestError::new(format!(
             "Actor {} is not active and cannot own new agent work",
             identity_id
-        );
+        ))
+        .with_code(&everruns_contracts::error_codes::RESOURCE_NOT_ACTIVE)
+        .into());
     }
     let principal = PrincipalService::new(db.clone())
         .default_owner_principal(&Caller::internal(org_id), Some(identity_id))

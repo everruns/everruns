@@ -18,7 +18,7 @@ fn agent_insert_error(error: sqlx::Error) -> anyhow::Error {
         && db_error.constraint() == Some("agent_monthly_creation_limit")
     {
         return crate::errors::ResourceLimitError::new(db_error.message())
-            .with_code("monthly_agent_limit_reached")
+            .with_code(&everruns_contracts::error_codes::MONTHLY_AGENT_LIMIT_REACHED)
             .into();
     }
     anyhow::Error::from(error)

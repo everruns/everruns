@@ -393,7 +393,7 @@ impl Database {
                 && db_error.constraint() == Some("session_monthly_creation_limit")
             {
                 return crate::errors::ResourceLimitError::new(db_error.message())
-                    .with_code("monthly_session_limit_reached")
+                    .with_code(&everruns_contracts::error_codes::MONTHLY_SESSION_LIMIT_REACHED)
                     .into();
             }
             anyhow::Error::from(error)

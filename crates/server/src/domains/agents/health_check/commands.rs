@@ -86,7 +86,7 @@ impl AgentHealthCheckService {
                 CommandError::rate_limited(
                     "Agent health check rate limit exceeded; please try again later",
                 )
-                .with_code("agent_health_check_rate_limited")
+                .with_code(&everruns_contracts::error_codes::AGENT_HEALTH_CHECK_RATE_LIMITED)
                 .with_retry_after(retry_after_seconds)
             })?;
 

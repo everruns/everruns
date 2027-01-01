@@ -7,6 +7,7 @@
 pub(crate) mod catalog;
 pub(crate) mod cli_tree;
 mod command_line;
+mod dispatch_error;
 pub(crate) mod positional;
 
 #[cfg(test)]

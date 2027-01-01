@@ -1594,15 +1594,13 @@ async fn test_reason_atom_handles_llm_error() {
         "Error should mention API key"
     );
 
-    // Verify user-friendly error message is returned (not internal details)
+    // The reader learns what to do and what to quote, not the internal detail.
     assert!(
-        result.text.contains("error"),
-        "User-facing text should mention error"
+        result.text.contains("Send the message again") && result.text.contains("Reference: turn_"),
+        "{}",
+        result.text
     );
-    assert!(
-        result.text.contains("Please try again"),
-        "User-facing text should be friendly"
-    );
+    assert!(!result.text.contains("API key"), "{}", result.text);
 
     // Verify no tool calls
     assert!(!result.has_tool_calls);

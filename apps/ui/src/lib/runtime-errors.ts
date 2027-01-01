@@ -48,12 +48,14 @@ const RETRYABLE_RUNTIME_ERROR_CODES = new Set([
   "provider_unavailable",
   "processing_error",
   "provider_session_unavailable",
-  "dependency_unavailable",
+  "storage_unavailable",
+  "provider_response_invalid",
   // A rerun summarizes again and often succeeds; history was not changed.
   "context_summary_failed",
 ]);
 
 export function isRetryableRuntimeError(error: RuntimeErrorInfo | undefined): boolean {
+  if (error?.fields?.retryable === false) return false;
   return !error?.code || RETRYABLE_RUNTIME_ERROR_CODES.has(error.code);
 }
 
@@ -166,12 +168,25 @@ function localizeRuntimeErrorBase(
       return formatMessage(locale, "runtime_error_model_refusal");
     case "provider_unavailable":
       return formatMessage(locale, "runtime_error_provider_unavailable");
+    // The reference stands beside the message, where it can be copied.
     case "processing_error":
-      return formatMessage(locale, "runtime_error_processing_error");
+      return formatMessage(
+        locale,
+        error.fields?.retryable === false
+          ? "runtime_error_processing_error_final"
+          : "runtime_error_processing_error",
+      );
+    case "storage_unavailable":
+      return formatMessage(locale, "runtime_error_storage_unavailable");
+    case "provider_request_rejected":
+      return formatMessage(locale, "runtime_error_provider_request_rejected");
+    case "provider_response_invalid":
+      return formatMessage(locale, "runtime_error_provider_response_invalid");
     case "provider_session_unavailable":
       return formatMessage(locale, "runtime_error_provider_session_unavailable");
     case "dependency_unavailable":
-      return formatMessage(locale, "runtime_error_dependency_unavailable");
+      // The recorded text names the agent or harness and whether it can be restored.
+      return fallback || formatMessage(locale, "runtime_error_dependency_unavailable");
     case "invalid_tool_schema":
       return formatMessage(locale, "runtime_error_invalid_tool_schema");
     case "context_summary_failed":

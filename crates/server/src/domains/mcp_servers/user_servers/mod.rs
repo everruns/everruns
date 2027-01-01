@@ -578,9 +578,9 @@ impl UserMcpServers<'_> {
     }
 
     fn encrypt(&self, value: &str) -> Result<Vec<u8>> {
-        let encryption = self
-            .encryption
-            .ok_or_else(|| anyhow::anyhow!("Encryption not configured. Cannot store API key."))?;
+        let encryption = self.encryption.ok_or_else(|| {
+            anyhow::Error::from(crate::domains::common::encryption_not_configured())
+        })?;
         Ok(encryption.encrypt_string(value)?)
     }
 

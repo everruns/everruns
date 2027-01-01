@@ -549,6 +549,8 @@ impl AgentLoopError {
                         Some(user_facing_error_codes::PROVIDER_ATTESTATION_REQUIRED)
                     }
                     LlmErrorKind::Refusal => Some(user_facing_error_codes::MODEL_REFUSAL),
+                    // The provider's text may name something more exact than
+                    // the kind does (a tool schema, the context length).
                     LlmErrorKind::InvalidRequest
                     | LlmErrorKind::MalformedResponse
                     | LlmErrorKind::Other => None,
@@ -573,7 +575,23 @@ impl AgentLoopError {
                             )
                         }
                     }
-                    None => classify_runtime_error_message(&err.message, &context),
+                    None => {
+                        let mut error = classify_runtime_error_message(&err.message, &context);
+                        if error.code == user_facing_error_codes::PROCESSING_ERROR {
+                            match err.kind {
+                                LlmErrorKind::InvalidRequest => {
+                                    error.code =
+                                        user_facing_error_codes::PROVIDER_REQUEST_REJECTED.into()
+                                }
+                                LlmErrorKind::MalformedResponse => {
+                                    error.code =
+                                        user_facing_error_codes::PROVIDER_RESPONSE_INVALID.into()
+                                }
+                                _ => {}
+                            }
+                        }
+                        error
+                    }
                 }
             }
             AgentLoopError::Configuration(message)
@@ -581,11 +599,32 @@ impl AgentLoopError {
             {
                 classify_runtime_error_message(message, &context)
             }
-            _ => UserFacingError::new(user_facing_error_codes::PROCESSING_ERROR)
-                .with_optional_field("provider", context.provider)
-                .with_optional_field("model_id", context.model_id),
+            AgentLoopError::AgentNotFound(_) => missing_dependency("agent"),
+            AgentLoopError::HarnessNotFound(_) => missing_dependency("harness"),
+            AgentLoopError::MessageStore(_) | AgentLoopError::EventEmission(_)
+                if !self.is_non_retryable() =>
+            {
+                UserFacingError::new(user_facing_error_codes::STORAGE_UNAVAILABLE)
+            }
+            _ => {
+                let error = UserFacingError::new(user_facing_error_codes::PROCESSING_ERROR)
+                    .with_optional_field("provider", context.provider)
+                    .with_optional_field("model_id", context.model_id);
+                if self.is_non_retryable() {
+                    error.with_field("retryable", false)
+                } else {
+                    error
+                }
+            }
         }
     }
+}
+
+/// The agent or harness a run needs was deleted.
+fn missing_dependency(dependency: &str) -> UserFacingError {
+    UserFacingError::new(user_facing_error_codes::DEPENDENCY_UNAVAILABLE)
+        .with_field("dependency", dependency)
+        .with_field("state", "deleted")
 }
 
 // ============================================================================

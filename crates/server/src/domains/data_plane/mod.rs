@@ -365,6 +365,40 @@ fn session_body(session: &NewSession<'_>) -> anyhow::Result<Value> {
 
 /// Bound retained successful link bodies before JSON parsing. Excess work
 /// fails the durable attempt; it never consumes or discards the inbox record.
+/// The error for a session command the shard did not carry out. What the shard
+/// says about the request itself reaches the caller as it is, code included;
+/// the transport's error stays in the chain for callers that go by the status.
+fn refused_by_shard(
+    error: reqwest::Error,
+    refusal: everruns_contracts::http_body::Refusal,
+) -> anyhow::Error {
+    use crate::domains::common::CommandError;
+    use everruns_contracts::error_codes::SHARD_BUSY;
+    use reqwest::StatusCode;
+    let status = error.status();
+    let message = refusal.message;
+    let error = anyhow::Error::from(error);
+    if message.is_empty() {
+        return error;
+    }
+    let refused = match status {
+        Some(StatusCode::BAD_REQUEST) => CommandError::bad_request(message),
+        Some(StatusCode::CONFLICT) => CommandError::conflict(message),
+        Some(StatusCode::UNPROCESSABLE_ENTITY) => CommandError::unprocessable(message),
+        Some(StatusCode::TOO_MANY_REQUESTS) => {
+            CommandError::unavailable("The agent's data plane is busy")
+                .with_code(&SHARD_BUSY)
+                .with_retry_after(1)
+        }
+        // A fault, or this server's own credentials refused.
+        _ => return error.context(message),
+    };
+    error.context(match refusal.code {
+        Some(code) => refused.with_code(code),
+        None => refused,
+    })
+}
+
 async fn bounded_link_json(mut response: reqwest::Response, max: usize) -> anyhow::Result<Value> {
     if let Some(length) = response.content_length() {
         anyhow::ensure!(
@@ -592,7 +626,7 @@ impl DataPlane for HttpDataPlane {
             return Ok(Value::Null);
         }
         if !status.is_success() {
-            let reason = everruns_contracts::http_body::error_text(response).await;
+            let reason = everruns_contracts::http_body::refusal(response).await;
             anyhow::bail!("the data plane refused {method} {path} (HTTP {status}): {reason}");
         }
         if status == reqwest::StatusCode::NO_CONTENT || status == reqwest::StatusCode::ACCEPTED {
@@ -610,7 +644,7 @@ impl DataPlane for HttpDataPlane {
             .await?;
         let status = response.status();
         if !status.is_success() {
-            let reason = everruns_contracts::http_body::error_text(response).await;
+            let reason = everruns_contracts::http_body::refusal(response).await;
             anyhow::bail!("the data plane refused session creation (HTTP {status}): {reason}");
         }
         Ok(())
@@ -633,7 +667,9 @@ impl DataPlane for HttpDataPlane {
                 .send()
                 .await?;
             if response.status() == reqwest::StatusCode::NOT_FOUND {
-                let reason = everruns_contracts::http_body::error_text(response).await;
+                let reason = everruns_contracts::http_body::refusal(response)
+                    .await
+                    .message;
                 if reason.contains(SESSION_NOT_FOUND)
                     && let Some(wait) = waits.next()
                 {
@@ -646,13 +682,8 @@ impl DataPlane for HttpDataPlane {
             // Keep the shard's words: "already answered" and "that is not
             // offered" are both a 409, and a person has to be told which.
             if let Err(error) = response.error_for_status_ref() {
-                let reason = everruns_contracts::http_body::error_text(response).await;
-                let refused = anyhow::Error::from(error);
-                return Err(if reason.is_empty() {
-                    refused
-                } else {
-                    refused.context(reason)
-                });
+                let refusal = everruns_contracts::http_body::refusal(response).await;
+                return Err(refused_by_shard(error, refusal));
             }
             return Ok(response.json().await?);
         }
