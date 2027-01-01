@@ -30,7 +30,6 @@ everruns-contracts = { workspace = true, default-features = false, features = ["
 
 # HTTP client and the session event stream
 reqwest.workspace = true
-eventsource-stream.workspace = true
 
 # Async runtime
 tokio.workspace = true

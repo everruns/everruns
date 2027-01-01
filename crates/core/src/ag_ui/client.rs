@@ -24,15 +24,14 @@
 //! # }
 //! ```
 
-// Decision: our own SSE reader instead of `eventsource-stream`. It is a few
-// dozen lines, and owning it is what lets a single frame be bounded
-// (`with_max_event_bytes`): a remote agent is untrusted, and an unbounded
-// line buffer is a memory exhaustion lever.
+// A remote agent is untrusted, so one event is bounded (`with_max_event_bytes`):
+// an unbounded line buffer is a memory exhaustion lever.
 
 use std::collections::VecDeque;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
+use everruns_contracts::sse::{SseParseError, SseParser};
 use futures_util::{Stream, StreamExt};
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
 
@@ -59,6 +58,8 @@ pub enum ClientError {
     InvalidHeader(String),
     /// One server-sent event exceeded the configured size cap.
     EventTooLarge { limit: usize },
+    /// The event stream was not UTF-8.
+    InvalidUtf8(std::str::Utf8Error),
     /// A server-sent event's data was not JSON.
     InvalidJson(serde_json::Error),
     /// The agent broke the AG-UI protocol.
@@ -80,6 +81,7 @@ impl std::fmt::Display for ClientError {
             Self::EventTooLarge { limit } => {
                 write!(f, "AG-UI event exceeded the {limit}-byte limit")
             }
+            Self::InvalidUtf8(err) => write!(f, "AG-UI event stream is not UTF-8: {err}"),
             Self::InvalidJson(err) => write!(f, "AG-UI event is not valid JSON: {err}"),
             Self::Protocol(err) => err.fmt(f),
         }
@@ -90,6 +92,7 @@ impl std::error::Error for ClientError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Http(err) => Some(err),
+            Self::InvalidUtf8(err) => Some(err),
             Self::InvalidJson(err) => Some(err),
             Self::Protocol(err) => Some(err),
             _ => None,
@@ -100,6 +103,15 @@ impl std::error::Error for ClientError {
 impl From<ProtocolError> for ClientError {
     fn from(err: ProtocolError) -> Self {
         Self::Protocol(err)
+    }
+}
+
+impl From<SseParseError> for ClientError {
+    fn from(err: SseParseError) -> Self {
+        match err {
+            SseParseError::Utf8(err) => Self::InvalidUtf8(err),
+            SseParseError::TooLarge { limit } => Self::EventTooLarge { limit },
+        }
     }
 }
 
@@ -216,7 +228,7 @@ impl AgUiClient {
             .map(|chunk| chunk.map(|bytes| bytes.to_vec()));
         Ok(EventStream {
             body: Box::pin(body),
-            sse: SseReader::new(self.max_event_bytes),
+            sse: SseParser::new(self.max_event_bytes),
             consumer: Some(RunConsumer::for_input(input)),
             finished: None,
             queue: VecDeque::new(),
@@ -237,7 +249,7 @@ type ByteStream = Pin<Box<dyn Stream<Item = Result<Vec<u8>, reqwest::Error>> + S
 /// the consumer side.
 pub struct EventStream {
     body: ByteStream,
-    sse: SseReader,
+    sse: SseParser,
     consumer: Option<RunConsumer>,
     finished: Option<RunResult>,
     queue: VecDeque<Event>,
@@ -289,9 +301,10 @@ impl EventStream {
 
     /// The body ended: apply what is left, then check the run closed.
     fn end(&mut self) -> Result<(), ClientError> {
-        self.sse.flush()?;
-        while let Some(data) = self.sse.ready.pop_front() {
-            self.accept(&data)?;
+        // Some agents leave out the last blank line. An event that was cut
+        // short is caught as invalid JSON or an unfinished run.
+        if let Some(event) = self.sse.finish()? {
+            self.accept(&event.data)?;
         }
         if let Some(consumer) = self.consumer.take() {
             self.finished = Some(consumer.finish()?);
@@ -312,19 +325,19 @@ impl Stream for EventStream {
             if this.done {
                 return Poll::Ready(None);
             }
-            if let Some(data) = this.sse.ready.pop_front() {
-                if let Err(err) = this.accept(&data) {
-                    return this.fail(err);
+            match this.sse.next_event() {
+                Ok(Some(event)) => {
+                    if let Err(err) = this.accept(&event.data) {
+                        return this.fail(err);
+                    }
+                    continue;
                 }
-                continue;
+                Ok(None) => {}
+                Err(err) => return this.fail(err.into()),
             }
             match this.body.as_mut().poll_next(cx) {
                 Poll::Pending => return Poll::Pending,
-                Poll::Ready(Some(Ok(chunk))) => {
-                    if let Err(err) = this.sse.feed(&chunk) {
-                        return this.fail(err);
-                    }
-                }
+                Poll::Ready(Some(Ok(chunk))) => this.sse.push(chunk),
                 Poll::Ready(Some(Err(err))) => return this.fail(ClientError::Http(err)),
                 Poll::Ready(None) => {
                     if let Err(err) = this.end() {
@@ -334,134 +347,5 @@ impl Stream for EventStream {
                 }
             }
         }
-    }
-}
-
-/// A minimal `text/event-stream` reader: an event's `data:` lines joined by
-/// newlines, dispatched on a blank line. Other fields and comments are
-/// ignored; a line ends with `\n`, `\r\n` or `\r`.
-#[derive(Debug)]
-struct SseReader {
-    buffer: Vec<u8>,
-    data: Option<String>,
-    ready: VecDeque<String>,
-    limit: usize,
-}
-
-impl SseReader {
-    fn new(limit: usize) -> Self {
-        Self {
-            buffer: Vec::new(),
-            data: None,
-            ready: VecDeque::new(),
-            limit,
-        }
-    }
-
-    fn feed(&mut self, chunk: &[u8]) -> Result<(), ClientError> {
-        self.buffer.extend_from_slice(chunk);
-        let mut start = 0;
-        while let Some(offset) = self.buffer[start..]
-            .iter()
-            .position(|b| *b == b'\n' || *b == b'\r')
-        {
-            let end = start + offset;
-            let next = match (self.buffer[end], self.buffer.get(end + 1)) {
-                (b'\r', Some(b'\n')) => end + 2,
-                // A trailing `\r` may be the first half of `\r\n`: wait.
-                (b'\r', None) => break,
-                _ => end + 1,
-            };
-            let line = String::from_utf8_lossy(&self.buffer[start..end]).into_owned();
-            start = next;
-            self.line(&line)?;
-        }
-        self.buffer.drain(..start);
-        let pending = self.buffer.len() + self.data.as_ref().map_or(0, String::len);
-        if pending > self.limit {
-            return Err(ClientError::EventTooLarge { limit: self.limit });
-        }
-        Ok(())
-    }
-
-    fn line(&mut self, line: &str) -> Result<(), ClientError> {
-        if line.is_empty() {
-            if let Some(data) = self.data.take() {
-                self.ready.push_back(data);
-            }
-            return Ok(());
-        }
-        let (field, value) = match line.split_once(':') {
-            Some((field, value)) => (field, value.strip_prefix(' ').unwrap_or(value)),
-            None => (line, ""),
-        };
-        if field == "data" {
-            match &mut self.data {
-                Some(data) => {
-                    data.push('\n');
-                    data.push_str(value);
-                }
-                None => self.data = Some(value.to_owned()),
-            }
-            if self.data.as_ref().map_or(0, String::len) > self.limit {
-                return Err(ClientError::EventTooLarge { limit: self.limit });
-            }
-        }
-        Ok(())
-    }
-
-    /// The body ended: a last line or event without its terminator still
-    /// counts.
-    fn flush(&mut self) -> Result<(), ClientError> {
-        let rest = std::mem::take(&mut self.buffer);
-        let rest = String::from_utf8_lossy(&rest);
-        let rest = rest.strip_suffix('\r').unwrap_or(&rest);
-        if !rest.is_empty() {
-            self.line(rest)?;
-        }
-        if let Some(data) = self.data.take() {
-            self.ready.push_back(data);
-        }
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    fn read(chunks: &[&[u8]]) -> Vec<String> {
-        let mut reader = SseReader::new(1024);
-        for chunk in chunks {
-            reader.feed(chunk).unwrap();
-        }
-        reader.flush().unwrap();
-        reader.ready.drain(..).collect()
-    }
-
-    #[test]
-    fn sse_reader_handles_line_endings_and_split_frames() {
-        assert_eq!(read(&[b"data: a\n\ndata: b\r\n\r\n"]), ["a", "b"]);
-        assert_eq!(read(&[b"data: a\r", b"\n\r\n"]), ["a"]);
-        assert_eq!(read(&[b"data: a\r\rdata: b\r\r"]), ["a", "b"]);
-        assert_eq!(read(&[b"da", b"ta: {\"x\"", b":1}\n\n"]), [r#"{"x":1}"#]);
-        assert_eq!(
-            read(&[b": comment\nevent: x\ndata: 1\ndata: 2\n\n"]),
-            ["1\n2"]
-        );
-        assert_eq!(read(&[b"data: tail"]), ["tail"]);
-    }
-
-    #[test]
-    fn sse_reader_bounds_one_event() {
-        let mut reader = SseReader::new(8);
-        assert!(matches!(
-            reader.feed(b"data: 0123456789\n"),
-            Err(ClientError::EventTooLarge { limit: 8 })
-        ));
-        let mut reader = SseReader::new(8);
-        assert!(reader.feed(b"data: 0123456789").is_err());
     }
 }

@@ -25,14 +25,14 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use bytes::Bytes;
-use eventsource_stream::{Event, EventStreamError};
 use futures::{Stream, StreamExt, stream};
 
 use crate::error::AgentLoopError;
 use crate::llm_retry::{LlmRetryConfig, RetryMetadata, remaining_retry_time, reserve_retry_wait};
+use crate::sse::{SseError, SseEvent};
 
-/// SSE item type produced by `reqwest::Response::bytes_stream().eventsource()`.
-pub type SseItem = Result<Event, EventStreamError<crate::http_transport::HttpError>>;
+/// What an [`SseStream`] yields.
+pub type SseItem = Result<SseEvent, SseError<crate::http_transport::HttpError>>;
 
 /// A `'static` SSE event stream. Boxed so the returned stream is independent of
 /// the `connect` closure's borrows (the concrete stream owns its
@@ -67,12 +67,10 @@ pub fn is_reconnectable_reqwest_error(err: &impl crate::http_transport::Transpor
 /// Only `Transport` (reqwest) errors qualify. A UTF-8 or parser error means the
 /// bytes that *did* arrive were a malformed SSE payload — a real protocol error
 /// we must surface, not paper over with a reconnect.
-pub fn is_reconnectable_stream_error(
-    err: &EventStreamError<crate::http_transport::HttpError>,
-) -> bool {
+pub fn is_reconnectable_stream_error(err: &SseError<crate::http_transport::HttpError>) -> bool {
     match err {
-        EventStreamError::Transport(e) => is_reconnectable_reqwest_error(e),
-        EventStreamError::Utf8(_) | EventStreamError::Parser(_) => false,
+        SseError::Transport(e) => is_reconnectable_reqwest_error(e),
+        SseError::Parse(_) => false,
     }
 }
 
@@ -226,9 +224,7 @@ where
                 .or_else(|| Some(crate::rt::Instant::now()));
         }
         retry_metadata.absorb(metadata);
-        let events = Box::pin(crate::event_stream_bytes::event_stream(
-            response.into().bytes_stream(),
-        ));
+        let events = Box::pin(crate::sse::event_stream(response.into().bytes_stream()));
 
         // Peek the first item: an immediate transport failure at stream open
         // (the observed "error decoding response body") lands here. Bound this
@@ -787,7 +783,7 @@ mod tests {
             items[0].as_ref().unwrap().data,
             r#"{"choices":[{"delta":{"content":"hi"}}]}"#
         );
-        assert!(matches!(&items[1], Err(EventStreamError::Transport(_))));
+        assert!(matches!(&items[1], Err(SseError::Transport(_))));
     }
 
     #[tokio::test]
@@ -807,7 +803,7 @@ mod tests {
         .await
         .unwrap();
         let error = events.next().await.unwrap().unwrap_err();
-        assert!(matches!(error, EventStreamError::Utf8(_)));
+        assert!(matches!(error, SseError::Parse(_)));
         assert!(!is_reconnectable_stream_error(&error));
         assert_eq!(calls, 1);
         assert_eq!(metadata.attempts, 0);

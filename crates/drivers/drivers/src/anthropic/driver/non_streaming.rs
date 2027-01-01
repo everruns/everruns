@@ -52,7 +52,7 @@ pub(super) fn message_frames(
     frames.push(json!({"type":"message_stop"}));
     Ok(Box::pin(futures::stream::iter(frames.into_iter().map(
         |frame| {
-            Ok(eventsource_stream::Event {
+            Ok(everruns_contracts::sse::SseEvent {
                 event: frame["type"].as_str().unwrap_or_default().to_string(),
                 data: frame.to_string(),
                 ..Default::default()

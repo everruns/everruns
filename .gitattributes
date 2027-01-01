@@ -1,0 +1,2 @@
+# Recorded provider streams keep their own line endings.
+*.sse -text

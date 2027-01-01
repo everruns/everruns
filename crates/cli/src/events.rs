@@ -70,7 +70,7 @@ fn default_retry_ms() -> u64 {
     100
 }
 
-type Messages = Pin<Box<dyn Stream<Item = Result<eventsource_stream::Event>> + Send>>;
+type Messages = Pin<Box<dyn Stream<Item = Result<everruns_contracts::sse::SseEvent>> + Send>>;
 
 pub struct EventStream<'a> {
     client: ApiClient<'a>,
@@ -191,7 +191,7 @@ impl<'a> EventStream<'a> {
             return Err(anyhow!("event stream refused ({status}): {body}"));
         }
         Ok(Box::pin(
-            everruns_contracts::event_stream_bytes::event_stream(response.bytes_stream())
+            everruns_contracts::sse::event_stream(response.bytes_stream())
                 .map(|message| message.map_err(|error| anyhow!("event stream failed: {error}"))),
         ))
     }
