@@ -488,7 +488,7 @@ async fn test_live_session_sandbox_provider_flow() {
         provider_config: json!({
             "snapshot": "daytona-small",
             "workspace_path": "/home/daytona/workspace",
-            "title": "live-session-sandbox-provider"
+            // No `title`: the default one has spaces, which v2 names reject.
         }),
         init: Default::default(),
     };
