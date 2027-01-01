@@ -173,6 +173,8 @@ impl OrgConfig {
 }
 
 /// An admin command for one org, applied in the directory shard's Raft.
+// Large only when a dependency turns on `serde_json/preserve_order`.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "admin")]
 pub enum AdminCommand {

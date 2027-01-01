@@ -71,6 +71,8 @@ pub(super) fn catalog(ctx: &ToolContext, query: &str) -> Result<Value, String> {
     )
 }
 
+// Large only when a dependency turns on `serde_json/preserve_order`.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 pub(super) enum Outcome {
     Result(Value),

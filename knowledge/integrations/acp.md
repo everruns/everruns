@@ -61,6 +61,10 @@ serves both, so a protocol change or a fix is made once.
 - **Keyed prompts use the runtime's admission receipt** (`IdempotencyKey`). Receipts
   for host commands live in the connection, and a full table refuses new keys instead
   of forgetting old ones.
+- **The official SDK turns on `serde_json/preserve_order`.** Cargo unifies features, so
+  in a build with `acp` every JSON object keeps insertion order and `Value` is larger.
+  Digests that are stored must sort their keys, so a session written by a build with
+  `acp` opens in one without it.
 - **Diffs compare file snapshots**, not tool arguments. Only files inside the session's
   folders are read.
 

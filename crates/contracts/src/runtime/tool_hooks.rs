@@ -5,6 +5,8 @@ use crate::tool_types::{ToolCall, ToolDefinition, ToolResult};
 use async_trait::async_trait;
 
 /// Decision returned by a [`BeforeToolHook`] before a tool is dispatched.
+// Large only when a dependency turns on `serde_json/preserve_order`.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone)]
 pub enum BeforeToolDecision {
     /// Continue with the possibly transformed call.
@@ -77,6 +79,8 @@ pub trait BeforeToolHook: Send + Sync {
 }
 
 /// Only transforms return a new call. A gate cannot replace the call being authorized.
+// Large only when a dependency turns on `serde_json/preserve_order`.
+#[allow(clippy::large_enum_variant)]
 pub enum GateDecision {
     Allow,
     Block {
