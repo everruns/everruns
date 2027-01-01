@@ -94,6 +94,16 @@ impl Store {
     /// Explicit instance-scoped choice; there is no environment activation.
     /// Only Unix file stores qualify for this first writer increment.
     pub fn with_archive_encoding(mut self, encoding: ArchiveEncoding) -> anyhow::Result<Self> {
+        #[cfg(unix)]
+        if self.native_profile.is_some() {
+            // The managed profile already owns its compressed publication path.
+            // Accept the matching option without reopening the legacy writer.
+            anyhow::ensure!(
+                encoding == ArchiveEncoding::Zstd,
+                "native profile requires compressed archives"
+            );
+            return Ok(self);
+        }
         anyhow::ensure!(
             encoding == ArchiveEncoding::Plain || (cfg!(unix) && self.local_archives.is_some()),
             "compressed archive writer currently supports local Unix file stores only"
