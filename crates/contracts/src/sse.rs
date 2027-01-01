@@ -323,7 +323,8 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use futures::{StreamExt, stream};
+    use futures::channel::mpsc;
+    use futures::{FutureExt, StreamExt, stream};
 
     type Item = Result<SseEvent, SseError<&'static str>>;
 
@@ -528,6 +529,154 @@ mod tests {
             parser.push("data: 01234567\n\n");
             assert!(parser.next_event().unwrap().is_some());
         }
+    }
+
+    /// Cases of the browsers' own suite, web-platform-tests `eventsource/format-*`.
+    #[tokio::test]
+    async fn the_browser_conformance_cases() {
+        let long = "x".repeat(2048);
+        let comments =
+            format!("data:1\r:\0\n:\r\ndata:2\n:{long}\rdata:3\n:data:fail\r:{long}\ndata:4\n\n");
+        let cases: [(&str, &[&str]); 12] = [
+            (
+                "\u{feff}data:1\n\n\u{feff}data:2\n\ndata:3\n\n",
+                &["1", "3"],
+            ),
+            (
+                "\u{feff}\u{feff}data:1\n\ndata:2\n\ndata:3\n\n",
+                &["2", "3"],
+            ),
+            (&comments, &["1\n2\n3\n4"]),
+            ("retry:1000\ndata:test1\n\nid:test\ndata:test2", &["test1"]),
+            ("data:\n\ndata\ndata\n\ndata:test\n\n", &["", "\n", "test"]),
+            (
+                "data:\0\ndata:  2\rData:1\ndata\0:2\ndata:1\r\0data:4\nda-ta:3\rdata_5\ndata:3\rdata:\r\n data:32\ndata:4\n\n",
+                &["\0\n 2\n1\n3\n\n4"],
+            ),
+            ("data:\ttest\rdata: \ndata:test\n\n", &["\ttest\n\ntest"]),
+            ("data:test\r\ndata\ndata:test\r\n\r\n", &["test\n\ntest"]),
+            ("data:\0\n\n\n\n", &["\0"]),
+            (
+                "data:test\n data\ndata\nfoobar:xxx\njustsometext\n:thisisacommentyay\ndata:test\n\n",
+                &["test\n\ntest"],
+            ),
+            ("data:ok…\n\n", &["ok…"]),
+            ("event\n\n\r\r\n:\n\n", &[]),
+        ];
+        for (body, expected) in cases {
+            assert_eq!(data(body).await, expected, "{body:?}");
+        }
+        let names = events("event:test\ndata:x\n\ndata:x\n\nevent: \ndata:x\n\n").await;
+        let names: Vec<_> = names.into_iter().map(|e| e.event).collect();
+        assert_eq!(names, ["test", "message", "message"]);
+    }
+
+    /// A model's first words must not wait for its next ones.
+    #[tokio::test]
+    async fn an_event_is_delivered_while_the_body_is_still_open() {
+        let (body, chunks) = mpsc::unbounded::<Result<&'static str, &'static str>>();
+        let mut events = event_stream(chunks);
+        body.unbounded_send(Ok("data: a\n\ndata: b")).unwrap();
+        assert_eq!(events.next().await.unwrap().unwrap().data, "a");
+        assert!(events.next().now_or_never().is_none(), "b is not complete");
+
+        // A chunk that arrives later wakes the reader.
+        let reader = tokio::spawn(async move { (events.next().await, events.next().await) });
+        tokio::task::yield_now().await;
+        body.unbounded_send(Ok("\n\n")).unwrap();
+        drop(body);
+        let (event, end) = reader.await.unwrap();
+        assert_eq!(event.unwrap().unwrap().data, "b");
+        assert!(end.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_body_is_not_read_again_after_it_ended_or_failed() {
+        for last in [None, Some(Err("reset")), Some(Ok("\u{0}data\n"))] {
+            let mut reads = 0;
+            let fails = last.is_some_and(|last| last.is_err());
+            let body = stream::poll_fn(|_| {
+                reads += 1;
+                assert!(reads <= 2, "read after the end");
+                Poll::Ready(if reads == 1 { last } else { None })
+            });
+            let mut events = event_stream(body);
+            assert_eq!(events.next().await.is_some(), fails);
+            for _ in 0..3 {
+                assert!(events.next().await.is_none());
+            }
+        }
+    }
+
+    /// An image arrives as one line of many megabytes in small chunks. Work that
+    /// grows with the square of its size would take minutes here, not a moment.
+    #[test]
+    fn a_large_event_costs_no_more_than_its_size() {
+        const SIZE: usize = 8 * 1024 * 1024;
+        let started = std::time::Instant::now();
+        let mut parser = SseParser::default();
+        parser.push("data: ");
+        let chunk = Bytes::from(vec![b'x'; 64]);
+        for _ in 0..SIZE / chunk.len() {
+            parser.push(chunk.clone());
+            assert_eq!(parser.next_event(), Ok(None));
+        }
+        parser.push("\n\n");
+        assert_eq!(parser.next_event().unwrap().unwrap().data.len(), SIZE);
+
+        // The same for many small events in one chunk.
+        parser.push("data: x\n\n".repeat(200_000));
+        for _ in 0..200_000 {
+            assert!(parser.next_event().unwrap().is_some());
+        }
+        let took = started.elapsed();
+        assert!(took.as_secs() < 20, "took {took:?}");
+    }
+
+    #[test]
+    fn an_event_may_be_exactly_as_large_as_the_limit() {
+        // The line counts with its field name while it is being read.
+        let mut parser = SseParser::new(10);
+        parser.push("data: 0123\n\n");
+        assert_eq!(parser.next_event().unwrap().unwrap().data, "0123");
+        parser.push("data: 01234\n\n");
+        assert_eq!(
+            parser.next_event(),
+            Err(SseParseError::TooLarge { limit: 10 })
+        );
+        assert_eq!(DEFAULT_MAX_EVENT_BYTES, 134_217_728);
+    }
+
+    #[test]
+    fn errors_say_what_went_wrong_and_keep_their_cause() {
+        use std::error::Error;
+        let mut parser = SseParser::default();
+        parser.push(&b"data: \xFF\n"[..]);
+        let utf8 = parser.next_event().unwrap_err();
+        assert!(utf8.source().is_some_and(|cause| cause.is::<Utf8Error>()));
+        let parse = SseError::<std::io::Error>::Parse(utf8);
+        assert!(
+            parse
+                .to_string()
+                .starts_with("Parse error: the event stream is not UTF-8: ")
+        );
+        assert!(
+            parse
+                .source()
+                .is_some_and(|cause| cause.is::<SseParseError>())
+        );
+
+        let large = SseParseError::TooLarge { limit: 5 };
+        assert_eq!(large.to_string(), "one event exceeded the 5-byte limit");
+        assert!(large.source().is_none());
+
+        let transport = SseError::Transport(std::io::Error::other("reset"));
+        assert_eq!(transport.to_string(), "Transport error: reset");
+        assert!(
+            transport
+                .source()
+                .is_some_and(|cause| cause.is::<std::io::Error>())
+        );
     }
 
     /// Any bytes at all: no panic, and the same result however they arrive.

@@ -194,6 +194,10 @@ required-features = ["codex"]
 workspace = true
 
 [[test]]
+name = "split_stream_wire"
+required-features = ["openai", "anthropic", "gemini"]
+
+[[test]]
 name = "non_streaming_wire"
 required-features = ["openai", "anthropic", "gemini"]
 

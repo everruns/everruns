@@ -25,11 +25,12 @@ struct Received {
 async fn mock_agent(
     status: u16,
     content_type: &str,
-    body: String,
+    body: impl Into<Vec<u8>>,
 ) -> (String, oneshot::Receiver<Received>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/agent", listener.local_addr().unwrap());
     let content_type = content_type.to_owned();
+    let body = body.into();
     let (tx, rx) = oneshot::channel();
     tokio::spawn(async move {
         let (mut socket, _) = listener.accept().await.unwrap();
@@ -56,9 +57,10 @@ async fn mock_agent(
         }
         let request_body = serde_json::from_slice(&raw[body_start..body_start + length]).unwrap();
         let response = format!(
-            "HTTP/1.1 {status} X\r\ncontent-type: {content_type}\r\nconnection: close\r\n\r\n{body}"
+            "HTTP/1.1 {status} X\r\ncontent-type: {content_type}\r\nconnection: close\r\n\r\n"
         );
         socket.write_all(response.as_bytes()).await.unwrap();
+        socket.write_all(&body).await.unwrap();
         socket.shutdown().await.ok();
         let _ = tx.send(Received {
             head,
@@ -190,14 +192,14 @@ async fn stream_ending_inside_a_run_is_an_error() {
 
 #[tokio::test]
 async fn http_status_content_type_and_size_are_checked() {
-    let (url, _) = mock_agent(401, "application/json", r#"{"error":"nope"}"#.into()).await;
+    let (url, _) = mock_agent(401, "application/json", r#"{"error":"nope"}"#).await;
     let err = AgUiClient::new(url).run(&input()).await.unwrap_err();
     assert!(
         matches!(err, ClientError::Status { status: 401, .. }),
         "{err}"
     );
 
-    let (url, _) = mock_agent(200, "application/json", "{}".into()).await;
+    let (url, _) = mock_agent(200, "application/json", "{}").await;
     let err = AgUiClient::new(url).run(&input()).await.unwrap_err();
     assert!(matches!(err, ClientError::ContentType(_)), "{err}");
 
@@ -224,9 +226,18 @@ async fn a_last_event_without_its_blank_line_still_counts() {
         json!({"type": "RUN_STARTED", "threadId": "thread-1", "runId": "run-1"}),
         json!({"type": "RUN_FINISHED", "threadId": "thread-1", "runId": "run-1"}),
     ]);
-    let (url, _) = mock_agent(200, "text/event-stream", body.trim_end().into()).await;
+    let (url, _) = mock_agent(200, "text/event-stream", body.trim_end()).await;
     let stream = AgUiClient::new(url).run(&input()).await.unwrap();
     stream.into_result().await.unwrap();
+}
+
+/// A replaced character would pass as the agent's own words.
+#[tokio::test]
+async fn text_that_is_not_utf8_is_refused() {
+    let (url, _) = mock_agent(200, "text/event-stream", b"data: {\"a\":\"\xFF\"}\n\n").await;
+    let stream = AgUiClient::new(url).run(&input()).await.unwrap();
+    let err = stream.into_result().await.unwrap_err();
+    assert!(matches!(err, ClientError::InvalidUtf8(_)), "{err}");
 }
 
 /// A sample of the conformance corpus over real HTTP, so the SSE path and
