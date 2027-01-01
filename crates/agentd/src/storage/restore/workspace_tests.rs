@@ -176,3 +176,80 @@ async fn missing_or_corrupt_workspace_list_fails_before_advancing_replay() {
         assert!(state.sessions[&session].files.unloaded());
     }
 }
+
+/// Explicit offline-only qualification. No Node/executor is started, no write
+/// to the source, and only fixed aggregate metadata leaves the test.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn offline_verified_store_replays_without_starting_executors() {
+    let Some(parent) = std::env::var_os("EVERRUNS_OFFLINE_RECOVERY_ROOT") else {
+        return;
+    };
+    use std::os::unix::fs::MetadataExt;
+    let parent = PathBuf::from(parent).canonicalize().unwrap();
+    let m = std::fs::symlink_metadata(&parent).unwrap();
+    assert!(
+        m.is_dir() && m.mode() & 0o077 == 0,
+        "offline parent must be private"
+    );
+    let current = std::env::var("EVERRUNS_OFFLINE_RECOVERY_COHORT").as_deref() == Ok("current");
+    let root = if current {
+        let receipt: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(parent.join("current-primary-exact-view-receipt.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(receipt["complete"], true);
+        assert_eq!(
+            receipt["source_snapshot"],
+            "b73b965ebe07f1513051bf1bbce1e00a3663013a0170add650ad5c1225281ef4"
+        );
+        parent.join("legacy-current-exact-view")
+    } else {
+        let receipt: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(parent.join("full-restore-receipt.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            receipt["returncode"], 0,
+            "require completed backup byte verification"
+        );
+        parent.join("legacy-full")
+    };
+    let store = Store::open(url::Url::from_directory_path(root).unwrap().as_str()).unwrap();
+    let points = if std::env::var("EVERRUNS_OFFLINE_RECOVERY_POINTS").as_deref() == Ok("historical")
+    {
+        let mut copies = store.snapshot_copies(0).await.unwrap();
+        copies.sort_by_key(|c| c.clock_ms);
+        assert!(
+            (3..=1024).contains(&copies.len()),
+            "bounded archive selection required"
+        );
+        vec![
+            Some(copies[0].clock_ms + 15 * 60 * 1000),
+            Some(copies[copies.len() / 2].clock_ms + 15 * 60 * 1000),
+        ]
+    } else {
+        vec![None]
+    };
+    for at in points {
+        let restored = state_at(&store, 0, at).await.unwrap();
+        println!(
+            "{}",
+            serde_json::json!({
+                "kind":"offline-store-only-recovery",
+                "cohort_current":current,
+                "requested_at_ms":at,
+                "incarnation":restored.state.incarnation,
+                "last_index":restored.last,
+                "replayed":restored.replayed,
+                "sessions":restored.state.sessions.len(),
+                "partial_assemblies":restored.state.parts.len(),
+                "protocol":restored.state.active_protocol_version(),
+                "feed_custody_present":restored.state.feed.custody.is_some(),
+                "legacy_segment_references":restored.state.sessions.values().flat_map(|s| &s.segments).filter(|s| s.pack.is_none()).count(),
+                "packed_segment_references":restored.state.sessions.values().flat_map(|s| &s.segments).filter(|s| s.pack.is_some()).count(),
+                "executors_started":false,
+                "independent_tip_witness_available":false
+            })
+        );
+    }
+}

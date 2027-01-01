@@ -17,6 +17,9 @@ pub(super) fn schema(db: &sqlite::QueryConnection) -> anyhow::Result<()> {
 }
 pub(super) fn validate(db: &sqlite::QueryConnection) -> anyhow::Result<()> {
     db.prepare("SELECT shard,node,phase,stamp FROM actor_slots LIMIT 0")?;
+    if super::physical_domain::present(db)? {
+        db.prepare("SELECT domain,shard,node,phase,stamp FROM physical_actor_slots LIMIT 0")?;
+    }
     Ok(())
 }
 pub(super) fn stamp(file: &File) -> std::io::Result<[u8; 16]> {
@@ -30,20 +33,22 @@ impl Gate {
     pub(super) fn actor_slot_is_new(&self, node: u64) -> anyhow::Result<bool> {
         let (_, _, scope) = self.frame_identity()?;
         let shard = u32::from_le_bytes(scope[..4].try_into()?);
+        let (table, filter, domain) = self.actor_storage(3)?;
         Ok(self.db.query_row(
-            "SELECT NOT EXISTS(SELECT 1 FROM actor_slots WHERE shard=?1 AND node=?2 AND phase=1)",
-            params![shard, &node.to_le_bytes()],
+            &format!("SELECT NOT EXISTS(SELECT 1 FROM {table} WHERE shard=?1 AND node=?2 AND phase=1 AND {filter})"),
+            params![shard, &node.to_le_bytes(), domain],
             |row| row.get(0),
         )?)
     }
     pub(super) fn actor_file(&self, node: u64, path: &Path) -> anyhow::Result<File> {
         let (_, _, scope) = self.frame_identity()?;
         let shard = u32::from_le_bytes(scope[..4].try_into()?);
+        let (table, filter, domain) = self.actor_storage(3)?;
         let row: Option<(i64, Option<Vec<u8>>)> = self
             .db
             .query_row(
-                "SELECT phase,stamp FROM actor_slots WHERE shard=?1 AND node=?2",
-                params![shard, &node.to_le_bytes()],
+                &format!("SELECT phase,stamp FROM {table} WHERE shard=?1 AND node=?2 AND {filter}"),
+                params![shard, &node.to_le_bytes(), domain],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
@@ -58,10 +63,13 @@ impl Gate {
                     named.is_none(),
                     "unregistered native actor file; no implicit adoption"
                 );
-                self.db.execute(
-                    "INSERT INTO actor_slots VALUES(?1,?2,0,NULL)",
-                    params![shard, &node.to_le_bytes()],
-                )?;
+                let insert = if domain.is_some() {
+                    "INSERT INTO physical_actor_slots(domain,shard,node,phase,stamp) VALUES(?3,?1,?2,0,NULL)"
+                } else {
+                    "INSERT INTO actor_slots SELECT ?1,?2,0,NULL WHERE ?3 IS NULL"
+                };
+                self.db
+                    .execute(insert, params![shard, &node.to_le_bytes(), domain])?;
                 (0, None)
             }
             Some(row) => row,
@@ -120,8 +128,9 @@ impl Gate {
         } else {
             file.sync_all()?;
             parent.sync_all()?;
-            anyhow::ensure!(self.db.execute("UPDATE actor_slots SET phase=1,stamp=?3 WHERE shard=?1 AND node=?2 AND phase=0",
-                params![shard,&node.to_le_bytes(),&actual])?==1,"native actor reservation changed");
+            let (_, filter, _) = self.actor_storage(4)?;
+            anyhow::ensure!(self.db.execute(&format!("UPDATE {table} SET phase=1,stamp=?3 WHERE shard=?1 AND node=?2 AND phase=0 AND {filter}"),
+                params![shard,&node.to_le_bytes(),&actual,domain])?==1,"native actor reservation changed");
         }
         let named = std::fs::symlink_metadata(path)?;
         anyhow::ensure!(
@@ -136,10 +145,11 @@ impl Gate {
         shard: u32,
     ) -> anyhow::Result<BTreeMap<u64, Option<[u8; 16]>>> {
         self.identity()?;
-        let mut query = self
-            .db
-            .prepare("SELECT node,stamp FROM actor_slots WHERE shard=?1 ORDER BY node LIMIT ?2")?;
-        let mut rows = query.query(params![shard, i64::try_from(MAX_SLOTS + 1)?])?;
+        let (table, filter, domain) = self.actor_storage(3)?;
+        let mut query = self.db.prepare(&format!(
+            "SELECT node,stamp FROM {table} WHERE shard=?1 AND {filter} ORDER BY node LIMIT ?2"
+        ))?;
+        let mut rows = query.query(params![shard, i64::try_from(MAX_SLOTS + 1)?, domain])?;
         let mut slots = BTreeMap::new();
         while let Some(row) = rows.next()? {
             anyhow::ensure!(

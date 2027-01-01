@@ -15,12 +15,41 @@ use crate::state::{Assembly, ShardState};
 use crate::store::Store;
 use crate::types::Entry;
 
+/// A fixed operational class and numeric WAL position. Source/parser values
+/// never become diagnostics, and consumers need no duplicated string filter.
+#[derive(Debug)]
+pub struct SourceFailure {
+    index: u64,
+    class: &'static str,
+}
+impl SourceFailure {
+    pub fn index(&self) -> u64 {
+        self.index
+    }
+    pub fn class(&self) -> &'static str {
+        self.class
+    }
+}
+impl std::fmt::Display for SourceFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "retained applied source failed ({}) at_index={}",
+            self.class, self.index
+        )
+    }
+}
+impl std::error::Error for SourceFailure {}
+
 pub struct ReadBudget {
     pub replay: ReplayBudget,
     pub ranges: usize,
     pub rows: usize,
     pub wal_bytes: u64,
     pub snapshot_bytes: u64,
+    pub workspace_bytes: u64,
+    pub workspace_objects: usize,
+    pub workspace_object_bytes: u64,
 }
 
 pub struct RangeSeal {
@@ -41,6 +70,11 @@ pub struct Observed {
     pub last_index: u64,
     pub roots: Vec<EntryRoots>,
     pub ranges: Vec<RangeSeal>,
+    pub workspace_objects_read: usize,
+    pub workspace_bytes_read: u64,
+    pub base_protocol: u32,
+    pub last_protocol: Option<u32>,
+    pub manifest_pages_consumed: u32,
 }
 
 #[derive(Deserialize)]
@@ -136,6 +170,7 @@ async fn observe_inner(
         base.inc == tip.incarnation,
         "retained source incarnation or base differs"
     );
+    let page_budget = budget.replay.pages;
     let limit = budget.snapshot_bytes;
     let replay_budget = budget.replay;
     let (meta, prefix, base_sha256, base_roots, remaining) = store
@@ -238,6 +273,11 @@ async fn observe_inner(
         selected_end >= tip.last_index,
         "known retained WAL tail missing"
     );
+    let mut workspace = crate::restore::WorkspaceBudget {
+        objects: budget.workspace_objects,
+        bytes: budget.workspace_bytes,
+        max_object_bytes: budget.workspace_object_bytes,
+    };
     let mut seals = Vec::new();
     let mut last_read = base.index;
     for (first, last) in ranges {
@@ -277,24 +317,37 @@ async fn observe_inner(
         let input = tokio_util::io::StreamReader::new(Box::pin(input));
         let input = tokio_util::io::SyncIoBridge::new(input);
         let through = selected_end;
-        let (next, sha256, bytes) = tokio::task::spawn_blocking(move || {
+        let runtime = tokio::runtime::Handle::current();
+        let local = store.clone();
+        let (next, remaining_workspace, sha256, bytes) = tokio::task::spawn_blocking(move || {
             let mut next = replay;
+            let mut workspace = workspace;
+            let mut failure = None;
             let seed = Rows {
+                failure: &mut failure,
                 replay: &mut next,
                 first,
                 last,
                 after: last_read,
                 through,
+                workspace: &mut workspace,
+                store: &local,
+                runtime: &runtime,
             };
             let (_, sha256, bytes) = crate::restore_points::log_reader::read(
                 std::io::BufReader::with_capacity(64 << 10, input),
                 seed,
                 expected,
-            )?;
-            Ok::<_, anyhow::Error>((next, sha256, bytes))
+            )
+            .map_err(|error| match failure {
+                Some(failure) => anyhow::Error::new(failure),
+                None => error,
+            })?;
+            Ok::<_, anyhow::Error>((next, workspace, sha256, bytes))
         })
         .await??;
         replay = next;
+        workspace = remaining_workspace;
         budget.wal_bytes -= bytes;
         last_read = last;
         seals.push(RangeSeal {
@@ -304,6 +357,11 @@ async fn observe_inner(
             bytes,
         });
     }
+    let manifest_pages_consumed = page_budget - replay.budget.pages;
+    let last_protocol = replay
+        .applied
+        .as_ref()
+        .map(|state| state.active_protocol_version());
     Ok(Observed {
         base: base.clone(),
         base_sha256,
@@ -311,15 +369,24 @@ async fn observe_inner(
         last_index: selected_end,
         roots: replay.finish(selected_end)?,
         ranges: seals,
+        workspace_objects_read: budget.workspace_objects - workspace.objects,
+        workspace_bytes_read: budget.workspace_bytes - workspace.bytes,
+        base_protocol: active,
+        last_protocol,
+        manifest_pages_consumed,
     })
 }
 
 struct Rows<'a> {
+    failure: &'a mut Option<SourceFailure>,
     replay: &'a mut Replay,
     first: u64,
     last: u64,
     after: u64,
     through: u64,
+    workspace: &'a mut crate::restore::WorkspaceBudget,
+    store: &'a Store,
+    runtime: &'a tokio::runtime::Handle,
 }
 
 #[cfg(test)]
@@ -345,14 +412,70 @@ impl<'de> serde::de::Visitor<'de> for Rows<'_> {
                 return Err(A::Error::custom("retained WAL entry index differs"));
             }
             if index > self.after && index <= self.through {
-                self.replay
-                    .push(&entry)
-                    .map_err(|_| A::Error::custom("retained replay capture failed"))?;
+                self.runtime
+                    .block_on(
+                        self.replay
+                            .load_workspace(self.store, &entry, self.workspace),
+                    )
+                    .map_err(|error| {
+                        *self.failure = Some(SourceFailure {
+                            index,
+                            class: diagnostic_class(&error),
+                        });
+                        A::Error::custom("retained workspace prerequisite failed")
+                    })?;
+                self.replay.push(&entry).map_err(|error| {
+                    *self.failure = Some(SourceFailure {
+                        index,
+                        class: diagnostic_class(&error),
+                    });
+                    A::Error::custom("retained applied source capture failed")
+                })?;
             }
         }
         if input.next_element::<serde::de::IgnoredAny>()?.is_some() {
             return Err(A::Error::custom("long retained WAL range"));
         }
         Ok(())
+    }
+}
+
+/// Static operational classes only; never forward raw source values or paths.
+fn diagnostic_class(error: &anyhow::Error) -> &'static str {
+    let text = error.to_string();
+    if text.contains("(workspace_missing)") {
+        "workspace_missing"
+    } else if text.contains("(workspace_integrity)") {
+        "workspace_integrity"
+    } else if text.contains("(workspace_bound)") {
+        "workspace_bound"
+    } else if text.contains("(workspace_transport)") {
+        "workspace_transport"
+    } else if text.contains("(workspace_state_mismatch)") {
+        "workspace_state_mismatch"
+    } else if text == "applied assembly projection differs" {
+        "assembly_projection"
+    } else if text == "applied batch shape differs" {
+        "batch_shape"
+    } else if text.contains("manifest page") {
+        "manifest_pages"
+    } else if text.contains("legacy segment context") {
+        "legacy_context"
+    } else if text.contains("opaque") || text.contains("multipart") {
+        "opaque"
+    } else if text.contains("budget") || text.contains("bound") {
+        "budget"
+    } else if text.contains("unfinished") {
+        "unfinished"
+    } else if text.contains("workspace") {
+        "workspace"
+    } else if text.contains("assembly") {
+        "assembly"
+    } else if text.contains("protocol") {
+        "protocol"
+    } else if text.contains("gap") || text.contains("overlap") {
+        "continuity"
+    } else {
+        "verification"
     }
 }

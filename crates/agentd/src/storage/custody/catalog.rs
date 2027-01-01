@@ -10,11 +10,15 @@ use uuid::Uuid;
 mod actor_slots;
 mod actors;
 mod anchors;
+mod physical_domain;
 pub(crate) use actors::{CustodyOwner, CustodyToken};
+mod backup;
 mod bases;
 use anchors::Anchors;
+pub use backup::Receipt as BackupReceipt;
 mod batches;
 mod coverage;
+pub(in crate::storage::custody) use coverage::primary_witness as captured_primary_witness;
 mod dispatch_leases;
 pub(in crate::storage::custody) use dispatch_leases::ActiveDispatch;
 mod fences;
@@ -23,13 +27,20 @@ mod freezing;
 pub(super) use freezing::Frozen;
 use freezing::RecoveryOwner;
 pub(super) use rebuild::{PreparedRebuild, SeededRebuild};
+pub(in crate::storage::custody) use rebuild::{
+    verify_unstarted_legacy_cache, verify_unstarted_rebuild_cache,
+};
 mod closed;
+pub(in crate::storage::custody) use closed::captured_witness as captured_closed_witness;
+mod import_mode;
 mod indirect;
 mod objects;
 mod pins;
 mod profile;
+mod profile_version;
 mod rebuild;
 mod recovery_plan;
+mod reservations;
 mod scratch;
 mod selection;
 mod sources;
@@ -37,6 +48,7 @@ mod staging;
 mod streams;
 mod visibility;
 pub(super) use sources::WalPublication;
+pub(in crate::storage::custody) use visibility::Visibility;
 
 #[derive(Clone)]
 pub(super) struct Catalog {
@@ -88,6 +100,37 @@ pub(super) struct Intent {
 }
 
 impl Catalog {
+    pub(in crate::storage::custody) fn collection_lease(
+        &self,
+    ) -> anyhow::Result<Option<super::backup_guard::Lease>> {
+        let gate = self.gate()?;
+        let Some(expected) = gate.backup_stamp()? else {
+            return Ok(None);
+        };
+        let lease = super::backup_guard::Lease::open(&self.directory, false)?
+            .ok_or_else(|| anyhow::anyhow!("recorded native backup lease missing"))?;
+        anyhow::ensure!(
+            lease.stamp()? == expected,
+            "recorded native backup lease replaced"
+        );
+        Ok(Some(lease))
+    }
+    pub(in crate::storage::custody) fn backup_lease(
+        &self,
+    ) -> anyhow::Result<super::backup_guard::Lease> {
+        let gate = self.gate()?;
+        let expected = gate
+            .backup_stamp()?
+            .ok_or_else(|| anyhow::anyhow!("native metadata has no qualified backup contract"))?;
+        let lease = super::backup_guard::Lease::open(&self.directory, true)?
+            .ok_or_else(|| anyhow::anyhow!("native backup lease absent"))?;
+        anyhow::ensure!(
+            lease.stamp()? == expected,
+            "recorded native backup lease replaced"
+        );
+        Ok(lease)
+    }
+
     /// A catalogue from another native root cannot authorize this Store. This
     /// is an inode/device check, not lexical path equality or an S3 inference.
     pub(in crate::storage::custody) fn require_store(
@@ -124,7 +167,7 @@ impl Catalog {
             owner: None,
             frozen: None,
         };
-        for name in ["gate", "catalog.db"] {
+        for name in ["gate", "catalog.db", super::backup_guard::NAME] {
             OpenOptions::new()
                 .create_new(true)
                 .read(true)
@@ -168,6 +211,7 @@ impl Catalog {
                  assigned BLOB CHECK(assigned IS NULL OR length(assigned)=24),
                  PRIMARY KEY(intent,seq));",
         )?;
+        tx.execute_batch("CREATE TABLE backup_contract(version INTEGER PRIMARY KEY CHECK(version=1),stamp BLOB NOT NULL CHECK(length(stamp)=16));")?;
         sources::schema(&tx)?;
         fences::schema(&tx)?;
         bases::schema(&tx)?;
@@ -326,6 +370,7 @@ impl Gate {
         Ok(())
     }
     fn identity(&self) -> anyhow::Result<([u8; 16], i64)> {
+        physical_domain::current(self)?;
         if let Some(owner) = &self.owner {
             owner.check_owned()?;
             anyhow::ensure!(
@@ -440,6 +485,9 @@ impl Gate {
     /// without revalidating referents; completed roots transfer to selected WAL.
     pub(super) fn protected(&self, object: &str) -> anyhow::Result<bool> {
         self.identity()?;
+        if legacy_history::protected(&self.db, object)? {
+            return Ok(true);
+        }
         self.db
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM dependencies d JOIN intents i ON i.id=d.intent
@@ -534,3 +582,8 @@ impl Gate {
 
 #[cfg(test)]
 mod fixtures;
+
+pub(super) mod legacy_history;
+mod legacy_migration;
+
+mod historical_protocol;
