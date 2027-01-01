@@ -535,13 +535,20 @@ async fn local_tools_are_namespaced_and_only_supported_hosted_tools_are_sent() {
     let body: Value = server.received_requests().await.unwrap()[0]
         .body_json()
         .unwrap();
+    let namespace = body["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["type"] == "namespace")
+        .expect("local functions namespace");
+    assert_eq!(namespace["name"], "functions");
     assert!(
-        body["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|t| t["type"] == "namespace" && t["tools"][0]["name"] == "read_file")
+        namespace["description"]
+            .as_str()
+            .is_some_and(|s| !s.trim().is_empty())
     );
+    assert_eq!(namespace["tools"][0]["name"], "read_file");
+    assert_eq!(namespace["tools"][0]["description"], "Read a file");
     assert!(
         body["tools"]
             .as_array()
