@@ -75,8 +75,14 @@ impl OpenResponsesRequestExtension for PlanRequest {
                 }
             });
             if !local.is_empty() {
-                tools
-                    .push(serde_json::json!({"type":"namespace","name":"functions","tools":local}));
+                // The plan endpoint requires a description on the namespace
+                // itself, independently of each nested tool's description.
+                tools.push(serde_json::json!({
+                    "type": "namespace",
+                    "name": "functions",
+                    "description": "Tools provided by the client for local execution.",
+                    "tools": local,
+                }));
             }
         }
         Ok(())
