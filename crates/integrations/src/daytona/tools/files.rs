@@ -92,14 +92,18 @@ impl Tool for DaytonaReadFileTool {
             Ok(k) => k,
             Err(e) => return e,
         };
-        let state = match get_sandbox_state(context, sandbox_id).await {
+        let client =
+            super::super::client_test_override::daytona_client_from_context(api_key, context);
+        let state = match super::super::state::resolve_sandbox_for_use(context, &client, sandbox_id)
+            .await
+        {
             Ok(state) => state,
             Err(e) => return e,
         };
+        let sandbox_id = state.sandbox_id.as_str();
 
-        let client = DaytonaClient::new(api_key);
-
-        match client.file_download(sandbox_id, path).await {
+        let remote_path = client.file_path(sandbox_id, &state.workspace_path, path);
+        match client.file_download(sandbox_id, &remote_path).await {
             Ok(bytes) => {
                 if let Err(e) = touch_sandbox_lease(context, &state, None).await {
                     return e;
@@ -211,15 +215,22 @@ impl Tool for DaytonaWriteFileTool {
             Ok(k) => k,
             Err(e) => return e,
         };
-        let state = match get_sandbox_state(context, sandbox_id).await {
+        let client =
+            super::super::client_test_override::daytona_client_from_context(api_key, context);
+        let state = match super::super::state::resolve_sandbox_for_use(context, &client, sandbox_id)
+            .await
+        {
             Ok(state) => state,
             Err(e) => return e,
         };
-
-        let client = DaytonaClient::new(api_key);
+        let sandbox_id = state.sandbox_id.as_str();
 
         match client
-            .file_upload(sandbox_id, path, content.as_bytes())
+            .file_upload(
+                sandbox_id,
+                &client.file_path(sandbox_id, &state.workspace_path, path),
+                content.as_bytes(),
+            )
             .await
         {
             Ok(()) => {
@@ -323,10 +334,15 @@ impl Tool for DaytonaDownloadWorkspaceTool {
             Ok(k) => k,
             Err(e) => return e,
         };
-        let state = match get_sandbox_state(context, sandbox_id).await {
+        let client =
+            super::super::client_test_override::daytona_client_from_context(api_key, context);
+        let state = match super::super::state::resolve_sandbox_for_use(context, &client, sandbox_id)
+            .await
+        {
             Ok(s) => s,
             Err(e) => return e,
         };
+        let sandbox_id = state.sandbox_id.as_str();
 
         let file_store = match context.file_store.as_ref() {
             Some(fs) => fs,
@@ -349,8 +365,6 @@ impl Tool for DaytonaDownloadWorkspaceTool {
         // The session_file_system capability strips /workspace/ from all paths, so
         // files stored here must use the same normalized form to be discoverable.
         let session_root = normalize_session_path(session_root_raw);
-
-        let client = DaytonaClient::new(api_key);
 
         // Recursively list and download files
         let mut downloaded = 0u64;

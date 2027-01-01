@@ -59,8 +59,8 @@ fn snapshot_for_size(size: &str) -> Result<&'static str, String> {
         "medium" => Ok("daytona-medium"),
         "large" => Ok("daytona-large"),
         _ => Err(
-            "Invalid 'size': must be one of: small (1 vCPU, 1 GiB RAM, 3 GiB disk), \
-             medium (2 vCPU, 4 GiB RAM, 8 GiB disk), \
+            "Invalid 'size': must be one of: small (1 vCPU, 1 GiB RAM, 10 GiB disk), \
+             medium (2 vCPU, 4 GiB RAM, 10 GiB disk), \
              large (4 vCPU, 8 GiB RAM, 10 GiB disk)"
                 .to_string(),
         ),

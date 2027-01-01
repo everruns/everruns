@@ -105,12 +105,15 @@ impl Tool for DaytonaExecTool {
             Ok(k) => k,
             Err(e) => return e,
         };
-        let state = match get_sandbox_state(context, sandbox_id).await {
+        let client =
+            super::super::client_test_override::daytona_client_from_context(api_key, context);
+        let state = match super::super::state::resolve_sandbox_for_use(context, &client, sandbox_id)
+            .await
+        {
             Ok(state) => state,
             Err(e) => return e,
         };
-
-        let client = DaytonaClient::new(api_key);
+        let sandbox_id = state.sandbox_id.as_str();
 
         debug!("Executing in sandbox {sandbox_id}: {command}");
 
@@ -224,7 +227,7 @@ impl Tool for DaytonaApiCallTool {
          Routes automatically: paths starting with /toolbox/{sandbox_id}/... go to the \
          Toolbox API; all other paths go to the Management API. \
          Authentication headers are injected automatically — do NOT specify headers. \
-         The full Daytona OpenAPI spec is available at /daytona/openapi.yaml in the \
+         V2 routes are described at /daytona/v2-api.md; the legacy OpenAPI spec is at /daytona/openapi.yaml in the \
          session filesystem — read it to discover available endpoints, parameters, \
          and schemas. \
          For sandbox lifecycle (create/exec/files), prefer the dedicated daytona_* tools \
@@ -243,7 +246,7 @@ impl Tool for DaytonaApiCallTool {
                 },
                 "path": {
                     "type": "string",
-                    "description": "API path. Management API: /sandbox, /sandbox/{id}, etc. Toolbox API: /toolbox/{sandbox_id}/files, /toolbox/{sandbox_id}/process/execute, etc."
+                    "description": "API path. V2 management: /sandboxes, /sandboxes/{id}, /images; legacy: /sandbox/{id}. Toolbox: /toolbox/{sandbox_id}/files, /toolbox/{sandbox_id}/processes."
                 },
                 "body": {
                     "description": "JSON request body (optional, for POST/PUT/PATCH). Usually an object, but arrays are also accepted for endpoints that require them."
@@ -291,6 +294,12 @@ impl Tool for DaytonaApiCallTool {
 
         // Normalize path: ensure leading /, strip trailing /, strip query string
         let path = Self::normalize_api_path(&path);
+        if path
+            .split('/')
+            .any(|segment| matches!(segment, "." | "..") || segment.contains(['\\', '%']))
+        {
+            return ToolExecutionResult::tool_error("Invalid Daytona API path");
+        }
 
         let sandbox_scope = match Self::enforce_session_scope(context, &method_str, &path).await {
             Ok(scope) => scope,
@@ -298,7 +307,10 @@ impl Tool for DaytonaApiCallTool {
         };
 
         if method_str == "GET"
-            && path == "/sandbox"
+            && matches!(
+                path.as_str(),
+                "/sandbox" | "/sandboxes" | "/sandboxes/search"
+            )
             && sandbox_scope.as_ref().is_some_and(HashSet::is_empty)
         {
             return ToolExecutionResult::success(json!([]));
@@ -331,6 +343,23 @@ impl Tool for DaytonaApiCallTool {
 
         let client =
             super::super::client_test_override::daytona_client_from_context(api_key, context);
+        if client.prefers_v2() {
+            // New sandboxes must go through the dedicated, scoped v2 creation
+            // path; raw creation/fork/import could attach another Session's
+            // volume or bypass its required egress and lease registration.
+            if (method_str == "POST" && matches!(path.as_str(), "/sandbox" | "/sandboxes"))
+                || path.starts_with("/migration/")
+                || (method_str != "GET" && path.starts_with("/images"))
+                || (path.starts_with("/sandboxes/")
+                    && method_str != "GET"
+                    && !matches!(path.rsplit('/').next(), Some("start" | "stop" | "restart"))
+                    && !(method_str == "DELETE" && path.split('/').count() == 3))
+            {
+                return ToolExecutionResult::tool_error(
+                    "Use dedicated Daytona sandbox tools for this resource-changing operation",
+                );
+            }
+        }
         match client.api_call(method, &path, body).await {
             Ok(response) => {
                 let response = if let Some(owned_ids) = sandbox_scope.as_ref() {
@@ -363,11 +392,13 @@ impl DaytonaApiCallTool {
     }
 
     pub(super) fn scoped_sandbox_path(path: &str) -> Option<ScopedSandboxPath<'_>> {
-        if path == "/sandbox" {
+        if matches!(path, "/sandbox" | "/sandboxes" | "/sandboxes/search") {
             return Some(ScopedSandboxPath::SandboxCollection);
         }
 
-        if let Some(rest) = path.strip_prefix("/sandbox/")
+        if let Some(rest) = path
+            .strip_prefix("/sandbox/")
+            .or_else(|| path.strip_prefix("/sandboxes/"))
             && let Some(sandbox_id) = rest.split('/').next()
             && !sandbox_id.is_empty()
         {
@@ -419,6 +450,18 @@ impl DaytonaApiCallTool {
                     })
                     .collect(),
             ),
+            Value::Object(mut page) => {
+                for key in ["items", "sandboxes"] {
+                    if let Some(items) = page.remove(key) {
+                        let filtered = Self::filter_owned_sandboxes(items, owned_ids);
+                        page.insert(key.to_string(), filtered);
+                    }
+                }
+                // Global totals disclose other sessions' sandbox counts.
+                page.remove("total");
+                page.remove("total_relation");
+                Value::Object(page)
+            }
             other => other,
         }
     }
@@ -525,6 +568,7 @@ impl DaytonaApiCallTool {
         if method == "DELETE"
             && let Some(sandbox_id) = path
                 .strip_prefix("/sandbox/")
+                .or_else(|| path.strip_prefix("/sandboxes/"))
                 .filter(|rest| !rest.contains('/'))
         {
             if let Err(e) = delete_sandbox_state(context, sandbox_id).await {

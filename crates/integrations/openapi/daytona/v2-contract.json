@@ -1,0 +1,308 @@
+{
+  "management": {
+    "operations": [
+      {
+        "path": "/sandboxes",
+        "method": "post"
+      },
+      {
+        "path": "/sandboxes/{sandbox_id}",
+        "method": "get"
+      },
+      {
+        "path": "/sandboxes/{sandbox_id}",
+        "method": "delete"
+      },
+      {
+        "path": "/sandboxes/search",
+        "method": "get"
+      },
+      {
+        "path": "/sandboxes/{sandbox_id}/start",
+        "method": "post"
+      },
+      {
+        "path": "/sandboxes/{sandbox_id}/stop",
+        "method": "post"
+      },
+      {
+        "path": "/sandboxes/{sandbox_id}/fork",
+        "method": "post"
+      },
+      {
+        "path": "/sandboxes/{sandbox_id}/labels",
+        "method": "put"
+      },
+      {
+        "path": "/sandboxes/{sandbox_id}/lifecycle-policy",
+        "method": "patch"
+      },
+      {
+        "path": "/sandboxes/{sandbox_id}/network-policy",
+        "method": "get"
+      },
+      {
+        "path": "/sandboxes/{sandbox_id}/network-policy",
+        "method": "put"
+      },
+      {
+        "path": "/sandboxes/{sandbox_id}/images",
+        "method": "post"
+      },
+      {
+        "path": "/images/search",
+        "method": "get"
+      },
+      {
+        "path": "/images/{id}",
+        "method": "get"
+      },
+      {
+        "path": "/images/{id}",
+        "method": "delete"
+      },
+      {
+        "path": "/volumes",
+        "method": "post"
+      },
+      {
+        "path": "/volumes/search",
+        "method": "get"
+      },
+      {
+        "path": "/volumes/{id}",
+        "method": "get"
+      },
+      {
+        "path": "/migration/v0/sandboxes",
+        "method": "get"
+      },
+      {
+        "path": "/migration/v0/sandboxes/{v0_id}/import",
+        "method": "post"
+      }
+    ],
+    "fields": {
+      "CreateSandboxRequest": [
+        "name",
+        "image",
+        "persistent",
+        "cpu",
+        "cores_max",
+        "memory_mib",
+        "memory_max_mib",
+        "disk_mib",
+        "disk_max_mib",
+        "labels",
+        "env",
+        "lifecycle_policy",
+        "network_policy",
+        "volumes",
+        "desktop",
+        "idempotency_key",
+        "create_timeout_seconds",
+        "wait_seconds"
+      ],
+      "Sandbox": [
+        "id",
+        "name",
+        "status",
+        "toolbox_proxy_url",
+        "labels",
+        "imported_from",
+        "image_ref"
+      ],
+      "Volume": [
+        "id",
+        "name",
+        "status",
+        "type",
+        "imported_from"
+      ],
+      "ImportedFrom": [
+        "platform",
+        "id"
+      ],
+      "VolumeMount": [
+        "volume",
+        "mount_path",
+        "subpath",
+        "read_only"
+      ],
+      "VolumeSearchPage": [
+        "volumes",
+        "next_cursor"
+      ],
+      "SandboxSearchPage": [
+        "sandboxes",
+        "next_cursor"
+      ],
+      "NetworkPolicy": [
+        "desired",
+        "applied",
+        "desired_revision",
+        "applied_revision",
+        "status"
+      ],
+      "SetSandboxNetworkPolicyRequest": [
+        "block_all",
+        "allow_domains",
+        "allow_cidrs"
+      ],
+      "Image": [
+        "id",
+        "name",
+        "status",
+        "class"
+      ],
+      "ImageSearchPage": [
+        "images",
+        "next_cursor"
+      ]
+    }
+  },
+  "toolbox": {
+    "operations": [
+      {
+        "path": "/processes",
+        "method": "post"
+      },
+      {
+        "path": "/processes/{id}",
+        "method": "get"
+      },
+      {
+        "path": "/processes/{id}/logs",
+        "method": "get"
+      },
+      {
+        "path": "/files",
+        "method": "get"
+      },
+      {
+        "path": "/files",
+        "method": "delete"
+      },
+      {
+        "path": "/files/download",
+        "method": "get"
+      },
+      {
+        "path": "/files/upload",
+        "method": "post"
+      },
+      {
+        "path": "/files/folder",
+        "method": "post"
+      },
+      {
+        "path": "/computeruse/status",
+        "method": "get"
+      },
+      {
+        "path": "/computeruse/start",
+        "method": "post"
+      },
+      {
+        "path": "/computeruse/display/info",
+        "method": "get"
+      },
+      {
+        "path": "/computeruse/mouse/click",
+        "method": "post"
+      },
+      {
+        "path": "/computeruse/mouse/drag",
+        "method": "post"
+      },
+      {
+        "path": "/computeruse/mouse/move",
+        "method": "post"
+      },
+      {
+        "path": "/computeruse/mouse/scroll",
+        "method": "post"
+      },
+      {
+        "path": "/computeruse/mouse/position",
+        "method": "get"
+      },
+      {
+        "path": "/computeruse/keyboard/key",
+        "method": "post"
+      },
+      {
+        "path": "/computeruse/keyboard/down",
+        "method": "post"
+      },
+      {
+        "path": "/computeruse/keyboard/up",
+        "method": "post"
+      },
+      {
+        "path": "/computeruse/keyboard/type",
+        "method": "post"
+      },
+      {
+        "path": "/computeruse/screenshot",
+        "method": "get"
+      },
+      {
+        "path": "/computeruse/screenshot/region",
+        "method": "get"
+      },
+      {
+        "path": "/computeruse/recordings",
+        "method": "get"
+      },
+      {
+        "path": "/computeruse/recordings/start",
+        "method": "post"
+      },
+      {
+        "path": "/computeruse/recordings/stop",
+        "method": "post"
+      },
+      {
+        "path": "/computeruse/recordings/{id}",
+        "method": "delete"
+      },
+      {
+        "path": "/computeruse/recordings/{id}",
+        "method": "get"
+      },
+      {
+        "path": "/computeruse/recordings/{id}/download",
+        "method": "get"
+      }
+    ],
+    "fields": {
+      "ProcessRecord": [
+        "id",
+        "exitCode"
+      ],
+      "CreateProcessRequest": [
+        "kind",
+        "shellCommand",
+        "timeoutMs",
+        "keepLogs"
+      ],
+      "ProcessLogsResponse": [
+        "frames",
+        "nextCursor",
+        "eof",
+        "truncatedHead"
+      ],
+      "LogFrameDto": [
+        "channel",
+        "cursor",
+        "data"
+      ],
+      "FileInfo": [
+        "name",
+        "isDir",
+        "size"
+      ]
+    }
+  }
+}

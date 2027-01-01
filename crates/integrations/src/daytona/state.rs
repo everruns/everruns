@@ -157,8 +157,6 @@ pub async fn get_sandbox_state(
     context: &ToolContext,
     sandbox_id: &str,
 ) -> Result<SandboxState, ToolExecutionResult> {
-    verify_owned_external_resource_if_available(context, "daytona", "sandbox", sandbox_id).await?;
-
     let storage = context
         .storage_store
         .as_ref()
@@ -171,17 +169,92 @@ pub async fn get_sandbox_state(
         .map_err(|e| {
             error!(error = %e.with_causes(), "Failed to read sandbox state");
             ToolExecutionResult::internal_error_msg(format!("Failed to read sandbox state: {e}"))
-        })?
-        .ok_or_else(|| {
-            ToolExecutionResult::tool_error(format!(
-                "Sandbox '{sandbox_id}' not found. Create one first with daytona_create_sandbox."
-            ))
         })?;
+    let Some(json_str) = json_str else {
+        verify_owned_external_resource_if_available(context, "daytona", "sandbox", sandbox_id)
+            .await?;
+        return Err(ToolExecutionResult::tool_error(format!(
+            "Sandbox '{sandbox_id}' not found. Create one first with daytona_create_sandbox."
+        )));
+    };
 
-    serde_json::from_str(&json_str).map_err(|e| {
+    let state: SandboxState = serde_json::from_str(&json_str).map_err(|e| {
         error!(error = %e.with_causes(), "Corrupt sandbox state for {sandbox_id}");
         ToolExecutionResult::internal_error_msg(format!("Corrupt sandbox state: {e}"))
-    })
+    })?;
+    // A migrated logical alias points at the new physical resource, which
+    // still must pass the host's ownership check. Never trust an alias alone.
+    verify_owned_external_resource_if_available(context, "daytona", "sandbox", &state.sandbox_id)
+        .await?;
+    Ok(state)
+}
+
+pub(super) async fn resolve_sandbox_for_use(
+    context: &ToolContext,
+    client: &super::client::DaytonaClient,
+    sandbox_id: &str,
+) -> Result<SandboxState, ToolExecutionResult> {
+    let mut state = get_sandbox_state(context, sandbox_id).await?;
+    if !client.prefers_v2() || !super::v2::is_legacy_id(&state.sandbox_id) {
+        return Ok(state);
+    }
+    let legacy = state.sandbox_id.clone();
+    let archived_or_missing = match client.get_sandbox(&legacy).await {
+        Ok(info) => matches!(info.state.as_str(), "archived" | "destroyed" | "destroying"),
+        Err(error) if error.contains("404 Not Found") || error.contains("410 Gone") => true,
+        Err(error) => return Err(ToolExecutionResult::tool_error(error)),
+    };
+    if !archived_or_missing {
+        return Ok(state);
+    }
+    let labels = context
+        .resource_labels()
+        .await
+        .into_iter()
+        .filter_map(|(key, value)| value.as_str().map(|v| (key, v.to_owned())))
+        .collect();
+    let receipt_name = format!("daytona-v0-import:{legacy}");
+    let receipt = context.get_provider_secret(&receipt_name).await?;
+    let imported = client
+        .v2()
+        .map_err(ToolExecutionResult::tool_error)?
+        .import_archived(&legacy, &labels, receipt.as_deref())
+        .await
+        .map_err(ToolExecutionResult::tool_error)?
+        .ok_or_else(|| {
+            ToolExecutionResult::tool_error(
+                "Legacy Daytona sandbox is unavailable and has no importable archived backup",
+            )
+        })?;
+    context
+        .set_provider_secret(&receipt_name, &imported.id)
+        .await?;
+    client
+        .wait_for_ready(&imported.id)
+        .await
+        .map_err(ToolExecutionResult::tool_error)?;
+    super::network::apply_to_running(
+        client,
+        &imported.id,
+        &super::network::tool_egress_rules(context)?,
+    )
+    .await?;
+    state.sandbox_id = imported.id;
+    touch_sandbox_lease(context, &state, Some(imported.name)).await?;
+    save_sandbox_state(context, &state).await?;
+    let storage = context.storage_store.as_ref().ok_or_else(|| {
+        ToolExecutionResult::internal_error_msg("Storage not available for Daytona migration alias")
+    })?;
+    let alias = serde_json::to_string(&state).map_err(ToolExecutionResult::internal_error)?;
+    storage
+        .set_secret(
+            context.session_id,
+            &format!("{DAYTONA_SANDBOX_SECRET_PREFIX}{legacy}"),
+            &alias,
+        )
+        .await
+        .map_err(ToolExecutionResult::internal_error)?;
+    Ok(state)
 }
 
 pub async fn save_sandbox_state(
@@ -244,10 +317,12 @@ pub async fn list_sandbox_states(
         })?;
 
     let mut states = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for secret_info in secrets {
         if let Some(sandbox_id) = secret_info.name.strip_prefix(DAYTONA_SANDBOX_SECRET_PREFIX) {
             match get_sandbox_state(context, sandbox_id).await {
-                Ok(state) => states.push(state),
+                Ok(state) if seen.insert(state.sandbox_id.clone()) => states.push(state),
+                Ok(_) => {}
                 Err(_) => {
                     warn!(sandbox_id = %sandbox_id, "Skipping corrupt sandbox state");
                 }

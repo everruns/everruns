@@ -1,7 +1,7 @@
 // Daytona Connection Provider
 //
 // Decision: API-key-based connection (not OAuth). User enters key from Daytona dashboard.
-// Decision: Validate key by calling GET /sandbox — 200 means valid, 401 means invalid.
+// Decision: Validate key by calling GET /sandboxes/search — 200 means valid, 401 means invalid.
 // Decision: All Daytona-specific connection config (form schema, instructions, validation)
 //   lives in this crate, not in the server crate.
 
@@ -10,7 +10,7 @@ use everruns_contracts::connector::{
     Connector, ConnectorFormSchema, ConnectorType, ConnectorValidation, FormField,
 };
 
-use crate::daytona::DAYTONA_API_BASE;
+use crate::daytona::v2::API_BASE;
 
 pub struct DaytonaConnector;
 
@@ -47,7 +47,7 @@ impl Connector for DaytonaConnector {
                     .with_placeholder("your-daytona-api-key"),
             ],
             instructions_markdown: "\
-1. Go to [Daytona Dashboard](https://app.daytona.io)\n\
+1. Go to [Daytona Dashboard](https://app.daytona.com)\n\
 2. Navigate to **API Keys** in your account settings\n\
 3. Click **Create New API Key**\n\
 4. Copy the key and paste it below"
@@ -57,12 +57,13 @@ impl Connector for DaytonaConnector {
 
     async fn validate(&self, credential: &str) -> Result<ConnectorValidation, String> {
         let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(std::time::Duration::from_secs(10))
             .read_timeout(std::time::Duration::from_secs(60))
             .build()
             .unwrap_or_default();
         let response = client
-            .get(format!("{DAYTONA_API_BASE}/sandbox"))
+            .get(format!("{API_BASE}/sandboxes/search?limit=1"))
             .bearer_auth(credential)
             .send()
             .await

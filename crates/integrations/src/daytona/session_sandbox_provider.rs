@@ -28,6 +28,11 @@ use crate::daytona::state::{
 };
 use crate::daytona::{DAYTONA_WORKSPACE_PATH, EXEC_TIMEOUT_MS, LEASE_HEARTBEAT_INTERVAL};
 
+#[path = "migration.rs"]
+mod migration;
+#[path = "recovery_storage.rs"]
+mod recovery_storage;
+use recovery_storage::{checkpoint_workspace, clear_recovery_storage, restore_workspace};
 #[path = "sandbox_fork.rs"]
 mod sandbox_fork;
 
@@ -61,7 +66,10 @@ struct DaytonaRecoverySettings {
 }
 
 fn is_not_found(err: &str) -> bool {
-    err.contains("404 Not Found") || err.contains("(404)") || err.contains("statusCode\":404")
+    err.contains("404 Not Found")
+        || err.contains("(404)")
+        || err.contains("statusCode\":404")
+        || err.contains("410 Gone")
 }
 
 fn is_conflict(err: &str) -> bool {
@@ -224,7 +232,31 @@ async fn resolve_recovery_binding(
     context: &dyn SessionSandboxContext,
     settings: DaytonaRecoverySettings,
 ) -> Result<DaytonaRecoveryBinding, ToolExecutionResult> {
-    let volume = if let Some(volume_id) = &settings.volume_id {
+    let volume = if client.prefers_v2() {
+        let v2 = client.v2().map_err(ToolExecutionResult::tool_error)?;
+        let volume = match settings.volume_id.as_deref() {
+            Some(id) if super::v2::is_volume_id(id) => v2.volume(id).await,
+            _ => {
+                let name = format!("{}-v2", settings.volume_name);
+                match v2.volume_by_name(&name).await {
+                    Ok(volume) => Ok(volume),
+                    Err(error) if is_not_found(&error) => match v2.create_bucket(&name).await {
+                        Ok(volume) => Ok(volume),
+                        Err(error) if is_conflict(&error) => v2.volume_by_name(&name).await,
+                        Err(error) => Err(error),
+                    },
+                    Err(error) => Err(error),
+                }
+            }
+        }
+        .map_err(ToolExecutionResult::tool_error)?;
+        if !volume.is_independent_ready_bucket() {
+            return Err(ToolExecutionResult::tool_error(
+                "Daytona v2 recovery requires an independent ready bucket, not an imported legacy volume",
+            ));
+        }
+        volume.info()
+    } else if let Some(volume_id) = &settings.volume_id {
         client
             .get_volume(volume_id)
             .await
@@ -414,142 +446,11 @@ async fn run_sandbox_maintenance_command(
     )))
 }
 
-async fn checkpoint_workspace(
-    client: &DaytonaClient,
-    sandbox_id: &str,
-    workspace_path: &str,
-    recovery: &DaytonaRecoveryBinding,
-) -> Result<String, ToolExecutionResult> {
-    let timestamp = chrono::Utc::now()
-        .timestamp_nanos_opt()
-        .unwrap_or_else(|| chrono::Utc::now().timestamp_micros() * 1_000);
-    let revision = format!("rev-{timestamp}");
-    let command = format!(
-        r#"set -eu
-mount={mount}
-workspace={workspace}
-revision={revision}
-protected_revision={protected_revision}
-revision_dir="$mount/revisions/$revision"
-mkdir -p -- "$revision_dir"
-tar --exclude='./node_modules' --exclude='*/node_modules' \
-    --exclude='./target' --exclude='*/target' \
-    --exclude='./.venv' --exclude='*/.venv' \
-    --exclude='./.cache' --exclude='*/.cache' \
-    -czf "$revision_dir/workspace.tar.gz" -C "$workspace" .
-(cd "$revision_dir" && sha256sum workspace.tar.gz > workspace.tar.gz.sha256)
-printf '%s\n' "$revision" > "$revision_dir/COMPLETE"
-# Daytona Volume's FUSE layer does not implement rename. HEAD is only a
-# convenience marker; persisted provider state remains authoritative.
-printf '%s\n' "$revision" > "$mount/HEAD"
-kept=0
-for candidate in $(ls -1 "$mount/revisions" | sort -r); do
-    kept=$((kept + 1))
-    if [ "$kept" -gt {retained} ] && [ "$candidate" != "$protected_revision" ]; then
-        rm -rf -- "$mount/revisions/$candidate"
-    fi
-done"#,
-        mount = shell_escape(&recovery.mount_path),
-        workspace = shell_escape(workspace_path),
-        revision = shell_escape(&revision),
-        protected_revision = shell_escape(recovery.head_revision.as_deref().unwrap_or("")),
-        retained = recovery.retained_revisions,
-    );
-    run_sandbox_maintenance_command(client, sandbox_id, &command, "checkpoint the workspace")
-        .await?;
-    Ok(revision)
-}
-
-async fn restore_workspace(
-    client: &DaytonaClient,
-    sandbox_id: &str,
-    workspace_path: &str,
-    recovery: &DaytonaRecoveryBinding,
-) -> Result<(), ToolExecutionResult> {
-    let Some(revision) = recovery.head_revision.as_deref() else {
-        let command = format!(
-            r#"set -eu
-workspace={workspace}
-mkdir -p -- "$workspace"
-find "$workspace" -mindepth 1 -maxdepth 1 -exec rm -rf -- {{}} +"#,
-            workspace = shell_escape(workspace_path),
-        );
-        return run_sandbox_maintenance_command(
-            client,
-            sandbox_id,
-            &command,
-            "restore the empty workspace",
-        )
-        .await;
-    };
-    let verify_command = format!(
-        r#"set -eu
-mount={mount}
-revision={revision}
-case "$revision" in
-    rev-[0-9]*) ;;
-    *) echo "Invalid recovery revision: $revision" >&2; exit 72 ;;
-esac
-revision_dir="$mount/revisions/$revision"
-test -f "$revision_dir/COMPLETE"
-test -f "$revision_dir/workspace.tar.gz"
-(cd "$revision_dir" && sha256sum -c workspace.tar.gz.sha256)"#,
-        mount = shell_escape(&recovery.mount_path),
-        revision = shell_escape(revision),
-    );
-    run_sandbox_maintenance_command(
-        client,
-        sandbox_id,
-        &verify_command,
-        "verify the recovery revision",
-    )
-    .await?;
-
-    let restore_command = format!(
-        r#"set -eu
-mount={mount}
-workspace={workspace}
-revision={revision}
-revision_dir="$mount/revisions/$revision"
-mkdir -p -- "$workspace"
-find "$workspace" -mindepth 1 -maxdepth 1 -exec rm -rf -- {{}} +
-tar -xzf "$revision_dir/workspace.tar.gz" -C "$workspace""#,
-        mount = shell_escape(&recovery.mount_path),
-        workspace = shell_escape(workspace_path),
-        revision = shell_escape(revision),
-    );
-    run_sandbox_maintenance_command(
-        client,
-        sandbox_id,
-        &restore_command,
-        "restore the workspace",
-    )
-    .await
-}
-
-async fn clear_recovery_storage(
-    client: &DaytonaClient,
-    sandbox_id: &str,
-    recovery: &DaytonaRecoveryBinding,
-) -> Result<(), ToolExecutionResult> {
-    let command = format!(
-        r#"set -eu
-mount={mount}
-find "$mount" -mindepth 1 -maxdepth 1 -exec rm -rf -- {{}} +"#,
-        mount = shell_escape(&recovery.mount_path),
-    );
-    run_sandbox_maintenance_command(client, sandbox_id, &command, "clear recovery storage").await
-}
-
-async fn create_daytona_instance(
-    client: &DaytonaClient,
+async fn configured_create_body(
     context: &dyn SessionSandboxContext,
     config: &SessionSandboxConfig,
-    requested_name: &str,
-    recovery: Option<DaytonaRecoveryBinding>,
-    restore: bool,
-) -> Result<SessionSandboxInstance, ToolExecutionResult> {
-    let workspace_path = workspace_path(config);
+    recovery: Option<&DaytonaRecoveryBinding>,
+) -> Result<super::api::management::types::CreateSandbox, ToolExecutionResult> {
     let mut create_body = create_body(&sandbox_labels(context).await, auto_stop_minutes(config)?);
     match desktop_display(config) {
         // Daytona's default image is the one that ships the desktop; its size
@@ -577,7 +478,7 @@ async fn create_daytona_instance(
         None => create_body.snapshot = Some(snapshot_name(config)?),
     }
     network::apply_to_create(&mut create_body, &network::egress_rules(context, config)?);
-    if let Some(recovery) = &recovery {
+    if let Some(recovery) = recovery {
         create_body.volumes = vec![SandboxVolume {
             volume_id: Some(recovery.volume_id.clone()),
             mount_path: Some(recovery.mount_path.clone()),
@@ -585,21 +486,38 @@ async fn create_daytona_instance(
         }];
     }
 
+    Ok(create_body)
+}
+
+async fn create_daytona_instance(
+    client: &DaytonaClient,
+    context: &dyn SessionSandboxContext,
+    config: &SessionSandboxConfig,
+    requested_name: &str,
+    recovery: Option<DaytonaRecoveryBinding>,
+    restore: bool,
+) -> Result<SessionSandboxInstance, ToolExecutionResult> {
+    let workspace_path = workspace_path(config);
+    let create_body = configured_create_body(context, config, recovery.as_ref()).await?;
     let (sandbox_info, sandbox_name) =
         create_sandbox_with_unique_name(client, requested_name, create_body)
             .await
             .map_err(ToolExecutionResult::tool_error)?;
     let canonical_name = sandbox_name.canonical_name;
 
-    if let Err(err) = client.wait_for_ready(&sandbox_info.id).await {
-        warn!(
-            sandbox_id = %sandbox_info.id,
-            error = %err.with_causes(),
-            "Daytona sandbox readiness check failed"
-        );
-    }
-
     let setup_result = async {
+        if let Err(error) = client.wait_for_ready(&sandbox_info.id).await {
+            if client.prefers_v2() {return Err(ToolExecutionResult::tool_error(error));}
+            warn!(sandbox_id=%sandbox_info.id,error=%error.with_causes(),"Daytona sandbox readiness check failed");
+        }
+        if client.prefers_v2() {
+            network::apply_to_running(
+                client,
+                &sandbox_info.id,
+                &network::egress_rules(context, config)?,
+            )
+            .await?;
+        }
         run_sandbox_maintenance_command(
             client,
             &sandbox_info.id,
@@ -638,14 +556,18 @@ async fn create_daytona_instance(
     )
     .await?;
 
+    let mut provider_state = match recovery {
+        Some(recovery) => json!({"recovery":recovery}),
+        None => json!({}),
+    };
+    if client.prefers_v2() && super::v2::is_sandbox_id(&sandbox_info.id) {
+        provider_state["api_version"] = json!("v2");
+    }
     Ok(SessionSandboxInstance {
         external_id: sandbox_info.id,
         display_name: Some(canonical_name),
         workspace_path: Some(workspace_path),
-        provider_state: match recovery {
-            Some(recovery) => json!({ "recovery": recovery }),
-            None => json!({}),
-        },
+        provider_state,
         metadata: json!({
             "remote_state": sandbox_info.state,
             "recovered": restore,
@@ -731,6 +653,58 @@ impl SessionSandboxProvider for DaytonaSessionSandboxProvider {
         let api_key = get_managed_api_key(context, &config.credential).await?;
         let client = build_client(api_key, config);
         let recovery = recovery_binding(&context.session_id(), instance)?;
+        if client.prefers_v2()
+            && !super::v2::is_sandbox_id(&instance.external_id)
+            && let Some(binding) = recovery.as_ref()
+            && binding.head_revision.is_some()
+        {
+            let legacy = client.get_sandbox(&instance.external_id).await;
+            match legacy {
+                Ok(info)
+                    if matches!(
+                        info.state.as_str(),
+                        "stopped" | "archived" | "destroyed" | "destroying"
+                    ) =>
+                {
+                    return migration::migrate_recovery(
+                        &client, context, config, instance, binding,
+                    )
+                    .await;
+                }
+                Err(error) if is_not_found(&error) || error.contains("410 Gone") => {
+                    return migration::migrate_recovery(
+                        &client, context, config, instance, binding,
+                    )
+                    .await;
+                }
+                Err(error) => return Err(ToolExecutionResult::tool_error(error)),
+                _ => {} // still active or transitioning; keep v0 custody
+            }
+        }
+        if client.prefers_v2()
+            && !super::v2::is_sandbox_id(&instance.external_id)
+            && recovery.is_none()
+        {
+            let legacy = client.get_sandbox(&instance.external_id).await;
+            let missing = match &legacy {
+                Ok(info) => is_gone_state(&info.state),
+                Err(error) if is_not_found(error) => true,
+                Err(error) => return Err(ToolExecutionResult::tool_error(error.clone())),
+            };
+            let archived = legacy.as_ref().is_ok_and(|info| info.state == "archived");
+            if missing || archived {
+                if let Some(migrated) =
+                    migration::migrate_archived_instance(&client, context, config, instance).await?
+                {
+                    return Ok(migrated);
+                }
+                if missing {
+                    return Err(ToolExecutionResult::tool_error(
+                        "Legacy Daytona sandbox has no importable backup; refusing to replace it with an empty v2 workspace",
+                    ));
+                }
+            }
+        }
         // Daytona deletes a stopped sandbox on its own (`autoDeleteInterval`),
         // so a session that comes back later finds nothing to start. Replace
         // it either way: with its workspace when a recovery volume holds one,
@@ -1034,8 +1008,16 @@ impl SessionSandboxProvider for DaytonaSessionSandboxProvider {
     ) -> Result<SessionSandboxReadFileResponse, ToolExecutionResult> {
         let api_key = get_managed_api_key(context, &config.credential).await?;
         let client = build_client(api_key, config);
+        let remote_path = client.file_path(
+            &instance.external_id,
+            instance
+                .workspace_path
+                .as_deref()
+                .unwrap_or("/home/daytona"),
+            path,
+        );
         let bytes = client
-            .file_download(&instance.external_id, path)
+            .file_download(&instance.external_id, &remote_path)
             .await
             .map_err(ToolExecutionResult::tool_error)?;
 
@@ -1073,8 +1055,16 @@ impl SessionSandboxProvider for DaytonaSessionSandboxProvider {
     ) -> Result<SessionSandboxWriteFileResponse, ToolExecutionResult> {
         let api_key = get_managed_api_key(context, &config.credential).await?;
         let client = build_client(api_key, config);
+        let remote_path = client.file_path(
+            &instance.external_id,
+            instance
+                .workspace_path
+                .as_deref()
+                .unwrap_or("/home/daytona"),
+            path,
+        );
         client
-            .file_upload(&instance.external_id, path, content)
+            .file_upload(&instance.external_id, &remote_path, content)
             .await
             .map_err(ToolExecutionResult::tool_error)?;
 
@@ -1227,7 +1217,18 @@ async fn lost_status(
     // unknown rather than hiding a real loss behind a historical checkpoint.
     let recoverable = match recovery_binding(&context.session_id(), &state.instance) {
         Ok(Some(binding)) if binding.head_revision.is_some() => {
-            match client.get_volume(&binding.volume_id).await {
+            let volume = if client.prefers_v2() && !super::v2::is_volume_id(&binding.volume_id) {
+                match client.v2() {
+                    Ok(v2) => v2
+                        .imported_volume(&binding.volume_id)
+                        .await
+                        .map(|volume| volume.info()),
+                    Err(error) => Err(error),
+                }
+            } else {
+                client.get_volume(&binding.volume_id).await
+            };
+            match volume {
                 Ok(volume) => Some(volume.state == "ready"),
                 Err(err) if is_not_found(&err) => Some(false),
                 Err(_) => None,
@@ -1380,108 +1381,5 @@ fn shell_escape(s: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn recovery_instance(
-        session_id: &SessionId,
-        mount_path: &str,
-        head_revision: Option<&str>,
-    ) -> SessionSandboxInstance {
-        SessionSandboxInstance {
-            external_id: "sb_test".to_string(),
-            display_name: None,
-            workspace_path: Some("/workspace".to_string()),
-            provider_state: json!({
-                "recovery": {
-                    "volume_id": "vol_test",
-                    "volume_name": "everruns-recovery",
-                    "mount_path": mount_path,
-                    "subpath": format!("sessions/{session_id}"),
-                    "retained_revisions": 10,
-                    "head_revision": head_revision,
-                }
-            }),
-            metadata: json!({}),
-        }
-    }
-
-    #[test]
-    fn recovery_binding_rejects_non_normalized_mount_path() {
-        let session_id = SessionId::new();
-        let instance = recovery_instance(&session_id, "/mnt/recovery/../workspace", Some("rev-1"));
-
-        assert!(recovery_binding(&session_id, &instance).is_err());
-    }
-
-    #[test]
-    fn recovery_binding_rejects_revision_path_traversal() {
-        let session_id = SessionId::new();
-        let instance =
-            recovery_instance(&session_id, "/mnt/recovery", Some("rev-1/../../workspace"));
-
-        assert!(recovery_binding(&session_id, &instance).is_err());
-    }
-
-    #[test]
-    fn recovery_binding_rejects_another_sessions_subpath() {
-        let owner_session_id = SessionId::new();
-        let attacker_session_id = SessionId::new();
-        let instance = recovery_instance(&owner_session_id, "/mnt/recovery", Some("rev-1"));
-
-        assert!(recovery_binding(&attacker_session_id, &instance).is_err());
-    }
-
-    #[test]
-    fn recovery_binding_accepts_generated_revision() {
-        let session_id = SessionId::new();
-        let instance = recovery_instance(
-            &session_id,
-            "/mnt/recovery",
-            Some("rev-1723223212345678900"),
-        );
-
-        assert!(recovery_binding(&session_id, &instance).is_ok());
-    }
-
-    #[test]
-    fn recovery_settings_reject_daytona_home_as_workspace() {
-        let config = SessionSandboxConfig {
-            provider: "daytona".to_string(),
-            credential: Default::default(),
-            auto_start: true,
-            idle_pause_after_seconds: 180,
-            idle_pause_enabled: true,
-            provider_config: json!({
-                "recovery": { "enabled": true }
-            }),
-            init: Default::default(),
-        };
-
-        assert!(recovery_settings(&config, DAYTONA_WORKSPACE_PATH).is_err());
-        assert!(
-            recovery_settings(&config, "/home/daytona/workspace/../control").is_err(),
-            "a destructive restore target must not contain traversal"
-        );
-        assert!(
-            recovery_settings(&config, "/home/daytona/workspace").is_ok(),
-            "a dedicated child worktree should be recoverable"
-        );
-    }
-
-    #[test]
-    fn daytona_idle_stop_is_a_backstop_past_the_everruns_idle_pause() {
-        let config = |idle: u64, provider_config| SessionSandboxConfig {
-            idle_pause_after_seconds: idle,
-            provider_config,
-            ..Default::default()
-        };
-        // 15-minute idle pause: Daytona stops it only 15 minutes later.
-        assert_eq!(auto_stop_minutes(&config(900, json!({}))).unwrap(), 30);
-        assert_eq!(auto_stop_minutes(&config(181, json!({}))).unwrap(), 19);
-        // An explicit template value still wins, within Daytona's range.
-        let explicit = config(900, json!({"auto_stop_minutes": 7}));
-        assert_eq!(auto_stop_minutes(&explicit).unwrap(), 7);
-        assert!(auto_stop_minutes(&config(900, json!({"auto_stop_minutes": 0}))).is_err());
-    }
-}
+#[path = "session_sandbox_provider_tests.rs"]
+mod tests;

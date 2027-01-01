@@ -23,10 +23,32 @@ Sandbox IDs and remain independent of the provider-facing tool namespace.
 
 ## Set up
 
-1. In the [Daytona Dashboard](https://app.daytona.io), open **API Keys** in your account settings, select **Create New API Key**, and copy the key.
+1. In the [Daytona Dashboard](https://app.daytona.com), open **API Keys** in your account settings, select **Create New API Key**, and copy the key.
 2. In Everruns, open **Settings → Connections**, find **Daytona**, select **Connect**, and paste the key.
 
 Once connected, agents with the Daytona capability can use the tools below.
+
+## Daytona v2 and existing workspaces
+
+New sandboxes use Daytona v2 with the same connected API key when Daytona has
+synced it into the v2 project. v0 sandboxes remain reachable while their
+provider endpoints are available; Everruns uses the physical ID to route them.
+
+A paused or lost managed v0 sandbox with a committed recovery revision is
+migrated on resume when its exact old volume has a ready v2 imported bucket.
+Everruns reads the legacy session's archive from that bucket, verifies the
+revision and checksum, and restores it into an independent v2 recovery volume
+before replacing the physical sandbox record. It does not purge the legacy
+recovery archive. An archived v0 container without a recovery volume can be
+imported when its original ID and session owner match, and the provider reports
+no missing settings. If there is no verified backup, the operation fails
+instead of silently replacing the workspace with an empty sandbox.
+
+Daytona's [migration guide](https://www.daytona.com/docs/migrate-from-v0)
+describes which old resources can be imported. Existing VM or Windows resources
+are not converted by the container-import path. The v2 Linux fixed resource
+tiers reserve at least 10 GiB of disk; v2 desktop sizes are 1024×768,
+1280×720, or 1920×1080 (the former default 1280×800 maps to 1280×720).
 
 ## Tools
 
@@ -37,8 +59,8 @@ Create and start a new sandbox.
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `title` | string | no | Sandbox name |
-| `size` | string | no | `small` (1 vCPU, 1 GiB RAM, 3 GiB disk, default), `medium` (2 vCPU, 4 GiB, 8 GiB), or `large` (4 vCPU, 8 GiB, 10 GiB) |
-| `snapshot` | string | no | Daytona snapshot name; overrides `size` |
+| `size` | string | no | `small` (1 vCPU, 1 GiB RAM, 10 GiB disk, default), `medium` (2 vCPU, 4 GiB, 10 GiB), or `large` (4 vCPU, 8 GiB, 10 GiB) |
+| `snapshot` | string | no | Daytona image name or ID (including converted v0 snapshots); overrides `size` |
 | `auto_stop_minutes` | integer | no | Minutes of inactivity before auto-stop, 1 to 60 (default 5) |
 | `upload_files` | array | no | `{session_path, sandbox_path}` pairs to copy from session storage |
 
@@ -86,7 +108,7 @@ Download a sandbox directory to session storage.
 
 ### `daytona_list_snapshots`
 
-List available Daytona snapshots (names, CPU, memory, and disk specs, state). Use a snapshot name as the `snapshot` parameter of `daytona_create_sandbox`. Takes no parameters.
+List available Daytona v2 images and their state. Use an image name or ID as the `snapshot` parameter of `daytona_create_sandbox`. Takes no parameters.
 
 ### `daytona_list_sandboxes`
 
@@ -122,12 +144,12 @@ Configure git credentials in a sandbox so later `git push`, `pull`, and `fetch` 
 
 ### `daytona_api_call` (opt-in)
 
-Call any Daytona REST endpoint directly, for operations the dedicated tools do not cover. Only available when the capability config sets `enable_api_calling` to `true`. Authentication headers are injected automatically, and the Daytona OpenAPI spec is mounted at `/daytona/openapi.yaml`.
+Call scoped Daytona REST endpoints directly, for operations the dedicated tools do not cover. Only available when the capability config sets `enable_api_calling` to `true`. Authentication headers are injected automatically, Read `/daytona/v2-api.md` for v2 routes; the legacy v0 OpenAPI spec is mounted at `/daytona/openapi.yaml`. Use dedicated tools for creation and migration.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `method` | string | yes | `GET`, `POST`, `PUT`, `PATCH`, or `DELETE` |
-| `path` | string | yes | Management API path (`/sandbox/...`) or Toolbox API path (`/toolbox/{sandbox_id}/...`) |
+| `path` | string | yes | Management API path (`/sandboxes/...` for v2, `/sandbox/...` for legacy) or Toolbox API path (`/toolbox/{sandbox_id}/...`) |
 | `body` | object or array | no | JSON request body |
 
 ## Config

@@ -14,6 +14,7 @@ use everruns_contracts::session_sandbox::{OwnedSandbox, ProviderSandboxView, San
 /// Daytona states that hold no compute. A sandbox in one of these needs no
 /// stop, only the eventual delete.
 const INACTIVE_STATES: &[&str] = &[
+    "paused",
     "stopped",
     "stopping",
     "archived",
@@ -58,11 +59,57 @@ pub async fn list_owned(
 ) -> Result<Vec<OwnedSandbox>, SandboxAdminError> {
     let filter = serde_json::to_string(labels)
         .map_err(|e| SandboxAdminError::Provider(format!("Invalid label filter: {e}")))?;
-    let items = client
-        .list_sandboxes_by_labels(&filter)
-        .await
-        .map_err(SandboxAdminError::Provider)?;
-    Ok(items.into_iter().filter_map(owned).collect())
+    let mut result = Vec::new();
+    if client.prefers_v2() {
+        let listed = client
+            .v2()
+            .map_err(SandboxAdminError::Provider)?
+            .search_sandboxes(&filter)
+            .await
+            .map_err(SandboxAdminError::Provider)?;
+        result.extend(
+            listed
+                .into_iter()
+                .filter_map(|sandbox| {
+                    let state = super::v2::state(&sandbox.status);
+                    let labels = sandbox.labels.unwrap_or_default();
+                    // Recheck containment locally; a stale search cannot broaden
+                    // the credential-only orphan scan's ownership filter.
+                    if GONE_STATES.contains(&state.as_str())
+                        || !super::v2::is_sandbox_id(&sandbox.id)
+                        || !labels
+                            .iter()
+                            .any(|(key, value)| key == "everruns" && value == "true")
+                    {
+                        return None;
+                    }
+                    Some(OwnedSandbox {
+                        external_id: sandbox.id,
+                        labels,
+                        active: !INACTIVE_STATES.contains(&state.as_str()),
+                        state,
+                        created_at: timestamp(sandbox.created_at.as_deref()),
+                    })
+                })
+                .filter(|sandbox| {
+                    labels
+                        .iter()
+                        .all(|(key, value)| sandbox.labels.get(key) == Some(value))
+                }),
+        );
+    }
+    match client.list_sandboxes_by_labels(&filter).await {
+        Ok(items) => result.extend(items.into_iter().filter_map(owned)),
+        // v2-only API keys may have no old account. Do not suppress other
+        // failures or return a partial list for an unavailable legacy API.
+        Err(error)
+            if client.prefers_v2()
+                && (error.contains("401 Unauthorized")
+                    || error.contains("403 Forbidden")
+                    || error.contains("410 Gone")) => {}
+        Err(error) => return Err(SandboxAdminError::Provider(error)),
+    }
+    Ok(result)
 }
 
 pub async fn stop(client: &DaytonaClient, external_id: &str) -> Result<(), SandboxAdminError> {
@@ -139,6 +186,55 @@ pub async fn describe(
     client: &DaytonaClient,
     external_id: &str,
 ) -> Result<ProviderSandboxView, SandboxAdminError> {
+    if client.prefers_v2() && super::v2::is_sandbox_id(external_id) {
+        let sandbox = match client
+            .v2()
+            .map_err(SandboxAdminError::Provider)?
+            .sandbox(external_id)
+            .await
+        {
+            Ok(sandbox) => sandbox,
+            Err(error) if is_not_found(&error) => {
+                return Ok(ProviderSandboxView::missing(external_id));
+            }
+            Err(error) => return Err(SandboxAdminError::Provider(error)),
+        };
+        let state = super::v2::state(&sandbox.status);
+        let mut details = BTreeMap::new();
+        if let Some(cpu) = sandbox.cpu {
+            details.insert("cpu".to_string(), cpu.to_string());
+        }
+        if let Some(memory) = sandbox.memory_mib {
+            details.insert("memory_mib".to_string(), memory.to_string());
+        }
+        if let Some(disk) = sandbox.disk_mib {
+            details.insert("disk_mib".to_string(), disk.to_string());
+        }
+        if let Some(image) = sandbox.image_ref {
+            details.insert("image".to_string(), image);
+        }
+        return Ok(ProviderSandboxView {
+            external_id: sandbox.id,
+            exists: !GONE_STATES.contains(&state.as_str()),
+            active: Some(
+                !INACTIVE_STATES.contains(&state.as_str())
+                    && !GONE_STATES.contains(&state.as_str()),
+            ),
+            state,
+            desired_state: None,
+            error: None,
+            recoverable: None,
+            created_at: timestamp(sandbox.created_at.as_deref()),
+            updated_at: timestamp(sandbox.updated_at.as_deref()),
+            last_activity_at: timestamp(sandbox.last_activity_at.as_deref()),
+            auto_stop_minutes: None,
+            auto_archive_minutes: None,
+            auto_delete_minutes: None,
+            ends_at: None,
+            labels: ProviderSandboxView::everruns_labels(sandbox.labels.unwrap_or_default()),
+            details,
+        });
+    }
     match client.get_sandbox_record(external_id).await {
         Ok(sandbox) => Ok(view(sandbox)),
         Err(err) if is_not_found(&err) => Ok(ProviderSandboxView::missing(external_id)),

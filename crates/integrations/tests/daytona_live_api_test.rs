@@ -76,6 +76,72 @@ impl Drop for SandboxGuard {
     }
 }
 
+/// Cleans only a fresh unique bucket created in this live test.
+struct RecoveryVolumeGuard {
+    id: String,
+    name: String,
+}
+impl Drop for RecoveryVolumeGuard {
+    fn drop(&mut self) {
+        let id = self.id.clone();
+        let name = self.name.clone();
+        let Some(key) = get_api_key() else { return };
+        let cleanup = std::thread::spawn(move || {
+            let runtime = tokio::runtime::Runtime::new().expect("cleanup runtime");
+            runtime.block_on(async move {
+                let http = reqwest::Client::builder()
+                    .redirect(reqwest::redirect::Policy::none())
+                    .timeout(std::time::Duration::from_secs(15))
+                    .build()
+                    .expect("cleanup client");
+                let url = format!("https://api.daytona.com/volumes/{id}");
+                let record = http
+                    .get(&url)
+                    .bearer_auth(&key)
+                    .send()
+                    .await
+                    .expect("test volume lookup")
+                    .error_for_status()
+                    .expect("test volume lookup status")
+                    .json::<serde_json::Value>()
+                    .await
+                    .expect("test volume response");
+                assert_eq!(record["id"].as_str(), Some(id.as_str()));
+                assert_eq!(record["name"].as_str(), Some(name.as_str()));
+                assert!(
+                    record
+                        .get("imported_from")
+                        .is_none_or(serde_json::Value::is_null)
+                );
+                for _ in 0..30 {
+                    let response = http
+                        .delete(&url)
+                        .bearer_auth(&key)
+                        .send()
+                        .await
+                        .expect("test volume deletion");
+                    if response.status().is_success()
+                        || response.status() == reqwest::StatusCode::NOT_FOUND
+                    {
+                        return;
+                    }
+                    assert_eq!(
+                        response.status(),
+                        reqwest::StatusCode::CONFLICT,
+                        "test volume cleanup status"
+                    );
+                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                }
+                panic!("test volume cleanup did not settle");
+            });
+        })
+        .join();
+        if !std::thread::panicking() {
+            cleanup.expect("test volume cleanup failed");
+        }
+    }
+}
+
 // ============================================================================
 // Helpers
 // ============================================================================
@@ -117,6 +183,7 @@ async fn create_test_sandbox(api_key: String, label: &str) -> (DaytonaClient, Sa
     assert!(!info.id.is_empty(), "Sandbox ID should not be empty");
     eprintln!("[test] Created sandbox {} (label: {label})", info.id);
 
+    let guard = SandboxGuard::new(info.id.clone());
     client
         .set_autostop(&info.id, 5)
         .await
@@ -127,7 +194,6 @@ async fn create_test_sandbox(api_key: String, label: &str) -> (DaytonaClient, Sa
         .await
         .expect("Sandbox did not become ready");
 
-    let guard = SandboxGuard::new(info.id);
     (client, guard)
 }
 
@@ -514,6 +580,7 @@ async fn test_live_session_sandbox_recovers_after_physical_loss() {
     let context = live_provider_context(api_key);
     let provider = create_session_sandbox_provider("daytona")
         .expect("session_sandbox Daytona provider should be registered");
+    let recovery_name = format!("everruns-test-recovery-{}", uuid::Uuid::new_v4().simple());
     let config = SessionSandboxConfig {
         provider: "daytona".to_string(),
         credential: live_provider_credential(),
@@ -526,7 +593,7 @@ async fn test_live_session_sandbox_recovers_after_physical_loss() {
             "title": "live-session-sandbox-recovery",
             "recovery": {
                 "enabled": true,
-                "volume_name": "everruns-recovery"
+                "volume_name": recovery_name
             }
         }),
         init: Default::default(),
@@ -537,6 +604,14 @@ async fn test_live_session_sandbox_recovers_after_physical_loss() {
         .await
         .expect("recoverable session sandbox create failed");
     let original_guard = SandboxGuard::new(instance.external_id.clone());
+    let volume_id = instance.provider_state["recovery"]["volume_id"]
+        .as_str()
+        .expect("recovery volume id")
+        .to_owned();
+    let volume_guard = RecoveryVolumeGuard {
+        id: volume_id,
+        name: format!("{recovery_name}-v2"),
+    };
 
     provider
         .write_file(
@@ -609,13 +684,36 @@ async fn test_live_session_sandbox_recovers_after_physical_loss() {
         .await
         .expect("restored recovery marker read failed");
     assert_eq!(restored.content, "survived\n");
+    let paused = provider
+        .pause(&context, &config, &replacement)
+        .await
+        .expect("pause recovered sandbox");
+    let resumed = provider
+        .resume(&context, &config, &paused)
+        .await
+        .expect("resume recovered sandbox");
+    assert_eq!(
+        resumed.external_id, replacement.external_id,
+        "persistent v2 stop/start must retain disk and physical identity"
+    );
+    let reread = provider
+        .read_file(
+            &context,
+            &config,
+            &resumed,
+            "/home/daytona/workspace/recovery-marker.txt",
+        )
+        .await
+        .expect("read checkpoint after stop/start");
+    assert_eq!(reread.content, "survived\n");
 
     provider
-        .delete(&context, &config, &replacement)
+        .delete(&context, &config, &resumed)
         .await
         .expect("recovered session sandbox delete failed");
     std::mem::forget(original_guard);
     std::mem::forget(replacement_guard);
+    drop(volume_guard);
 }
 
 /// Folder creation and file listing.
@@ -834,205 +932,46 @@ async fn test_live_stop_and_start() {
     assert!(result.result.contains("restarted"));
 }
 
-/// api_call: create sandbox via raw API, verify labels are set, exec via toolbox, delete.
+/// Exercise v2 management and toolbox routing on one session-owned sandbox.
 #[tokio::test]
 async fn test_live_api_call_sandbox_lifecycle_with_labels() {
     let api_key = require_api_key!();
-    let client = DaytonaClient::new(api_key);
-
-    // Create sandbox via api_call with labels
-    let create_body = json!({
-        "snapshot": "daytona-small",
-        "autoStopInterval": 5,
-        "autoArchiveInterval": 30,
-        "autoDeleteInterval": 60,
-        "labels": {
-            "everruns": "true",
-            "everruns.test": "api_call_lifecycle"
-        }
-    });
-    let response = client
-        .api_call(reqwest::Method::POST, "/sandbox", Some(create_body))
-        .await
-        .expect("api_call POST /sandbox failed");
-
-    let sandbox_id = response["id"].as_str().expect("No sandbox ID in response");
-    assert!(!sandbox_id.is_empty());
-    eprintln!("[test] Created sandbox via api_call: {sandbox_id}");
-    let guard = SandboxGuard::new(sandbox_id.to_string());
-
-    // Wait for ready
-    client
-        .wait_for_ready(sandbox_id)
-        .await
-        .expect("Sandbox did not become ready");
-
-    // GET sandbox details via api_call, verify labels survived creation
+    let (client, guard) = create_test_sandbox(api_key, "api-call-lifecycle").await;
+    let id = &guard.sandbox_id;
     let details = client
-        .api_call(
-            reqwest::Method::GET,
-            &format!("/sandbox/{sandbox_id}"),
-            None,
-        )
+        .api_call(reqwest::Method::GET, &format!("/sandboxes/{id}"), None)
         .await
-        .expect("api_call GET /sandbox/{id} failed");
-
-    assert_eq!(details["id"].as_str().unwrap(), sandbox_id);
-    let labels = &details["labels"];
-    assert_eq!(
-        labels["everruns"].as_str().unwrap_or(""),
-        "true",
-        "everruns label missing or wrong: {labels}"
-    );
-    assert_eq!(
-        labels["everruns.test"].as_str().unwrap_or(""),
-        "api_call_lifecycle",
-        "test label missing: {labels}"
-    );
-    eprintln!("[test] Labels verified: {labels}");
-
-    // Execute command via toolbox api_call
-    let exec_result = client
+        .expect("v2 get");
+    assert_eq!(details["id"], *id);
+    assert_eq!(details["labels"]["everruns-test"], "api-call-lifecycle");
+    let result = client
         .api_call(
             reqwest::Method::POST,
-            &format!("/toolbox/{sandbox_id}/process/execute"),
-            Some(json!({"command": "echo api-call-works"})),
+            &format!("/toolbox/{id}/processes?waitMs=5000&logs=text"),
+            Some(json!({"kind":"exec","shellCommand":"echo api-call-works"})),
         )
         .await
-        .expect("toolbox exec via api_call failed");
-    assert!(
-        exec_result["result"]
-            .as_str()
-            .unwrap_or("")
-            .contains("api-call-works"),
-        "Exec output missing marker: {exec_result}"
-    );
-    eprintln!("[test] Toolbox exec works via api_call");
-
-    // List files via toolbox api_call
+        .expect("v2 toolbox exec");
+    assert_eq!(result["exitCode"], 0);
+    assert!(result["logs"].to_string().contains("api-call-works"));
     let files = client
         .api_call(
             reqwest::Method::GET,
-            &format!("/toolbox/{sandbox_id}/files?path=/tmp"),
+            &format!("/toolbox/{id}/files?path=/tmp"),
             None,
         )
         .await
-        .expect("toolbox file list via api_call failed");
-    assert!(files.is_array(), "Expected array of files, got: {files}");
-    eprintln!("[test] Toolbox file listing works via api_call");
-
-    // List sandboxes via api_call as a smoke check that the `/sandbox`
-    // endpoint is reachable and returns a sensible shape.
-    //
-    // The test is intentionally lenient about whether the freshly-created
-    // sandbox shows up in the list. Daytona's `/sandbox` returns either a
-    // bare array or a `{ items: [...], next_cursor: ... }` wrapper, has
-    // pagination defaults that may cap results well below the total, and
-    // is eventually consistent — so a brand-new sandbox is not guaranteed
-    // to be on the first page (or any bounded page window). The single-get
-    // and exec assertions above already prove the sandbox actually exists
-    // server-side; the listing assertion only needs to prove the endpoint
-    // works and returns sandboxes whose entries look like sandboxes.
-    let mut next: Option<String> = None;
-    let mut found_self = false;
-    let mut found_on_page: Option<usize> = None;
-    let mut pages_scanned: usize = 0;
-    let mut total_items_seen: usize = 0;
-    // The loop is an expression so the final page falls out as a value with
-    // no dummy/uninitialized binding for `unused_assignments` to complain
-    // about.
-    let last_page: serde_json::Value = loop {
-        let path = match &next {
-            // Cursors are opaque server-issued strings and can contain
-            // reserved characters (`+`, `=`, `&`, `/`); percent-encode the
-            // value before splicing it into the query string.
-            Some(cursor) => format!("/sandbox?cursor={}", urlencoding::encode(cursor)),
-            None => "/sandbox".to_string(),
-        };
-        let page = client
-            .api_call(reqwest::Method::GET, &path, None)
-            .await
-            .expect("api_call GET /sandbox failed");
-
-        let items = page
-            .as_array()
-            .or_else(|| page["items"].as_array())
-            .or_else(|| page["data"].as_array())
-            .unwrap_or_else(|| {
-                panic!(
-                    "expected /sandbox response to be a bare array or a wrapped {{ items: [...] }} / {{ data: [...] }} object, got: {page}"
-                )
-            });
-        pages_scanned += 1;
-        total_items_seen += items.len();
-        if items.iter().any(|s| s["id"].as_str() == Some(sandbox_id)) {
-            found_self = true;
-            found_on_page = Some(pages_scanned);
-            break page;
-        }
-        next = page["next_cursor"]
-            .as_str()
-            .or_else(|| page["nextCursor"].as_str())
-            .filter(|s| !s.is_empty())
-            .map(String::from);
-        // Cap follow-on pages so a runaway listing never makes the test hang.
-        if next.is_none() || pages_scanned >= 5 {
-            break page;
-        }
-    };
-
-    // The listing must at least be a non-empty list of objects that look
-    // like sandboxes — that proves the endpoint is wired up correctly.
-    let last_page_items = last_page
-        .as_array()
-        .or_else(|| last_page["items"].as_array())
-        .or_else(|| last_page["data"].as_array())
-        .expect("listing should expose items in array / items / data");
-    assert!(
-        !last_page_items.is_empty(),
-        "listing returned no sandboxes at all; expected at least our own ({sandbox_id})"
-    );
-    assert!(
-        last_page_items
-            .iter()
-            .all(|s| s.is_object() && s["id"].is_string()),
-        "listing entries should be objects with `id` strings, got: {last_page}"
-    );
-
-    if found_self {
-        eprintln!(
-            "[test] Sandbox {sandbox_id} found in /sandbox listing (on page {} after scanning {pages_scanned} page(s), {total_items_seen} items)",
-            found_on_page.unwrap_or(pages_scanned),
-        );
-    } else {
-        // Don't fail — the lifecycle has already been proven via direct
-        // GET /sandbox/{id} + toolbox exec above. Log the diagnostic so
-        // pagination-related drifts are still visible in CI output.
-        let sample_ids: Vec<&str> = last_page_items
-            .iter()
-            .take(5)
-            .filter_map(|s| s["id"].as_str())
-            .collect();
-        eprintln!(
-            "[test] Sandbox {sandbox_id} not present after scanning {pages_scanned} page(s) ({total_items_seen} items scanned); sample ids on last page: {sample_ids:?}. \
-            Direct GET succeeded, so this is treated as a pagination/visibility quirk rather than a failure."
-        );
-    }
-
-    // Delete via api_call
-    let del = client
-        .api_call(
-            reqwest::Method::DELETE,
-            &format!("/sandbox/{sandbox_id}"),
-            None,
-        )
+        .expect("v2 file listing");
+    assert!(files.is_array());
+    let page = client
+        .api_call(reqwest::Method::GET, "/sandboxes/search", None)
         .await
-        .expect("api_call DELETE /sandbox/{id} failed");
-    assert!(del.is_object());
-    eprintln!("[test] Deleted sandbox via api_call: {sandbox_id}");
-
-    // Guard will also try to delete (harmless double-delete)
-    drop(guard);
+        .expect("v2 sandbox search");
+    assert!(page["sandboxes"].is_array());
+    client
+        .api_call(reqwest::Method::DELETE, &format!("/sandboxes/{id}"), None)
+        .await
+        .expect("v2 delete");
 }
 
 /// Desktop computer use: the default image's desktop starts at the
@@ -1052,7 +991,7 @@ async fn test_live_computer_use_desktop() {
         .create_sandbox(
             serde_json::from_value(json!({
                 "autoStopInterval": 5,
-                "env": {"VNC_RESOLUTION": "1024x768"},
+                "env": {"VNC_RESOLUTION": "1024x768", "DISPLAY": ":0"},
                 "labels": {"everruns-test": "computer-use"}
             }))
             .expect("valid create body"),
@@ -1367,7 +1306,7 @@ async fn test_live_desktop_recording() {
         .create_sandbox(
             serde_json::from_value(json!({
                 "autoStopInterval": 5,
-                "env": {"VNC_RESOLUTION": "1024x768"},
+                "env": {"VNC_RESOLUTION": "1024x768", "DISPLAY": ":0"},
                 "labels": {"everruns-test": "desktop-recording"}
             }))
             .expect("valid create body"),
