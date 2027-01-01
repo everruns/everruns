@@ -76,6 +76,9 @@ fn image_bytes(data: &str, media_type: &str, max_bytes: usize) -> Result<usize, 
         .decode(data)
         .map_err(|error| format!("invalid base64 image data: {error}"))?
         .len();
+    if bytes == 0 {
+        return Err("image is empty".into());
+    }
     if bytes > max_bytes {
         return Err(format!("image is {bytes} bytes (max {max_bytes})").into());
     }
@@ -571,6 +574,7 @@ mod tests {
         let error = prompt_images(&[image("aGk=", "image/tiff")], 9).unwrap_err();
         assert!(error.to_string().contains("image/tiff"));
         assert!(prompt_images(&[image("%%", "image/png")], 9).is_err());
+        assert!(prompt_images(&[image("", "image/png")], 9).is_err());
     }
 
     fn failed(error: &str) -> Turn {
