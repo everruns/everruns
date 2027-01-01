@@ -31,6 +31,52 @@ pub(super) fn is_volume_id(id: &str) -> bool {
     id.strip_prefix("vol_").is_some_and(valid_id_suffix)
 }
 
+const MAX_NAME_LEN: usize = 128;
+const RESERVED_NAME_PREFIXES: [&str; 11] = [
+    "sbx_",
+    "vol_",
+    "fn_",
+    "img_",
+    "snap_",
+    "snap-",
+    "build-",
+    "refs",
+    "by-digest",
+    "prj-",
+    "glb-",
+];
+
+/// A v2 sandbox name for a free-form title. Decision: v0 took any text, and our
+/// default title has spaces, but v2 answers 400 unless a name is 1-128 chars of
+/// `[A-Za-z0-9._-]` without a leading dot or reserved prefix. Every v2 create
+/// and fork goes through here. An overlong name loses its middle, never its
+/// unique suffix.
+pub(super) fn sandbox_name(title: &str) -> String {
+    let mut name = String::with_capacity(title.len());
+    for c in title.trim().chars() {
+        if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
+            name.push(c);
+        } else if !name.ends_with('-') {
+            name.push('-');
+        }
+    }
+    let mut name = name.trim_start_matches(['.', '-']).to_string();
+    let lower = name.to_ascii_lowercase();
+    if name.is_empty() {
+        name = "everruns".to_string();
+    } else if RESERVED_NAME_PREFIXES.iter().any(|p| lower.starts_with(p)) {
+        name.insert_str(0, "everruns-");
+    }
+    if name.len() > MAX_NAME_LEN {
+        // ASCII only from here, so byte offsets are character offsets.
+        const TAIL: usize = 32;
+        let tail = name.split_off(name.len() - TAIL);
+        name.truncate(MAX_NAME_LEN - TAIL);
+        name.push_str(&tail);
+    }
+    name
+}
+
 fn valid_id_suffix(suffix: &str) -> bool {
     !suffix.is_empty()
         && suffix
@@ -336,7 +382,7 @@ impl CreateSandbox {
             .get("everruns.managed")
             .is_some_and(|label| label == "true");
         Ok(Self {
-            name: body.name,
+            name: body.name.as_deref().map(sandbox_name),
             image,
             persistent: true,
             create_timeout_seconds: 120,
@@ -692,7 +738,7 @@ impl Client {
                 Method::POST,
                 &format!("/sandboxes/{id}/fork"),
                 &[],
-                Some(serde_json::json!({"name":name,"memory":true})),
+                Some(serde_json::json!({"name":sandbox_name(name),"memory":true})),
             )
             .await?;
         self.sandbox(&outcome.id).await
@@ -1075,6 +1121,64 @@ mod tests {
         ] {
             assert!(toolbox_url(base, "sbx_A1").is_err(), "{base}");
         }
+    }
+
+    #[test]
+    fn sandbox_names_fit_the_v2_rules() {
+        for (title, expected) in [
+            (
+                "Session Sandbox session_01a2-x7k2",
+                "Session-Sandbox-session_01a2-x7k2",
+            ),
+            (
+                "everruns-builder-0123456789abcdef",
+                "everruns-builder-0123456789abcdef",
+            ),
+            ("Café / API (v1.2)-ab12", "Caf-API-v1.2--ab12"),
+            (".hidden-ab12", "hidden-ab12"),
+            ("build-tools-ab12", "everruns-build-tools-ab12"),
+            ("sbx_mine-ab12", "everruns-sbx_mine-ab12"),
+            ("日本", "everruns"),
+            ("", "everruns"),
+        ] {
+            assert_eq!(sandbox_name(title), expected, "{title}");
+        }
+        let long = sandbox_name(&format!("{}-uniq", "a b".repeat(100)));
+        assert_eq!(long.len(), MAX_NAME_LEN);
+        assert!(long.ends_with("-uniq"));
+    }
+
+    #[test]
+    fn a_create_request_never_carries_a_name_v2_rejects() {
+        let body = super::super::api::management::types::CreateSandbox {
+            name: Some("Session Sandbox session_01a2-x7k2".to_string()),
+            ..Default::default()
+        };
+        let request = CreateSandbox::from_legacy_request(body).unwrap();
+        assert_eq!(
+            request.name.as_deref(),
+            Some("Session-Sandbox-session_01a2-x7k2")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_fork_never_carries_a_name_v2_rejects() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/sandboxes/sbx_src/fork"))
+            .and(wiremock::matchers::body_json(
+                json!({"name":"Session-Sandbox-x7k2","memory":true}),
+            ))
+            .respond_with(ResponseTemplate::new(400).set_body_json(json!({"code":"REACHED"})))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let client = Client::with_api("key".to_string(), &server.uri()).unwrap();
+        let error = client
+            .fork("sbx_src", "Session Sandbox x7k2")
+            .await
+            .unwrap_err();
+        assert!(error.contains("REACHED"), "{error}");
     }
 
     #[test]
