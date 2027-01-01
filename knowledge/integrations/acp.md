@@ -63,8 +63,9 @@ serves both, so a protocol change or a fix is made once.
   of forgetting old ones.
 - **The official SDK turns on `serde_json/preserve_order`.** Cargo unifies features, so
   in a build with `acp` every JSON object keeps insertion order and `Value` is larger.
-  Digests that are stored must sort their keys, so a session written by a build with
-  `acp` opens in one without it.
+  Removing a key also moves the last one into its place. A digest that is stored or
+  compared later must call `sort_all_objects` first, so that it is the same in every
+  build and a session written with `acp` continues in one without it.
 - **Diffs compare file snapshots**, not tool arguments. Only files inside the session's
   folders are read.
 

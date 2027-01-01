@@ -191,7 +191,10 @@ pub fn observation(result: Result<&Value, &str>) -> Value {
     document
 }
 
+/// Ignores key order: a probed service may list the same fields differently.
 fn fingerprint(value: &Value) -> String {
+    let mut value = value.clone();
+    value.sort_all_objects();
     let digest = Sha256::digest(value.to_string().as_bytes());
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }

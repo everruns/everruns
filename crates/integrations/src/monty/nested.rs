@@ -161,10 +161,9 @@ pub(super) async fn invoke(
     {
         return Err(error);
     }
-    let fingerprint = journal::digest(
-        serde_json::to_vec(&json!({"tool":name,"arguments":authorized.execution_arguments()}))
-            .map_err(|_| "invalid tool arguments")?,
-    );
+    let fingerprint =
+        journal::json_digest(&json!({"tool":name,"arguments":authorized.execution_arguments()}))
+            .ok_or("invalid tool arguments")?;
     let claim = journal
         .store
         .try_claim_tool_call(&journal.namespace, key, name, &fingerprint)

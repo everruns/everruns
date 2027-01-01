@@ -244,9 +244,8 @@ async fn unknown_effect_and_invalid_arguments_fail_closed() {
             .await
             .is_err()
     );
-    let fingerprint = journal::digest(
-        serde_json::to_vec(&json!({"tool":"echo","arguments":{"value":1}})).unwrap(),
-    );
+    let fingerprint =
+        journal::json_digest(&json!({"tool":"echo","arguments":{"value":1}})).unwrap();
     j.store
         .try_claim_tool_call(&j.namespace, "unknown", "echo", &fingerprint)
         .await

@@ -158,28 +158,12 @@ fn record_consumed_one_off(
 /// what was approved. Object keys are sorted so a re-serialized retry with the
 /// same content matches.
 pub fn approval_fingerprint(tool_call: &ToolCall) -> String {
-    fn canonical(value: &serde_json::Value) -> serde_json::Value {
-        match value {
-            serde_json::Value::Object(object) => {
-                let mut keys: Vec<&String> = object.keys().collect();
-                keys.sort();
-                let mut sorted = serde_json::Map::new();
-                for key in keys {
-                    sorted.insert(key.clone(), canonical(&object[key]));
-                }
-                serde_json::Value::Object(sorted)
-            }
-            serde_json::Value::Array(items) => {
-                serde_json::Value::Array(items.iter().map(canonical).collect())
-            }
-            other => other.clone(),
-        }
-    }
-    let encoded = serde_json::to_vec(&serde_json::json!({
+    let mut call = serde_json::json!({
         "tool": tool_call.name,
-        "arguments": canonical(&tool_call.arguments),
-    }))
-    .unwrap_or_default();
+        "arguments": tool_call.arguments,
+    });
+    call.sort_all_objects();
+    let encoded = serde_json::to_vec(&call).unwrap_or_default();
     let digest = Sha256::digest(encoded);
     let mut hex = String::with_capacity(7 + digest.len() * 2);
     hex.push_str("sha256:");
@@ -971,6 +955,20 @@ mod tests {
                 hook.preview(&send("a"), &open_world_tool(), &context(session, &store))
                     .await
                     .is_none()
+            );
+        }
+
+        /// The same value in builds with and without `serde_json/preserve_order`.
+        #[test]
+        fn fingerprint_is_the_same_in_every_build() {
+            let call = ToolCall {
+                name: "bash".into(),
+                arguments: serde_json::json!({"b": {"y": 1, "x": 2}, "a": "ls"}),
+                ..send("a")
+            };
+            assert_eq!(
+                approval_fingerprint(&call),
+                "sha256:943a09b3eee8d3388a7ccdd5ff3344ccefbc6d135787b965271bbaf4f5346b13"
             );
         }
 

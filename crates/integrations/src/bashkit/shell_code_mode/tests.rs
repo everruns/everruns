@@ -305,7 +305,9 @@ async fn mcp_tool_runs_by_server_and_name_and_pipes_into_jq() {
     )
     .await;
     assert_eq!(output["exit_code"], 0, "{output}");
-    assert_eq!(output["stdout"], "{\"number\":7,\"repo\":\"a/b\"}\n");
+    // Parsed, as key order depends on whether the build has `serde_json/preserve_order`.
+    let input: Value = serde_json::from_str(output["stdout"].as_str().unwrap()).unwrap();
+    assert_eq!(input, json!({"number": 7, "repo": "a/b"}));
     assert_eq!(
         policy.after.lock().unwrap().as_slice(),
         ["mcp_github__list_pulls"],
