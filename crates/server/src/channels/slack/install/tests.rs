@@ -308,7 +308,8 @@ fn an_absent_provisioner_answers_not_implemented_rather_than_error() {
     let (status, Json(problem)) =
         provisioning_error_response(SlackProvisioningError::Rejected("ratelimited".into()));
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(problem.code.as_deref(), Some("ratelimited"));
+    assert_eq!(problem.code.as_deref(), Some("slack_rejected"));
+    assert!(problem.detail.unwrap().contains("ratelimited"));
     let (status, _) =
         provisioning_error_response(SlackProvisioningError::Unreachable("timeout".into()));
     assert_eq!(status, StatusCode::FAILED_DEPENDENCY);

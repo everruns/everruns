@@ -1169,7 +1169,7 @@ pub(super) fn provisioning_error_response(
         SlackProvisioningError::Rejected(code) => {
             tracing::warn!(slack_error = %code, "Slack app provisioning rejected");
             ErrorResponse::new(format!("Slack rejected the app creation: {code}"))
-                .with_code(code)
+                .with_code(&everruns_contracts::error_codes::SLACK_REJECTED)
                 .into_response(StatusCode::UNPROCESSABLE_ENTITY)
         }
         // Slack's own words about which fields it refused. They name manifest
@@ -1181,7 +1181,7 @@ pub(super) fn provisioning_error_response(
                 "Slack rejected the app creation: {code} ({})",
                 problems.join("; ")
             ))
-            .with_code(code)
+            .with_code(&everruns_contracts::error_codes::SLACK_REJECTED)
             .into_response(StatusCode::UNPROCESSABLE_ENTITY)
         }
         // Not 502: the edge proxy replaces a 502 body with its own error page,

@@ -164,7 +164,7 @@ async fn an_invalid_reason_fails_before_anything_changes() {
     )
     .await
     .expect_err("a credential-shaped reason is rejected");
-    assert_eq!(err.code.as_deref(), Some("invalid_change_reason"));
+    assert_eq!(err.code, Some("invalid_change_reason"));
 
     let fetched = run("get_workspace", json!({ "workspace_id": id }), &ctx)
         .await
@@ -383,7 +383,10 @@ async fn an_agent_change_without_a_reason_is_always_refused() {
     )
     .await
     .unwrap_err();
-    assert_eq!(err.code.as_deref(), Some(super::REASON_REQUIRED));
+    assert_eq!(
+        err.code,
+        Some(everruns_contracts::error_codes::REASON_REQUIRED.code)
+    );
     assert!(
         !err.allowed_actions.is_empty(),
         "the error says how to retry"

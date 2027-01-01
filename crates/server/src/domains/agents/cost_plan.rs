@@ -92,7 +92,7 @@ impl Command for PlanAgentCosts {
             .filter(|s| s.is_configured())
             .ok_or_else(|| {
                 CommandError::unprocessable("Smart estimates are unavailable on this deployment")
-                    .with_code("cost_plan_unavailable")
+                    .with_code(&everruns_contracts::error_codes::COST_PLAN_UNAVAILABLE)
             })?;
         let a = self.agent;
         let preview = PreviewAgent {
@@ -229,7 +229,7 @@ mod tests {
     #[tokio::test]
     async fn disabled_service_has_safe_fallback_error() {
         let error = request().run(&context(false)).await.unwrap_err();
-        assert_eq!(error.code.as_deref(), Some("cost_plan_unavailable"));
+        assert_eq!(error.code, Some("cost_plan_unavailable"));
     }
     #[tokio::test]
     async fn rejects_oversized_guidance_before_calling_service() {

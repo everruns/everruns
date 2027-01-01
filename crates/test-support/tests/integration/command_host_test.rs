@@ -337,10 +337,12 @@ async fn store_host_completion_stream_emits_progressive_deltas() {
 #[test]
 fn completion_error_classifies_provider_failures() {
     let error = SessionCompletionError::Completion {
-        error: "OpenAI API error (401): unauthorized".to_string(),
-        context: UserFacingErrorContext::default()
-            .with_provider("openai")
-            .with_model_id("gpt-5"),
+        error: AgentLoopError::llm("OpenAI API error (401): unauthorized"),
+        context: Box::new(
+            UserFacingErrorContext::default()
+                .with_provider("openai")
+                .with_model_id("gpt-5"),
+        ),
     };
 
     let result = error.into_command_result().expect("classified result");

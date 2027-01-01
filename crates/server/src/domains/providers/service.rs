@@ -13,7 +13,7 @@ use crate::services::ProviderResolverService;
 use crate::storage::{
     CreateProviderRow, EncryptionService, ProviderRow, StorageBackend, UpdateProvider,
 };
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use everruns_contracts::error_causes::WithCauses as _;
 use everruns_contracts::provider::{
     ProviderRequestHeader, ProviderRequestOptions, ProviderTraceConfig,
@@ -111,7 +111,7 @@ impl ProviderService {
             let encryption = self
                 .encryption
                 .as_ref()
-                .ok_or_else(|| anyhow!("Encryption not configured. Cannot store API key."))?;
+                .ok_or_else(crate::domains::common::encryption_not_configured)?;
             Some(encryption.encrypt_string(api_key)?)
         } else {
             None
@@ -190,7 +190,7 @@ impl ProviderService {
             return Err(ConflictError::new(format!(
                 "A provider named '{name}' already exists. Provider names must be unique."
             ))
-            .with_code("provider_name_taken")
+            .with_code(&everruns_contracts::error_codes::PROVIDER_NAME_TAKEN)
             .into());
         }
         Ok(())
@@ -303,7 +303,7 @@ impl ProviderService {
             let encryption = self
                 .encryption
                 .as_ref()
-                .ok_or_else(|| anyhow!("Encryption not configured. Cannot store API key."))?;
+                .ok_or_else(crate::domains::common::encryption_not_configured)?;
             Some(encryption.encrypt_string(api_key)?)
         } else {
             None
@@ -601,10 +601,16 @@ fn validate_trace_config(trace: Option<&ProviderTraceConfig>) -> Result<()> {
         return Ok(());
     };
 
-    validate_trace_template(trace.generation_url_template.as_deref())
-        .map_err(|e| anyhow!("Invalid generation trace URL template: {e}"))?;
-    validate_trace_template(trace.session_url_template.as_deref())
-        .map_err(|e| anyhow!("Invalid session trace URL template: {e}"))?;
+    validate_trace_template(trace.generation_url_template.as_deref()).map_err(|e| {
+        anyhow::Error::from(crate::errors::BadRequestError::new(format!(
+            "Invalid generation trace URL template: {e}"
+        )))
+    })?;
+    validate_trace_template(trace.session_url_template.as_deref()).map_err(|e| {
+        anyhow::Error::from(crate::errors::BadRequestError::new(format!(
+            "Invalid session trace URL template: {e}"
+        )))
+    })?;
 
     Ok(())
 }
@@ -721,23 +727,27 @@ pub(crate) fn validate_provider_base_url(
 fn validate_azure_openai_base_url(url: &Url) -> Result<()> {
     let host = url
         .host_str()
-        .ok_or_else(|| anyhow!("Azure OpenAI base URL must include a host"))?
+        .ok_or_else(|| {
+            anyhow::Error::from(crate::errors::BadRequestError::new(
+                "Azure OpenAI base URL must include a host",
+            ))
+        })?
         .to_ascii_lowercase();
 
     let valid_host =
         host.ends_with(".openai.azure.com") || host.ends_with(".services.ai.azure.com");
     if !valid_host {
-        return Err(anyhow!(
-            "Azure OpenAI base URL must use *.openai.azure.com or *.services.ai.azure.com"
-        ));
+        return Err(anyhow::Error::from(crate::errors::BadRequestError::new(
+            "Azure OpenAI base URL must use *.openai.azure.com or *.services.ai.azure.com",
+        )));
     }
 
     let path = url.path().trim_end_matches('/');
     let valid_path = matches!(path, "/openai/v1" | "/openai/v1/responses");
     if !valid_path {
-        return Err(anyhow!(
-            "Azure OpenAI base URL must point to /openai/v1 or /openai/v1/responses"
-        ));
+        return Err(anyhow::Error::from(crate::errors::BadRequestError::new(
+            "Azure OpenAI base URL must point to /openai/v1 or /openai/v1/responses",
+        )));
     }
 
     Ok(())

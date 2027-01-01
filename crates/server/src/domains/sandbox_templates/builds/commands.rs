@@ -209,7 +209,7 @@ impl Command for ApplySandboxTemplateBuild {
             let encryption = ctx
                 .encryption
                 .as_ref()
-                .ok_or_else(|| CommandError::unavailable("Credential encryption unavailable"))?;
+                .ok_or_else(crate::domains::common::encryption_not_configured)?;
             let token = super::runner::current_token(&ctx.db, encryption, ctx.org_id(), &build)
                 .await
                 .map_err(|_| CommandError::conflict("Build account is unavailable"))?;
@@ -445,7 +445,7 @@ mod tests {
             .run(&stale)
             .await
             .unwrap_err();
-        assert_eq!(error.code.as_deref(), Some("manager_context_changed"));
+        assert_eq!(error.code, Some("manager_context_changed"));
 
         let acknowledged = ctx.with_change_intent(ChangeIntent {
             context_revision: Some(1),

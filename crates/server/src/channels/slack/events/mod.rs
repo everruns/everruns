@@ -88,6 +88,8 @@ pub struct SlackState {
     pub relevance_fallback: Option<Arc<dyn crate::services::relevance::FallbackModels>>,
     /// Fallbacks this process reported to org health, shared with rooms.
     pub relevance_reports: Arc<crate::domains::health_issues::relevance_fallback::FallbackReports>,
+    /// Decides what an Everruns user behind a Slack click may do.
+    pub permission_resolver: Arc<dyn everruns_core::permissions::PermissionResolver>,
     /// Draws pictures of MCP App views for replies; `None` posts none.
     pub mcp_app_snapshots:
         Option<Arc<dyn crate::domains::session_commands::mcp_apps::McpAppSnapshots>>,
@@ -142,6 +144,15 @@ impl SlackState {
         self
     }
 
+    /// Decide Slack users' rights as the rest of the server does.
+    pub fn with_permission_resolver(
+        mut self,
+        resolver: Arc<dyn everruns_core::permissions::PermissionResolver>,
+    ) -> Self {
+        self.permission_resolver = resolver;
+        self
+    }
+
     /// Attach the channel host Slack intake and approvals run on. Call last:
     /// the host's resolver keeps the state as it is now, without the host,
     /// which Slack drivers never need.
@@ -189,6 +200,7 @@ impl SlackState {
             org_decisions: None,
             relevance_fallback: None,
             relevance_reports: Default::default(),
+            permission_resolver: Arc::new(everruns_core::permissions::DefaultPermissionResolver),
             mcp_app_snapshots: None,
         }
     }

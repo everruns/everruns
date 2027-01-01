@@ -35,7 +35,7 @@ use crate::auth::personal_access_token::PAT_PREFIX;
 use crate::domains::common::{CommandDescriptor, CommandError};
 
 /// RFC 6750 error code for a token that lacks the scope a request needs.
-pub const INSUFFICIENT_SCOPE: &str = "insufficient_scope";
+pub const INSUFFICIENT_SCOPE: &str = everruns_contracts::error_codes::INSUFFICIENT_SCOPE.code;
 
 /// The fixed message of every scope denial: no route or permission detail.
 pub const INSUFFICIENT_SCOPE_MESSAGE: &str =
@@ -49,7 +49,7 @@ impl AuthError {
         Self {
             error: INSUFFICIENT_SCOPE_MESSAGE.to_string(),
             status: StatusCode::FORBIDDEN,
-            code: Some(INSUFFICIENT_SCOPE),
+            code: Some(&everruns_contracts::error_codes::INSUFFICIENT_SCOPE),
         }
     }
 }
@@ -194,7 +194,8 @@ pub(crate) fn enforce_caller(
     );
     metrics::counter!(crate::metrics_names::PAT_SCOPE_DENIED_TOTAL, "class" => "caller")
         .increment(1);
-    Err(CommandError::forbidden(INSUFFICIENT_SCOPE_MESSAGE).with_code(INSUFFICIENT_SCOPE))
+    Err(CommandError::forbidden(INSUFFICIENT_SCOPE_MESSAGE)
+        .with_code(&everruns_contracts::error_codes::INSUFFICIENT_SCOPE))
 }
 
 fn count_denial(access: Option<RouteAccess>) {

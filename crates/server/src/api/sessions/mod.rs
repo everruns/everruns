@@ -261,11 +261,11 @@ pub async fn session_config(
             description = "Harness, Agent, or Model not found",
             body = ErrorResponse,
             example = json!({
-                "type": "https://everruns.com/docs/errors/harness_not_found",
+                "type": "https://everruns.com/docs/reference/errors/#not_found",
                 "title": "Not Found",
                 "status": 404,
                 "detail": "Harness 'generic' not found in org org_00000000000000000000000000000001.",
-                "code": "harness_not_found"
+                "code": "not_found"
             })
         ),
         (status = 500, description = "Internal server error")
@@ -836,11 +836,11 @@ pub async fn unarchive_session(
             description = "Session not found",
             body = ErrorResponse,
             example = json!({
-                "type": "https://everruns.com/docs/errors/session_not_found",
+                "type": "https://everruns.com/docs/reference/errors/#not_found",
                 "title": "Not Found",
                 "status": 404,
                 "detail": "Session session_01933b5a000070008000000000000001 not found in org org_00000000000000000000000000000001.",
-                "code": "session_not_found"
+                "code": "not_found"
             })
         ),
         (status = 400, description = "Invalid session ID"),

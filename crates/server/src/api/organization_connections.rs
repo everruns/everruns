@@ -183,10 +183,10 @@ pub async fn create_connection(
             ErrorResponse::new(format!("Credential validation failed: {error}"))
                 .into_response(StatusCode::BAD_REQUEST)
         })?;
-    let encryption = state.encryption.as_ref().ok_or_else(|| {
-        ErrorResponse::new("Encryption not configured")
-            .into_response(StatusCode::INTERNAL_SERVER_ERROR)
-    })?;
+    let encryption = state
+        .encryption
+        .as_ref()
+        .ok_or_else(crate::domains::common::encryption_not_configured)?;
     let encrypted = encryption
         .encrypt_string(&body.credential.api_key)
         .map_err(|error| {
@@ -250,10 +250,7 @@ pub async fn update_connection(
     let encrypted = state
         .encryption
         .as_ref()
-        .ok_or_else(|| {
-            ErrorResponse::new("Encryption not configured")
-                .into_response(StatusCode::INTERNAL_SERVER_ERROR)
-        })?
+        .ok_or_else(crate::domains::common::encryption_not_configured)?
         .encrypt_string(&body.credential.api_key)
         .log_fault("encrypt organization connection")
         .map_err(|_| {
@@ -403,10 +400,7 @@ pub async fn verify_connection(
     let key = state
         .encryption
         .as_ref()
-        .ok_or_else(|| {
-            ErrorResponse::new("Encryption not configured")
-                .into_response(StatusCode::INTERNAL_SERVER_ERROR)
-        })?
+        .ok_or_else(crate::domains::common::encryption_not_configured)?
         .decrypt_to_string(&encrypted)
         .log_fault("decrypt organization connection")
         .map_err(|_| {

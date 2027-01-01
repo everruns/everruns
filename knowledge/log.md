@@ -9,6 +9,9 @@
 
 - [Shell Code Mode](execution/shell-code-mode.md): tool help shows declared output schemas, and scripts
   get an MCP tool's structured result. Bound credentials are redacted there too, TM-TOOL-029.
+- [Stuck agents](runtime-resources/stuck-agents.md): an agent that waits for a permission, stopped on
+  something only a person can fix, or recorded nothing for 30 minutes gets one message in the Slack
+  conversation its work came from, with buttons. TM-SLACK-018.
 - [File system tools](execution/capabilities.md#filesystem): `write_file` replaces a file with content
   only when given its current hash.
 - [Native custody](execution/data-plane-v2/replay-reference-custody.md): explicit stopped-stock migration preserves the witnessed historical closure, cache/reservation identities and unchanged PITR window; managed cold recovery publishes a new physical domain and sealed host cache. TM-FS-030. Default legacy behavior is unchanged.
@@ -22,6 +25,10 @@
   one-binary decision for the edge only.
 - [Error handling](foundations/error-handling.md): logs print an error with all its causes, credentials
   removed, and error answers carry the request ID ([Correlation IDs](operations/correlation-ids.md)).
+- [Error handling](foundations/error-handling.md#actionable-errors): one list of error codes with next
+  steps behind the API, CLI, MCP and agentd; the server no longer classifies errors by their words.
+- [Error Disclosure](execution/error-disclosure.md): a failed run keeps the kind the driver gave its
+  error up to the final event, and the catch-all message carries a reference and whether a retry can help.
 
 ## 2026-12-30
 

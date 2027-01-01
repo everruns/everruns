@@ -56,8 +56,11 @@ fn next_cron_occurrence(
     let tz = if timezone.trim().is_empty() {
         chrono_tz::UTC
     } else {
-        chrono_tz::Tz::from_str(timezone)
-            .map_err(|e| anyhow!("Invalid IANA timezone '{timezone}': {e}"))?
+        chrono_tz::Tz::from_str(timezone).map_err(|e| {
+            anyhow::Error::from(crate::errors::BadRequestError::new(format!(
+                "Invalid IANA timezone '{timezone}': {e}"
+            )))
+        })?
     };
     // The ambiguous wall-time iterator may first return the other offset's
     // already-past UTC instant. A recurring trigger must strictly advance.
@@ -104,10 +107,12 @@ impl SessionScheduleService {
         // Validate max active
         let active = self.db.count_active_session_schedules(session_id).await?;
         if active >= MAX_ACTIVE_SCHEDULES_PER_SESSION {
-            return Err(anyhow!(
-                "Maximum {} active schedules per session",
-                MAX_ACTIVE_SCHEDULES_PER_SESSION
-            ));
+            return Err(anyhow::Error::from(crate::errors::BadRequestError::new(
+                format!(
+                    "Maximum {} active schedules per session",
+                    MAX_ACTIVE_SCHEDULES_PER_SESSION
+                ),
+            )));
         }
 
         let next_trigger =

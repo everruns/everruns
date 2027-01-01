@@ -484,8 +484,7 @@ pub(crate) async fn begin_connect(
     identity_name: &str,
     request: BeginConnectRequest,
 ) -> Result<BeginConnectResponse, CommandError> {
-    let encryption =
-        encryption.ok_or_else(|| CommandError::unavailable("Encryption not configured"))?;
+    let encryption = encryption.ok_or_else(crate::domains::common::encryption_not_configured)?;
     let user_id = user_id.ok_or_else(|| CommandError::forbidden("A signed-in user is required"))?;
 
     let existing = db.get_github_app_for_identity(org_id, identity_id).await?;

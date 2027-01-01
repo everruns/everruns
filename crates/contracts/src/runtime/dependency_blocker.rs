@@ -17,16 +17,16 @@ impl DependencyBlocker {
     pub fn message(self) -> &'static str {
         match self {
             DependencyBlocker::HarnessArchived => {
-                "Execution stopped because the assigned harness was archived."
+                "This chat's harness was archived, so it cannot run. Restore it, or start a chat with another agent."
             }
             DependencyBlocker::HarnessDeleted => {
-                "Execution stopped because the assigned harness was deleted."
+                "This chat's harness was deleted, so it cannot run. Start a chat with another agent."
             }
             DependencyBlocker::AgentArchived => {
-                "Execution stopped because the assigned agent was archived."
+                "This chat's agent was archived, so it cannot run. Restore it, or start a chat with another agent."
             }
             DependencyBlocker::AgentDeleted => {
-                "Execution stopped because the assigned agent was deleted."
+                "This chat's agent was deleted, so it cannot run. Start a chat with another agent."
             }
         }
     }

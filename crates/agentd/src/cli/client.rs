@@ -138,6 +138,7 @@ impl Client {
         .hint(hint)
     }
 
+    /// The server's reason, out of its problem document.
     fn refused(&self, status: StatusCode, text: &str) -> Failure {
         let body: Value = serde_json::from_str(text).unwrap_or_default();
         let field = |name: &str| body[name].as_str().map(str::to_owned);
@@ -147,6 +148,13 @@ impl Client {
             .or_else(|| (!text.trim().is_empty()).then(|| text.trim().to_owned()))
             .unwrap_or_else(|| format!("agentd answered HTTP {status}"));
         let hint = field("hint").or_else(|| {
+            body["allowed_actions"]
+                .as_array()?
+                .iter()
+                .find_map(|action| action["hint"].as_str())
+                .map(str::to_owned)
+        });
+        let hint = hint.or_else(|| {
             (status == StatusCode::UNAUTHORIZED).then(|| match self.api_key {
                 Some(_) => "Check --api-key (AGENTD_API_KEY). Send only the secret, without its `id:` prefix".into(),
                 None => "Set AGENTD_API_KEY to the secret of one of the server's API keys".into(),

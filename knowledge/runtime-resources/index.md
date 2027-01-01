@@ -20,6 +20,7 @@
 * [Subagents Specification](subagents.md) - Subagent orchestration.
 * [Session titles](session-titles.md) - Automatic naming, sparse admission, model defaults, and explicit ownership.
 * [Session Tasks](session-tasks.md) - Session task registry for background work.
+* [Stuck Agents](stuck-agents.md) - When people are told in Slack that an agent waits, stopped or went silent.
 * [Threads: How Agents Hand Off Work](threads.md) - Spawn agents for one-off calls, Threads for followed work, never both; parent and sibling communication, Coordinator, `/shared`.
 * [Coordination](coordination.md) - Coordinator agents hand work to threads and keep the person's view of it.
 * [Rooms](rooms.md) - Org-owned spaces where people and agents talk; messages that address an agent wake it, and it answers through send_message.

@@ -23,6 +23,22 @@ OpenAI Responses, Anthropic, Gemini, Bedrock) attach a kind; `other` falls
 back to the legacy string decisions (`classify_runtime_error_message`), so
 untyped error paths keep working.
 
+The kind travels as a value from the driver to the final event. Each place that
+fails a turn calls `AgentLoopError::user_facing_error`, and a command's side
+completion carries the error itself, so no step in between turns an error into
+text and guesses its meaning back. Text is read only where text is all there is:
+an error of kind `other`, a rejected request whose body names something more
+exact, and what a custom loop passes to `fail`. A rejected request and an answer
+that broke off have codes of their own (`provider_request_rejected`,
+`provider_response_invalid`), as does storage that did not answer
+(`storage_unavailable`).
+
+What is left is `processing_error`, a fault. It says whether sending again can
+help (`retryable: false` when it cannot) and carries the turn ID as `reference`,
+which the server logged with the cause. The reference is added after disclosure
+and so shows in every mode, `generic` included: it reveals nothing about the
+failure, and a reader who sees no detail needs it most.
+
 Explicit model refusals use the same non-transient classification in Responses
 streaming, native JSON, and batch decoding. Streaming buffers a bounded reason
 until a complete refusal arrives; terminal snapshots and interrupted fragments
@@ -89,7 +105,7 @@ events:
 
 | Mode | Behavior | Intended for |
 |---|---|---|
-| `generic` | Every blocking error collapses into `processing_error` with no fields, one generic, localizable message | Public-facing agents whose viewers must not learn provider/billing state |
+| `generic` | Every blocking error collapses into `processing_error` with no field but the `reference`, one generic, localizable message | Public-facing agents whose viewers must not learn provider/billing state |
 | `standard` | Stable `error_code` + structured `error_fields` (platform default, also applies when the capability is not enabled) | Regular operator-facing sessions |
 | `detailed` | `standard` plus a `detail` field carrying the underlying driver error text (truncated) | Trusted surfaces such as coding-agent harnesses built on the runtime; enabled on the built-in `generic` harness |
 

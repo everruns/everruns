@@ -16,6 +16,7 @@ use crate::storage::StorageBackend;
 use axum::Json;
 use axum::http::StatusCode;
 use everruns_contracts::error_causes::WithCauses as _;
+use everruns_contracts::error_codes::ErrorCode;
 use everruns_contracts::typed_id::SessionId;
 #[cfg(test)]
 use everruns_core::DefaultPermissionResolver;
@@ -69,7 +70,8 @@ pub(crate) mod transport_error_test_support;
 #[derive(Debug)]
 pub struct CommandError {
     pub kind: CommandErrorKind,
-    pub code: Option<String>,
+    /// The stable code, when the general one for the kind is too broad.
+    pub code: Option<&'static str>,
     pub allowed_actions: Vec<AllowedAction>,
     pub retry_after_seconds: Option<u32>,
 }
@@ -78,6 +80,13 @@ impl std::fmt::Display for CommandError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.kind.fmt(f)
     }
+}
+
+/// The answer when a request needs a secret stored or read and this server has
+/// no key to protect secrets with.
+pub(crate) fn encryption_not_configured() -> CommandError {
+    CommandError::unavailable("This server cannot store secrets: encryption is not configured.")
+        .with_code(&everruns_contracts::error_codes::ENCRYPTION_NOT_CONFIGURED)
 }
 
 impl std::error::Error for CommandError {
@@ -98,7 +107,7 @@ impl From<CommandErrorKind> for CommandError {
 }
 
 // Decision: `?` on an anyhow error classifies it (typed errors, pool
-// exhaustion, uniqueness, known bad-request messages) instead of always
+// exhaustion, uniqueness) instead of always
 // mapping to 500, so command code never needs `.map_err(classify_anyhow)`.
 impl From<anyhow::Error> for CommandError {
     fn from(e: anyhow::Error) -> Self {
@@ -107,6 +116,32 @@ impl From<anyhow::Error> for CommandError {
 }
 
 impl CommandError {
+    /// The entry of this error's code in the error reference, unless the code
+    /// is one that only repeats the kind.
+    pub fn specific_code(&self) -> Option<&'static ErrorCode> {
+        self.code
+            .and_then(everruns_contracts::error_codes::find)
+            .filter(|code| !code.is_general())
+    }
+
+    /// What the caller can do about it: the hints of the actions this error
+    /// names, or else the next step of its code.
+    pub fn next_steps(&self) -> Vec<&str> {
+        let hints: Vec<&str> = self
+            .allowed_actions
+            .iter()
+            .filter_map(|action| action.hint.as_deref())
+            .collect();
+        if hints.is_empty() {
+            self.specific_code()
+                .map(|code| code.next_step)
+                .into_iter()
+                .collect()
+        } else {
+            hints
+        }
+    }
+
     pub fn status(&self) -> StatusCode {
         match &self.kind {
             CommandErrorKind::BadRequest(_) => StatusCode::BAD_REQUEST,
@@ -146,7 +181,7 @@ impl CommandError {
 
     pub fn feature_not_enabled(flag: &str) -> Self {
         Self::not_found_msg(format!("Feature '{flag}' is not enabled"))
-            .with_code("feature_not_enabled")
+            .with_code(&everruns_contracts::error_codes::FEATURE_NOT_ENABLED)
     }
 
     pub fn bad_request(msg: impl Into<String>) -> Self {
@@ -178,9 +213,10 @@ impl CommandError {
 
     // ---- Agent-actionable extension builders ------------------------------
 
-    /// Attach a stable, machine-readable error code (snake_case).
-    pub fn with_code(mut self, code: impl Into<String>) -> Self {
-        self.code = Some(code.into());
+    /// Attach a stable error code. Only codes on the published list exist, so
+    /// each one has a next step.
+    pub fn with_code(mut self, code: &'static ErrorCode) -> Self {
+        self.code = Some(code.code);
         self
     }
 
@@ -197,8 +233,25 @@ impl CommandError {
     }
 }
 
-/// Convert anyhow::Error to CommandError, classifying known error patterns.
+/// The answer an `anyhow` error carries. Only typed errors reach the caller;
+/// everything else is a fault.
+///
+/// Decision: no guessing from the message text. A caller mistake that comes
+/// out as "Internal server error" is fixed where it is raised, with
+/// [`CommandError`] (it converts into `anyhow::Error`) or one of the typed
+/// errors in `crate::errors`.
 pub fn classify_anyhow(e: anyhow::Error) -> CommandError {
+    let e = match e.downcast_ref::<CommandError>() {
+        // A fault keeps the context added on the way here, for the log.
+        Some(error) if !matches!(error.kind, CommandErrorKind::Internal(_)) => {
+            match e.downcast::<CommandError>() {
+                Ok(error) => return error,
+                Err(e) => e,
+            }
+        }
+        _ => e,
+    };
+
     // PolicyError → Forbidden
     if let Some(pe) = e.downcast_ref::<PolicyError>() {
         return CommandError::forbidden(pe.message.clone());
@@ -206,7 +259,7 @@ pub fn classify_anyhow(e: anyhow::Error) -> CommandError {
 
     // BadRequestError → BadRequest
     if let Some(br) = e.downcast_ref::<crate::errors::BadRequestError>() {
-        return CommandError::bad_request(br.message().to_string());
+        return br.to_command_error();
     }
 
     // ResourceLimitError → Conflict
@@ -221,68 +274,15 @@ pub fn classify_anyhow(e: anyhow::Error) -> CommandError {
     if crate::errors::is_database_pool_exhausted(&e) {
         everruns_core::report_repeated_failure!(warn, error = %e.with_causes(), "database request pool exhausted");
         return CommandError::unavailable(crate::errors::DATABASE_POOL_EXHAUSTED_DETAIL)
-            .with_code(crate::errors::DATABASE_POOL_EXHAUSTED_CODE)
+            .with_code(&everruns_contracts::error_codes::DATABASE_POOL_EXHAUSTED)
             .with_retry_after(crate::errors::DATABASE_POOL_RETRY_AFTER_SECONDS);
     }
-
-    let msg = e.to_string();
-    let lowered = msg.to_ascii_lowercase();
 
     if crate::errors::is_database_unique_violation(&e) {
         // THREAT[TM-API-005]: Keep storage diagnostics in server logs only.
         tracing::warn!(error = %e.with_causes(), "database uniqueness conflict");
         return CommandError::conflict(crate::errors::ALREADY_EXISTS_DETAIL)
-            .with_code(crate::errors::ALREADY_EXISTS_CODE);
-    }
-    if crate::errors::is_domain_already_exists_message(&msg) {
-        return CommandError::conflict(msg).with_code(crate::errors::ALREADY_EXISTS_CODE);
-    }
-
-    // EVE-437: this list catches `anyhow::bail!` strings emitted from
-    // `crates/server/src/domains/**` that represent client-input or
-    // already-validated resource state, not internal invariants. New entries
-    // here keep older calls that have not been migrated to typed errors from
-    // silently mapping to 500. New code SHOULD emit `BadRequestError`,
-    // `ResourceNotFoundError`, or `PolicyError` directly so this list does
-    // not have to grow indefinitely. Each substring is matched against the
-    // lowercased anyhow message — keep the patterns short and unambiguous.
-    let is_bad_request = [
-        "cannot be assigned",
-        "cannot be edited",
-        "must be archived before deletion",
-        "cannot delete built-in",
-        "cannot modify built-in",
-        "cannot publish archived",
-        "cannot unpublish archived",
-        "cannot update archived",
-        "cannot archive built-in",
-        "invalid mcp capability reference",
-        "invalid skill capability reference",
-        "unsupported locale",
-        "unsupported timezone",
-        // EVE-437: harness validation
-        "harness inheritance cycle detected",
-        "harness cannot inherit from itself",
-        "parent harness must be active",
-        "cannot archive or delete harness while child harnesses",
-        // EVE-437: unique-name allocation in agents/harnesses queries
-        "could not find a unique name",
-        // EVE-437: eval target validation
-        "eval target must specify",
-        "harness_id and harness_name are mutually exclusive",
-        // EVE-437: MCP server config validation (auth-mode and key checks)
-        "only api key mcp servers can store an api key",
-        "api key auth mode requires",
-        "oauth mcp servers require a user connection",
-        // EVE-649: org MCP servers reject stdio/local transports at
-        // create/update — client-supplied config, not an internal invariant.
-        "stdio mcp servers are not supported for organization mcp servers",
-    ]
-    .iter()
-    .any(|pattern| lowered.contains(pattern));
-
-    if is_bad_request {
-        return CommandError::bad_request(msg);
+            .with_code(&everruns_contracts::error_codes::ALREADY_EXISTS);
     }
 
     CommandError::internal(e)
@@ -305,16 +305,10 @@ impl From<CommandError> for (StatusCode, Json<ErrorResponse>) {
             CommandErrorKind::Internal(inner) => {
                 tracing::error!(error = %inner.with_causes(), "Command error");
                 ErrorResponse::new("Internal server error")
-                    .with_code(code.unwrap_or_else(|| "internal_error".to_string()))
             }
-            other => {
-                let mut body = ErrorResponse::new(other.to_string());
-                if let Some(c) = code {
-                    body = body.with_code(c);
-                }
-                body
-            }
+            other => ErrorResponse::new(other.to_string()),
         };
+        body.code = code.map(str::to_string);
         for action in allowed_actions {
             body = body.with_action(action);
         }

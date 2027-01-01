@@ -394,7 +394,7 @@ pub async fn set_value(
     let encrypted = ctx
         .encryption
         .as_deref()
-        .ok_or_else(|| CommandError::unavailable("Credential encryption unavailable"))?
+        .ok_or_else(crate::domains::common::encryption_not_configured)?
         .encrypt_string(&value)
         .map_err(|_| CommandError::unavailable("Credential encryption failed"))?;
     let mut tx = everruns_durable::begin_transaction(ctx.db.pool())

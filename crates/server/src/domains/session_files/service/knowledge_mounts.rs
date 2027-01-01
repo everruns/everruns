@@ -1,6 +1,7 @@
 //! Compose static workspace scaffolds with live, session-authorized collections.
 use super::*;
 use crate::domains::knowledge::{KnowledgeService, runtime::is_mount};
+use crate::domains::session_files::refusal;
 
 pub(super) enum KnowledgeRoute<T> {
     Legacy,
@@ -214,7 +215,10 @@ impl WorkspaceFileService {
             match self.legacy_knowledge_file(session, path).await? {
                 None => return Ok(KnowledgeRoute::Legacy),
                 Some(file) if !file.is_directory => {
-                    return Err(anyhow!("Path is not a directory: {}", path));
+                    return Err(refusal::invalid_path(format!(
+                        "Path is not a directory: {}",
+                        path
+                    )));
                 }
                 Some(_) => {}
             }

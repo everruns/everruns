@@ -194,11 +194,11 @@ pub(crate) async fn run(command: Controller) -> anyhow::Result<()> {
             }
             let response = request.send().await?;
             let status = response.status();
+            if !status.is_success() {
+                let refusal = everruns_contracts::http_body::refusal(response).await;
+                anyhow::bail!("controller handoff failed ({status}): {refusal}");
+            }
             let body = response.text().await?;
-            anyhow::ensure!(
-                status.is_success(),
-                "controller handoff failed ({status}): {body}"
-            );
             println!("{body}");
         }
         Controller::Reset {

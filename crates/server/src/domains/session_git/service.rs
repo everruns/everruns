@@ -316,7 +316,7 @@ impl SessionGitService {
         let start_oid_bytes = self
             .load_ref_oid(session_id, ref_name)
             .await?
-            .ok_or_else(|| anyhow!("ref '{}' not found", ref_name))?;
+            .ok_or_else(|| super::revision_not_found(format!("ref '{ref_name}' not found")))?;
 
         let existing_objects = self.db.load_all_git_objects(session_id).await?;
         let max = limit.unwrap_or(100);

@@ -434,7 +434,10 @@ impl MessageService {
                     .and_then(|v| v.as_str())
                     != Some("playground"))
         {
-            anyhow::bail!("Playground messages must use the authorised Playground command path");
+            return Err(crate::errors::BadRequestError::new(
+                "Playground messages must use the authorised Playground command path",
+            )
+            .into());
         }
         let responder_row = if let Some(id) = ctx.agent_id {
             let public = everruns_contracts::typed_id::AgentId::from_uuid(id).to_string();
@@ -448,9 +451,11 @@ impl MessageService {
                     None => self.db.get_agent_config(ctx.org_id, id.into()).await?,
                 },
             };
-            Some(
-                row.ok_or_else(|| anyhow::anyhow!("Responder not available in this organization"))?,
-            )
+            Some(row.ok_or_else(|| {
+                anyhow::Error::from(crate::errors::BadRequestError::new(
+                    "Responder not available in this organization",
+                ))
+            })?)
         } else {
             None
         };

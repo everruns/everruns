@@ -401,7 +401,10 @@ impl SessionService {
             let mut cursor = Some(root_id);
             while let Some(id) = cursor {
                 if !visited.insert(id) {
-                    anyhow::bail!("Harness inheritance cycle detected");
+                    return Err(crate::errors::BadRequestError::new(
+                        "Harness inheritance cycle detected",
+                    )
+                    .into());
                 }
                 let row = rows_by_id
                     .get(&id)

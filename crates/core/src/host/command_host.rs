@@ -26,7 +26,7 @@ use crate::session_files::SessionFileSystem;
 use everruns_contracts::driver_registry::{
     ChatDriver, DriverRegistry, LlmCallConfig, Message, MessageRole, ToolSearchConfig,
 };
-use everruns_contracts::error::{AgentLoopError, Result};
+use everruns_contracts::error::{AgentLoopError, LlmErrorKind, Result};
 use everruns_contracts::runtime_provider::ProviderEndpoint;
 use everruns_contracts::typed_id::SessionId;
 use everruns_contracts::user_facing_error::UserFacingErrorContext;
@@ -233,8 +233,8 @@ impl StoreCommandHost {
         resolve_model_execution(self.provider_store.as_ref(), &self.driver_registry, spec)
             .await
             .map_err(|error| SessionCompletionError::Completion {
-                error: error.to_string(),
-                context: error_context,
+                error,
+                context: Box::new(error_context),
             })
     }
 
@@ -358,9 +358,9 @@ impl CommandHost for StoreCommandHost {
     ) -> std::result::Result<SessionCompletion, SessionCompletionError> {
         let prepared = self.prepare_completion(request).await?;
         let usage = self.usage_recorder(&prepared);
-        let completion_error = |error: String| SessionCompletionError::Completion {
+        let completion_error = |error: AgentLoopError| SessionCompletionError::Completion {
             error,
-            context: prepared.context.clone(),
+            context: Box::new(prepared.context.clone()),
         };
         let response = prepared
             .driver
@@ -379,12 +379,13 @@ impl CommandHost for StoreCommandHost {
                 .await
                 .map_err(SessionCompletionError::InvalidRequest)?;
         }
-        let response = response.map_err(|error| completion_error(error.to_string()))?;
+        let response = response.map_err(&completion_error)?;
         let text = response.text.trim().to_string();
         if text.is_empty() {
-            return Err(completion_error(
-                "session completion returned an empty response".to_string(),
-            ));
+            return Err(completion_error(AgentLoopError::llm_kind(
+                LlmErrorKind::MalformedResponse,
+                "session completion returned an empty response",
+            )));
         }
         Ok(SessionCompletion { text })
     }
@@ -412,8 +413,8 @@ impl CommandHost for StoreCommandHost {
                 .map_err(SessionCompletionError::InvalidRequest)?;
         }
         let events = events.map_err(|error| SessionCompletionError::Completion {
-            error: error.to_string(),
-            context: prepared.context.clone(),
+            error,
+            context: Box::new(prepared.context.clone()),
         })?;
         let events = match usage {
             Some(usage) => usage.stream(events),

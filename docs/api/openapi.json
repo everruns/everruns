@@ -33514,11 +33514,11 @@
                   "$ref": "#/components/schemas/ErrorResponse"
                 },
                 "example": {
-                  "code": "harness_not_found",
+                  "code": "not_found",
                   "detail": "Harness 'generic' not found in org org_00000000000000000000000000000001.",
                   "status": 404,
                   "title": "Not Found",
-                  "type": "https://everruns.com/docs/errors/harness_not_found"
+                  "type": "https://everruns.com/docs/reference/errors/#not_found"
                 }
               }
             }
@@ -34263,11 +34263,11 @@
                   "$ref": "#/components/schemas/ErrorResponse"
                 },
                 "example": {
-                  "code": "session_not_found",
+                  "code": "not_found",
                   "detail": "Session session_01933b5a000070008000000000000001 not found in org org_00000000000000000000000000000001.",
                   "status": 404,
                   "title": "Not Found",
-                  "type": "https://everruns.com/docs/errors/session_not_found"
+                  "type": "https://everruns.com/docs/reference/errors/#not_found"
                 }
               }
             }
@@ -54090,7 +54090,7 @@
               "null"
             ],
             "description": "Stable, machine-readable error code (snake_case).",
-            "example": "session_not_found"
+            "example": "not_found"
           },
           "detail": {
             "type": [
@@ -54144,7 +54144,7 @@
               "null"
             ],
             "description": "RFC 9457 problem type URI. Optional; identifies the problem class.",
-            "example": "https://everruns.com/docs/errors/session_not_found"
+            "example": "https://everruns.com/docs/reference/errors/#not_found"
           }
         }
       },

@@ -137,7 +137,7 @@ pub(super) async fn deny_self(ctx: &Ctx, entity_ref: &str) -> Result<(), Command
             "A session acting for {entity_ref} cannot read or change its own manager context or \
              history; ask a manager of {entity_ref} instead"
         ))
-        .with_code("self_inspection_denied"));
+        .with_code(&everruns_contracts::error_codes::SELF_INSPECTION_DENIED));
     }
     Ok(())
 }
@@ -203,11 +203,11 @@ async fn write(
                  again and merge your edit",
                     key.entity_ref
                 ))
-                .with_code(MANAGER_CONTEXT_CHANGED)
+                .with_code(&everruns_contracts::error_codes::MANAGER_CONTEXT_CHANGED)
                 .with_action(reread_action(&key.entity_ref))
             }
             ManagerContextWriteError::TooLarge(_) => CommandError::unprocessable(error.to_string())
-                .with_code("manager_context_too_large"),
+                .with_code(&everruns_contracts::error_codes::MANAGER_CONTEXT_TOO_LARGE),
             ManagerContextWriteError::Storage(error) => CommandError::internal(error),
         })?;
     let output = ManagerContext::of(entity_kind, key.entity_ref, Some(row));

@@ -79,6 +79,7 @@ Key fields:
 - `channel_id`: Optional channel to listen on
 - `team_id`: Slack workspace ID
 - `session_strategy`: `per_thread` (default), `per_channel`, `per_user`
+- `stuck_agent_notices`: on unless `false`; see [Stuck Agents](../runtime-resources/stuck-agents.md)
 
 ## Session Strategies
 

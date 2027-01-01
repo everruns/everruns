@@ -321,3 +321,24 @@ async fn room_conversation_messages_reach_the_posting_listener() {
         .unwrap();
     assert_eq!(listener.0.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
+
+#[tokio::test]
+async fn an_org_set_up_before_an_event_was_wanted_is_asked_again() {
+    let (cp, _, _) = control_plane().await;
+    cp.db.dp_set_org_enabled(ORG).await.unwrap();
+    event_tap::resync(&cp.db, ORG).await;
+    let wanted = everruns_contracts::runtime::events::TURN_SEALED;
+    assert!(policy_events(&cp).await.iter().any(|kind| kind == wanted));
+    sqlx::query(
+        "UPDATE dp_config_items SET body = jsonb_set(body, '{events}', '[]') \
+         WHERE org_id = $1 AND kind = 'policy'",
+    )
+    .bind(ORG)
+    .execute(cp.db.pool())
+    .await
+    .unwrap();
+    event_tap::resync_outdated(&cp.db).await.unwrap();
+    assert!(policy_events(&cp).await.iter().any(|kind| kind == wanted));
+    let left = cp.db.dp_orgs_without_event(wanted, 10).await.unwrap();
+    assert!(left.is_empty(), "{left:?}");
+}

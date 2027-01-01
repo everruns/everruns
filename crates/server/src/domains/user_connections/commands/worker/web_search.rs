@@ -85,7 +85,7 @@ impl Command for WorkerGetWebSearchAccountKey {
         let encryption = ctx
             .encryption
             .as_ref()
-            .ok_or_else(|| CommandError::unavailable("Encryption not configured"))?;
+            .ok_or_else(crate::domains::common::encryption_not_configured)?;
         encryption
             .decrypt_to_string(&encrypted)
             .map(Some)

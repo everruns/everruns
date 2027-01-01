@@ -82,7 +82,9 @@ impl Command for TransportConflictCommand {
         let error = match self.kind.as_str() {
             "database" => anyhow::Error::new(sqlx::Error::database(TestUniqueViolation))
                 .context("create resource"),
-            "domain" => anyhow::anyhow!(SAFE_DOMAIN_DETAIL),
+            "domain" => crate::errors::ConflictError::new(SAFE_DOMAIN_DETAIL)
+                .with_code(&everruns_contracts::error_codes::ALREADY_EXISTS)
+                .into(),
             other => anyhow::anyhow!("Unknown test conflict kind: {other}"),
         };
         Err(classify_anyhow(error))

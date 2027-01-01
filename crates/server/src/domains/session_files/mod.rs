@@ -6,6 +6,7 @@ pub mod grep;
 pub mod limits;
 pub mod memory_mounts;
 pub mod queries;
+pub(crate) mod refusal;
 pub mod service;
 pub mod types;
 pub mod virtual_mount_registry;

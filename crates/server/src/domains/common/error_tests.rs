@@ -68,8 +68,8 @@ fn classify_anyhow_maps_flattened_pool_exhaustion_to_service_unavailable() {
 
     assert_eq!(err.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(
-        err.code.as_deref(),
-        Some(crate::errors::DATABASE_POOL_EXHAUSTED_CODE)
+        err.code,
+        Some(everruns_contracts::error_codes::DATABASE_POOL_EXHAUSTED.code)
     );
 }
 #[test]
@@ -87,7 +87,11 @@ fn unique_conflict_http_response_redacts_database_details() {
 
 #[test]
 fn domain_conflict_http_response_preserves_safe_detail() {
-    let err = classify_anyhow(anyhow::anyhow!("Agent already exists"));
+    let err = classify_anyhow(
+        CommandError::conflict("Agent already exists")
+            .with_code(&everruns_contracts::error_codes::ALREADY_EXISTS)
+            .into(),
+    );
     let (status, body) = <(StatusCode, Json<ErrorResponse>)>::from(err);
 
     assert_eq!(status, StatusCode::CONFLICT);
@@ -145,8 +149,8 @@ fn classify_anyhow_maps_pool_timeout_to_service_unavailable() {
     ));
     assert_eq!(err.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(
-        err.code.as_deref(),
-        Some(crate::errors::DATABASE_POOL_EXHAUSTED_CODE)
+        err.code,
+        Some(everruns_contracts::error_codes::DATABASE_POOL_EXHAUSTED.code)
     );
     assert_eq!(
         err.retry_after_seconds,
@@ -180,39 +184,24 @@ fn classify_anyhow_maps_mcp_server_not_found() {
     assert_eq!(err.status(), StatusCode::NOT_FOUND);
 }
 
-// EVE-437: every substring added to the `is_bad_request` list must in
-// fact map an `anyhow::bail!` to `CommandError::BadRequest` rather than
-// silently 500ing. New entries here pin the contract.
+// The words of an error never decide its kind: a fault that happens to read
+// like a refusal stays a fault, and a typed error keeps its kind and code
+// through any context added on the way.
 #[test]
-fn classify_anyhow_maps_eve437_validation_substrings() {
-    let cases = [
-        "Harness inheritance cycle detected",
-        "Harness cannot inherit from itself",
-        "Parent harness must be active",
-        "Cannot archive or delete harness while child harnesses still inherit from it: a, b",
-        "Could not find a unique name for 'foo'",
-        "eval target must specify harness_id or harness_name",
-        "harness_id and harness_name are mutually exclusive in eval target",
-        "Only API key MCP servers can store an API key",
-        "API key auth mode requires an API key",
-        "API key auth mode requires a non-empty API key",
-        "OAuth MCP servers require a user connection before tools can be refreshed",
-        // EVE-649: org MCP server transport validation
-        "stdio MCP servers are not supported for organization MCP servers",
-    ];
-    for raw in cases {
-        let err = classify_anyhow(anyhow::anyhow!("{raw}"));
-        assert!(
-            matches!(
-                err,
-                CommandError {
-                    kind: CommandErrorKind::BadRequest(_),
-                    ..
-                }
-            ),
-            "{raw} must classify as BadRequest, got {err:?}"
-        );
+fn classify_anyhow_goes_by_type_not_by_words() {
+    for words in ["Agent already exists", "Harness cannot inherit from itself"] {
+        let err = classify_anyhow(anyhow::anyhow!(words));
+        assert!(matches!(err.kind, CommandErrorKind::Internal(_)), "{words}");
     }
+    let typed = anyhow::Error::from(
+        CommandError::forbidden("read-only")
+            .with_code(&everruns_contracts::error_codes::FILE_READ_ONLY),
+    )
+    .context("write the file");
+    let err = classify_anyhow(typed);
+    assert_eq!(err.status(), StatusCode::FORBIDDEN);
+    assert_eq!(err.code, Some("file_read_only"));
+    assert_eq!(err.next_steps().len(), 1);
 }
 
 // EVE-437: a generic anyhow error with no recognized pattern must keep
@@ -257,7 +246,7 @@ fn classify_anyhow_maps_policy_error() {
 fn http_adapter_propagates_extensions() {
     use crate::common_dto::AllowedAction;
     let err = CommandError::conflict("agent already exists")
-        .with_code("agent_already_exists")
+        .with_code(&everruns_contracts::error_codes::ALREADY_EXISTS)
         .with_action(
             AllowedAction::new("get-existing")
                 .with_operation_id("get_agent")
@@ -269,7 +258,7 @@ fn http_adapter_propagates_extensions() {
     assert_eq!(body.status, 409);
     assert_eq!(body.title, "Conflict");
     assert_eq!(body.detail.as_deref(), Some("agent already exists"));
-    assert_eq!(body.code.as_deref(), Some("agent_already_exists"));
+    assert_eq!(body.code.as_deref(), Some("already_exists"));
     assert_eq!(body.allowed_actions.len(), 1);
     assert_eq!(body.allowed_actions[0].rel, "get-existing");
     assert_eq!(
@@ -301,7 +290,7 @@ fn mcp_format_dispatch_error_unchanged_by_extensions() {
     // CommandError MUST NOT alter that wire string.
     let plain = CommandError::bad_request("missing field 'name'");
     let with_ext = CommandError::bad_request("missing field 'name'")
-        .with_code("agent_name_required")
+        .with_code(&everruns_contracts::error_codes::INVALID_AGENT)
         .with_retry_after(0);
     assert_eq!(plain.to_string(), "missing field 'name'");
     assert_eq!(with_ext.to_string(), "missing field 'name'");

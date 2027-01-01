@@ -462,7 +462,9 @@ impl ModelService {
                 provider_id
                     .parse::<ProviderId>()
                     .map(|id| id.uuid())
-                    .map_err(|err| anyhow::anyhow!("Invalid provider ID: {err}"))?,
+                    .map_err(|err| {
+                        crate::errors::BadRequestError::new(format!("Invalid provider ID: {err}"))
+                    })?,
             ),
             None => None,
         };

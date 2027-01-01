@@ -262,7 +262,7 @@ impl From<RateLimitError> for Response {
     fn from(_: RateLimitError) -> Self {
         let body =
             crate::api::common::ErrorResponse::new("Too many requests. Please try again later.")
-                .with_code("rate_limited")
+                .with_code(&everruns_contracts::error_codes::RATE_LIMITED)
                 .with_retry_after(60)
                 .with_action(
                     crate::api::common::AllowedAction::new("retry-later")

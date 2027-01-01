@@ -18,6 +18,7 @@
 //! See [`crate::channels::slack::approvals`].
 
 mod permission_answers;
+mod stuck_notices;
 
 use crate::domains::agent_channels::record::slack_channel::SlackChannelConfig;
 use axum::body::Bytes;
@@ -448,6 +449,12 @@ async fn handle_block_action(
             &payload,
         )
         .await;
+    }
+    if action
+        .action_id
+        .starts_with(super::super::stuck_agents::ACTION_PREFIX)
+    {
+        return stuck_notices::handle_notice_action(state, ingress, slack_channel, &payload).await;
     }
     let Some(decision) = ApprovalDecision::from_action_id(&action.action_id) else {
         // A block action from some other card. Not ours to answer.

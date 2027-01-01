@@ -237,8 +237,8 @@ mod tests {
     #[tokio::test]
     async fn execute_command_classifies_provider_errors() {
         let host = StubHost::returning(Err(SessionCompletionError::Completion {
-            error: "OpenAI API error (429): rate limit exceeded".to_string(),
-            context: UserFacingErrorContext::default().with_provider("openai"),
+            error: AgentLoopError::llm("OpenAI API error (429): rate limit exceeded"),
+            context: Box::new(UserFacingErrorContext::default().with_provider("openai")),
         }));
         let ctx = execution_context(host);
 

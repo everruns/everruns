@@ -17,7 +17,7 @@ impl StorageBackend {
         if let Some(id) = model_id
             && self.get_model(org_id, id).await?.is_none()
         {
-            anyhow::bail!("Decision model not found");
+            return Err(crate::errors::ResourceNotFoundError::new("Decision model").into());
         }
         {
             let db = self.database();

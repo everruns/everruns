@@ -85,38 +85,6 @@ async fn internal_error_response_redacts_source_details() {
 }
 
 #[test]
-fn classify_unique_conflict_redacts_database_details() {
-    let raw = "error returned from database: duplicate key value violates unique constraint \
-               \"idx_memories_org_name_active\" at sqlx-postgres/src/connection.rs:666";
-    let error = anyhow::anyhow!(raw).context("create memory");
-    let (status, body) = classify_anyhow_error(&error).expect("classified conflict");
-
-    assert_eq!(status, StatusCode::CONFLICT);
-    assert_eq!(
-        body.0.detail.as_deref(),
-        Some(crate::errors::ALREADY_EXISTS_DETAIL)
-    );
-    assert_eq!(
-        body.0.code.as_deref(),
-        Some(crate::errors::ALREADY_EXISTS_CODE)
-    );
-    assert!(!serde_json::to_string(&body.0).unwrap().contains(raw));
-}
-
-#[test]
-fn classify_domain_conflict_preserves_safe_detail() {
-    let error = anyhow::anyhow!("Memory already exists");
-    let (status, body) = classify_anyhow_error(&error).expect("classified conflict");
-
-    assert_eq!(status, StatusCode::CONFLICT);
-    assert_eq!(body.0.detail.as_deref(), Some("Memory already exists"));
-    assert_eq!(
-        body.0.code.as_deref(),
-        Some(crate::errors::ALREADY_EXISTS_CODE)
-    );
-}
-
-#[test]
 fn test_api_option_ext_ok_or_not_found() {
     let some: Option<i32> = Some(42);
     assert_eq!(some.ok_or_not_found().unwrap(), 42);
@@ -458,7 +426,7 @@ fn problem_details_constructors_set_status_title_code() {
 fn problem_details_builders_add_extensions() {
     let response = ErrorResponse::new("Shorten 'name'")
         .with_title("Validation failed")
-        .with_code("agent_name_too_long")
+        .with_code(&everruns_contracts::error_codes::INVALID_AGENT)
         .with_type("https://errors.everruns.com/validation/agent-name-too-long")
         .with_instance("/v1/platform/agents")
         .with_action(
@@ -472,7 +440,7 @@ fn problem_details_builders_add_extensions() {
     assert_eq!(value["title"], "Validation failed");
     assert_eq!(value["status"], 422);
     assert_eq!(value["detail"], "Shorten 'name'");
-    assert_eq!(value["code"], "agent_name_too_long");
+    assert_eq!(value["code"], "invalid_agent");
     assert_eq!(value["instance"], "/v1/platform/agents");
     assert_eq!(
         value["type"],
@@ -488,7 +456,8 @@ fn problem_details_builders_add_extensions() {
 fn problem_details_omits_unset_optional_fields() {
     let (_, body) = ErrorResponse::not_found("Agent");
     let value = serde_json::to_value(&body.0).unwrap();
-    assert!(value.get("type").is_none());
+    // The type always points at the code's entry in the error reference.
+    assert!(value["type"].as_str().unwrap().ends_with("#not_found"));
     assert!(value.get("instance").is_none());
     assert!(value.get("retry_after_seconds").is_none());
     assert!(value.get("allowed_actions").is_none());
@@ -497,7 +466,7 @@ fn problem_details_omits_unset_optional_fields() {
 #[test]
 fn problem_details_rate_limit_carries_retry_after() {
     let body = ErrorResponse::new("Too many requests.")
-        .with_code("rate_limited")
+        .with_code(&everruns_contracts::error_codes::RATE_LIMITED)
         .with_retry_after(60)
         .with_action(
             AllowedAction::new("retry-later")

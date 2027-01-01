@@ -16,7 +16,7 @@ impl StorageBackend {
         if let Some(id) = model_id
             && self.get_model(org_id, id).await?.is_none()
         {
-            anyhow::bail!("Image model not found");
+            return Err(crate::errors::ResourceNotFoundError::new("Image model").into());
         }
         let db = self.database();
         if let Some(id) = model_id {

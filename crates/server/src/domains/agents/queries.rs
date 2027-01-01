@@ -288,7 +288,11 @@ pub async fn find_unique_name(
             return Ok(candidate);
         }
     }
-    anyhow::bail!("Could not find a unique name for '{base_name}'")
+    Err(crate::errors::ConflictError::new(format!(
+        "Could not find a unique name for '{base_name}'"
+    ))
+    .with_code(&everruns_contracts::error_codes::ALREADY_EXISTS)
+    .into())
 }
 
 /// Validate default_model_id exists in the org.

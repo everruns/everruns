@@ -35,7 +35,19 @@ pub mod codes {
     pub const PROVIDER_ATTESTATION_REQUIRED: &str = "provider_attestation_required";
     pub const MODEL_REFUSAL: &str = "model_refusal";
     pub const PROVIDER_UNAVAILABLE: &str = "provider_unavailable";
+    /// The run failed for a reason no other code names. The error carries
+    /// `reference` (the turn ID, which the server logs with the cause) and, at
+    /// standard disclosure, `retryable`.
     pub const PROCESSING_ERROR: &str = "processing_error";
+    /// The provider refused the request itself (a 4xx that is neither the key,
+    /// the quota, a limit nor the size), so sending it again changes nothing.
+    pub const PROVIDER_REQUEST_REJECTED: &str = "provider_request_rejected";
+    /// The provider answered, but the answer could not be used: it broke off
+    /// or was empty.
+    pub const PROVIDER_RESPONSE_INVALID: &str = "provider_response_invalid";
+    /// The storage behind the run did not answer. Nothing is wrong with the
+    /// message or the agent.
+    pub const STORAGE_UNAVAILABLE: &str = "storage_unavailable";
     /// Provider-held session state is gone. Nothing emits this since the
     /// OpenAI Agents API backend was removed; kept so recorded events that
     /// carry the code still render.
@@ -394,6 +406,19 @@ impl UserFacingError {
         }
     }
 
+    /// Add what lets someone find the cause in the server's logs: the turn ID
+    /// they were logged with. Only for codes that do not name the cause
+    /// themselves. Applied after disclosure, because the ID says nothing about
+    /// the failure and a reader who sees no detail needs it most.
+    pub fn with_reference(self, turn_id: crate::typed_id::TurnId) -> Self {
+        match self.code.as_str() {
+            codes::PROCESSING_ERROR | codes::STORAGE_UNAVAILABLE => {
+                self.with_field("reference", turn_id.to_string())
+            }
+            _ => self,
+        }
+    }
+
     pub fn error_fields(&self) -> Option<UserFacingErrorFields> {
         (!self.fields.is_empty()).then_some(self.fields.clone())
     }
@@ -510,7 +535,12 @@ impl UserFacingError {
                     .to_string()
             }
             codes::DEPENDENCY_UNAVAILABLE => {
-                "Execution stopped because a required dependency is unavailable.".to_string()
+                let what = string_field(&self.fields, "dependency").unwrap_or("agent or harness");
+                let state = string_field(&self.fields, "state").unwrap_or("archived or deleted");
+                let next = if state == "deleted" { "Start" } else { "Restore it, or start" };
+                format!(
+                    "This chat's {what} was {state}, so it cannot run. {next} a chat with another agent."
+                )
             }
             codes::CONTEXT_SUMMARY_FAILED => {
                 "The conversation history had to be summarized before this turn, but the model's summary came back cut off or empty, even after a retry with more room. Nothing was lost. Send the message again to retry, or use a model with a larger output limit for summaries."
@@ -520,9 +550,36 @@ impl UserFacingError {
                 "A connected tool uses an input schema that this model provider does not support. Update the integration or choose a different model provider, then try again."
                     .to_string()
             }
-            _ => "I encountered an error while processing your request. Please try again later."
-                .to_string(),
+            codes::PROVIDER_REQUEST_REJECTED => {
+                "The AI provider did not accept this request, and sending it again will not help. Choose another model, or ask an administrator to check the model's settings."
+                    .to_string()
+            }
+            codes::PROVIDER_RESPONSE_INVALID => {
+                "The AI provider's answer broke off or came back empty. Send the message again. If it keeps happening, choose another model."
+                    .to_string()
+            }
+            codes::STORAGE_UNAVAILABLE => with_reference_line(
+                "The storage behind this chat did not answer, so the turn stopped. Send the message again shortly.",
+                &self.fields,
+            ),
+            _ => processing_error_message(&self.fields),
         }
+    }
+}
+
+fn processing_error_message(fields: &UserFacingErrorFields) -> String {
+    let next = if fields.get("retryable").and_then(Value::as_bool) == Some(false) {
+        "Something failed on the server, and sending the message again will not help. Ask an administrator to look at the server logs."
+    } else {
+        "Something failed on the server, so the turn stopped. Send the message again. If it fails again, ask an administrator to look at the server logs."
+    };
+    with_reference_line(next, fields)
+}
+
+fn with_reference_line(message: &str, fields: &UserFacingErrorFields) -> String {
+    match string_field(fields, "reference") {
+        Some(reference) => format!("{message} Reference: {reference}"),
+        None => message.to_string(),
     }
 }
 
@@ -1255,7 +1312,7 @@ mod tests {
         assert_eq!(wire(&generic), json!({"code":"processing_error"}));
         assert_eq!(
             generic.fallback_message(),
-            "I encountered an error while processing your request. Please try again later."
+            "Something failed on the server, so the turn stopped. Send the message again. If it fails again, ask an administrator to look at the server logs."
         );
         assert_eq!(
             error.apply_disclosure(ErrorDisclosure::Standard, Some(detail)),

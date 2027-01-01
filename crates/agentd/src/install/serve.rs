@@ -324,6 +324,10 @@ async fn start_on_runtime(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Resu
             auth,
             crate::install_auth::check,
         ))
+        // Outermost, so a refused credential reads like any other refusal.
+        .layer(axum::middleware::from_fn(
+            crate::gateway::problem::documents,
+        ))
         // The file service checks its own per-sandbox tokens, not API keys.
         .merge(crate::fsd::Fsd::new(gateway.clone(), store.clone()).router());
     tracing::info!(%addr, dev = cfg.dev, "agentd serving");

@@ -76,7 +76,11 @@ impl std::error::Error for ApiError {}
 fn write_problem(f: &mut std::fmt::Formatter<'_>, problem: &Value) -> std::fmt::Result {
     let message = problem["detail"].as_str().or(problem["title"].as_str());
     f.write_str(message.unwrap_or_default())?;
-    if let Some(code) = problem["code"].as_str() {
+    // A general code only repeats the status.
+    let code = problem["code"].as_str().filter(|code| {
+        !everruns_contracts::error_codes::find(code).is_some_and(|known| known.is_general())
+    });
+    if let Some(code) = code {
         write!(f, " [{code}]")?;
     }
     for hint in problem["allowed_actions"]

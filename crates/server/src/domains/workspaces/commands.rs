@@ -174,13 +174,7 @@ impl Command for UpdateWorkspaceCmd {
                 },
             )
             .await
-            .map_err(|e| {
-                if e.to_string().contains("already exists") {
-                    CommandError::conflict("Workspace name already exists")
-                } else {
-                    classify_anyhow(e)
-                }
-            })?
+            .map_err(classify_anyhow)?
             .ok_or_else(|| CommandError::not_found("Workspace"))?;
         Ok(workspace_response(row))
     }

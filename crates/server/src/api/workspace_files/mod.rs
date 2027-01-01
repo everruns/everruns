@@ -17,7 +17,7 @@ use crate::api::session_files::{
 };
 use crate::auth::{AuthState, ResolvedOrg};
 use crate::domains::session_files::queries::{
-    USER_MEMORY_MOUNT_PATH, is_user_memory_path, is_user_memory_path_or_ancestor,
+    self, USER_MEMORY_MOUNT_PATH, is_user_memory_path, is_user_memory_path_or_ancestor,
     redact_user_memory_files, user_memory_allowed_for_workspace,
 };
 use crate::domains::session_files::{
@@ -41,7 +41,7 @@ use futures::StreamExt;
 use std::sync::Arc;
 use uuid::Uuid;
 
-use super::common::{ApiPolicyResultExt, ListResponse, impl_auth_state};
+use super::common::{ApiPolicyResultExt, ErrorResponse, ListResponse, impl_auth_state, problem};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -165,7 +165,7 @@ struct WorkspaceAccess {
 
 impl WorkspaceAccess {
     /// Reads (get, stat, download, preview) of a path inside `/memory/user`.
-    fn ensure_read(&self, path: &str) -> Result<(), (StatusCode, String)> {
+    fn ensure_read(&self, path: &str) -> Result<(), (StatusCode, Json<ErrorResponse>)> {
         if !self.user_memory_allowed && is_user_memory_path(path) {
             return Err(user_memory_forbidden());
         }
@@ -174,7 +174,7 @@ impl WorkspaceAccess {
 
     /// Mutations also cover ancestors: deleting or moving `/memory` would
     /// carry the private subtree with it.
-    fn ensure_mutation(&self, path: &str) -> Result<(), (StatusCode, String)> {
+    fn ensure_mutation(&self, path: &str) -> Result<(), (StatusCode, Json<ErrorResponse>)> {
         if !self.user_memory_allowed && is_user_memory_path_or_ancestor(path) {
             return Err(user_memory_forbidden());
         }
@@ -190,8 +190,8 @@ impl WorkspaceAccess {
     }
 }
 
-fn user_memory_forbidden() -> (StatusCode, String) {
-    (
+fn user_memory_forbidden() -> (StatusCode, Json<ErrorResponse>) {
+    problem(
         StatusCode::FORBIDDEN,
         "User memory is private to the session owner".to_string(),
     )
@@ -201,7 +201,7 @@ async fn workspace_access(
     state: &AppState,
     org: &ResolvedOrg,
     row: &WorkspaceRow,
-) -> Result<WorkspaceAccess, (StatusCode, String)> {
+) -> Result<WorkspaceAccess, (StatusCode, Json<ErrorResponse>)> {
     let caller = Caller::from(org);
     let user_memory_allowed =
         user_memory_allowed_for_workspace(&state.db, org.org_id, row.id, &caller)
@@ -219,25 +219,21 @@ async fn resolve_workspace(
     workspace_id: &str,
     policy: &Policy,
     operation: &str,
-) -> Result<WorkspaceRow, (StatusCode, String)> {
+) -> Result<WorkspaceRow, (StatusCode, Json<ErrorResponse>)> {
     let caller = Caller::from(org);
     policy
         .evaluate_with(state.auth.permission_resolver.as_ref(), &caller)
         .map_err(anyhow::Error::from)
-        .map_policy_or_internal(operation)
-        .map_err(|(status, body)| {
-            let err = body.0;
-            (status, err.detail.unwrap_or(err.title))
-        })?;
+        .map_policy_or_internal(operation)?;
     let id: WorkspaceId = workspace_id
         .parse()
-        .map_err(|_| (StatusCode::NOT_FOUND, "Workspace not found".to_string()))?;
+        .map_err(|_| problem(StatusCode::NOT_FOUND, "Workspace not found".to_string()))?;
     let row = state
         .db
         .get_workspace(org.org_id, id)
         .await
         .map_err(internal_error)?
-        .ok_or((StatusCode::NOT_FOUND, "Workspace not found".to_string()))?;
+        .ok_or_else(|| problem(StatusCode::NOT_FOUND, "Workspace not found"))?;
     Ok(row)
 }
 
@@ -246,7 +242,7 @@ async fn resolve_for_read(
     org: &ResolvedOrg,
     workspace_id: &str,
     operation: &str,
-) -> Result<WorkspaceAccess, (StatusCode, String)> {
+) -> Result<WorkspaceAccess, (StatusCode, Json<ErrorResponse>)> {
     let row = resolve_workspace(state, org, workspace_id, &WORKSPACE_VIEW, operation).await?;
     workspace_access(state, org, &row).await
 }
@@ -256,10 +252,10 @@ async fn resolve_for_write(
     org: &ResolvedOrg,
     workspace_id: &str,
     operation: &str,
-) -> Result<WorkspaceAccess, (StatusCode, String)> {
+) -> Result<WorkspaceAccess, (StatusCode, Json<ErrorResponse>)> {
     let row = resolve_workspace(state, org, workspace_id, &WORKSPACE_MANAGE, operation).await?;
     if row.status != "active" {
-        return Err((
+        return Err(problem(
             StatusCode::FORBIDDEN,
             format!("Workspace is {} and cannot be modified", row.status),
         ));
@@ -267,36 +263,16 @@ async fn resolve_for_write(
     workspace_access(state, org, &row).await
 }
 
-fn internal_error<Kind>(e: impl WithCauses<Kind>) -> (StatusCode, String) {
+fn internal_error<Kind>(e: impl WithCauses<Kind>) -> (StatusCode, Json<ErrorResponse>) {
     tracing::error!(error = %e.with_causes(), "workspace_files: internal error");
-    (
+    problem(
         StatusCode::INTERNAL_SERVER_ERROR,
         crate::middleware::internal_error_message(),
     )
 }
 
-fn service_error<E: std::fmt::Display>(e: E) -> (StatusCode, String) {
-    let msg = e.to_string();
-    let lower = msg.to_lowercase();
-    if lower.contains("not found") {
-        (StatusCode::NOT_FOUND, msg)
-    } else if lower.contains("already exists") {
-        (StatusCode::CONFLICT, msg)
-    } else if lower.contains("readonly") || lower.contains("read-only") {
-        (StatusCode::FORBIDDEN, msg)
-    } else if lower.contains("invalid") || lower.contains("not empty") {
-        (StatusCode::BAD_REQUEST, msg)
-    } else if lower.contains("download it instead") {
-        // FileTooLargeToLoad: the JSON surface cannot carry it; the raw
-        // download endpoint streams it.
-        (StatusCode::UNPROCESSABLE_ENTITY, msg)
-    } else {
-        tracing::error!(error = %msg, "workspace_files: service error");
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            crate::middleware::internal_error_message(),
-        )
-    }
+fn service_error(error: anyhow::Error) -> (StatusCode, Json<ErrorResponse>) {
+    queries::classify_storage(error).into()
 }
 
 /// GET /v1/platform/workspaces/{workspace_id}/fs - Workspace root listing
@@ -319,7 +295,7 @@ pub async fn get_root(
     State(state): State<AppState>,
     Path(workspace_id): Path<String>,
     Query(query): Query<GetQuery>,
-) -> Result<Json<ListResponse<FileInfo>>, (StatusCode, String)> {
+) -> Result<Json<ListResponse<FileInfo>>, (StatusCode, Json<ErrorResponse>)> {
     let access = resolve_for_read(
         &state,
         &org,
@@ -358,7 +334,7 @@ pub async fn get_path(
     Path((workspace_id, path)): Path<(String, String)>,
     headers: HeaderMap,
     Query(query): Query<GetQuery>,
-) -> Result<Response, (StatusCode, String)> {
+) -> Result<Response, (StatusCode, Json<ErrorResponse>)> {
     let access =
         resolve_for_read(&state, &org, &workspace_id, "authorize read workspace file").await?;
     let path = normalize_path(&path);
@@ -368,7 +344,7 @@ pub async fn get_path(
         .stat(access.key, &path)
         .await
         .map_err(service_error)?
-        .ok_or((StatusCode::NOT_FOUND, "Not found".to_string()))?;
+        .ok_or_else(|| problem(StatusCode::NOT_FOUND, "Not found"))?;
     if stat.is_directory {
         let files = if query.recursive {
             state.file_service.list_all(access.key).await
@@ -390,13 +366,13 @@ pub async fn get_path(
             .read_file(access.key, &path)
             .await
             .map_err(service_error)?
-            .ok_or((StatusCode::NOT_FOUND, "Not found".to_string()))?;
+            .ok_or_else(|| problem(StatusCode::NOT_FOUND, "Not found"))?;
         Ok(Json(GetResponse::File(file)).into_response())
     }
 }
 
-pub async fn create_root(_org: ResolvedOrg) -> (StatusCode, String) {
-    (
+pub async fn create_root(_org: ResolvedOrg) -> (StatusCode, Json<ErrorResponse>) {
+    problem(
         StatusCode::BAD_REQUEST,
         "Cannot create at root path, specify a path".to_string(),
     )
@@ -424,7 +400,7 @@ pub async fn create_path(
     State(state): State<AppState>,
     Path((workspace_id, path)): Path<(String, String)>,
     Json(req): Json<CreateFileRequest>,
-) -> Result<(StatusCode, Json<SessionFile>), (StatusCode, String)> {
+) -> Result<(StatusCode, Json<SessionFile>), (StatusCode, Json<ErrorResponse>)> {
     let access = resolve_for_write(
         &state,
         &org,
@@ -435,7 +411,7 @@ pub async fn create_path(
     let path = normalize_path(&path);
     access.ensure_mutation(&path)?;
     if is_reserved_path(&path) {
-        return Err((
+        return Err(problem(
             StatusCode::BAD_REQUEST,
             "The top-level folder '_' is reserved for file actions".to_string(),
         ));
@@ -500,7 +476,7 @@ pub async fn update_path(
     State(state): State<AppState>,
     Path((workspace_id, path)): Path<(String, String)>,
     Json(req): Json<UpdateFileRequest>,
-) -> Result<Json<SessionFile>, (StatusCode, String)> {
+) -> Result<Json<SessionFile>, (StatusCode, Json<ErrorResponse>)> {
     let access = resolve_for_write(
         &state,
         &org,
@@ -511,7 +487,7 @@ pub async fn update_path(
     let path = normalize_path(&path);
     access.ensure_mutation(&path)?;
     if is_reserved_path(&path) {
-        return Err((
+        return Err(problem(
             StatusCode::BAD_REQUEST,
             "The top-level folder '_' is reserved for file actions".to_string(),
         ));
@@ -529,12 +505,12 @@ pub async fn update_path(
         )
         .await
         .map_err(service_error)?
-        .ok_or((StatusCode::NOT_FOUND, "Not found".to_string()))?;
+        .ok_or_else(|| problem(StatusCode::NOT_FOUND, "Not found"))?;
     Ok(Json(file))
 }
 
-pub async fn delete_root(_org: ResolvedOrg) -> (StatusCode, String) {
-    (
+pub async fn delete_root(_org: ResolvedOrg) -> (StatusCode, Json<ErrorResponse>) {
+    problem(
         StatusCode::BAD_REQUEST,
         "Cannot delete root directory".to_string(),
     )
@@ -562,7 +538,7 @@ pub async fn delete_path(
     State(state): State<AppState>,
     Path((workspace_id, path)): Path<(String, String)>,
     Query(query): Query<DeleteQuery>,
-) -> Result<Json<DeleteResponse>, (StatusCode, String)> {
+) -> Result<Json<DeleteResponse>, (StatusCode, Json<ErrorResponse>)> {
     let access = resolve_for_write(
         &state,
         &org,
@@ -600,7 +576,7 @@ pub async fn stat_file(
     State(state): State<AppState>,
     Path(workspace_id): Path<String>,
     Json(req): Json<StatRequest>,
-) -> Result<Json<FileStat>, (StatusCode, String)> {
+) -> Result<Json<FileStat>, (StatusCode, Json<ErrorResponse>)> {
     let access =
         resolve_for_read(&state, &org, &workspace_id, "authorize stat workspace file").await?;
     let path = normalize_path(&req.path);
@@ -610,7 +586,7 @@ pub async fn stat_file(
         .stat(access.key, &path)
         .await
         .map_err(service_error)?
-        .ok_or((StatusCode::NOT_FOUND, "Not found".to_string()))?;
+        .ok_or_else(|| problem(StatusCode::NOT_FOUND, "Not found"))?;
     Ok(Json(stat))
 }
 
@@ -634,7 +610,7 @@ pub async fn grep_files(
     State(state): State<AppState>,
     Path(workspace_id): Path<String>,
     Json(req): Json<GrepRequest>,
-) -> Result<Json<ListResponse<GrepResult>>, (StatusCode, String)> {
+) -> Result<Json<ListResponse<GrepResult>>, (StatusCode, Json<ErrorResponse>)> {
     let access = resolve_for_read(
         &state,
         &org,
@@ -683,7 +659,7 @@ pub async fn move_file(
     State(state): State<AppState>,
     Path(workspace_id): Path<String>,
     Json(req): Json<MoveFileRequest>,
-) -> Result<Json<SessionFile>, (StatusCode, String)> {
+) -> Result<Json<SessionFile>, (StatusCode, Json<ErrorResponse>)> {
     let access =
         resolve_for_write(&state, &org, &workspace_id, "authorize move workspace file").await?;
     access.ensure_mutation(&req.src_path)?;
@@ -699,7 +675,7 @@ pub async fn move_file(
         )
         .await
         .map_err(service_error)?
-        .ok_or((StatusCode::NOT_FOUND, "Source not found".to_string()))?;
+        .ok_or_else(|| problem(StatusCode::NOT_FOUND, "Source not found"))?;
     Ok(Json(file))
 }
 
@@ -725,7 +701,7 @@ pub async fn copy_file(
     State(state): State<AppState>,
     Path(workspace_id): Path<String>,
     Json(req): Json<CopyFileRequest>,
-) -> Result<(StatusCode, Json<SessionFile>), (StatusCode, String)> {
+) -> Result<(StatusCode, Json<SessionFile>), (StatusCode, Json<ErrorResponse>)> {
     let access =
         resolve_for_write(&state, &org, &workspace_id, "authorize copy workspace file").await?;
     access.ensure_mutation(&req.src_path)?;
@@ -741,7 +717,7 @@ pub async fn copy_file(
         )
         .await
         .map_err(service_error)?
-        .ok_or((StatusCode::NOT_FOUND, "Source not found".to_string()))?;
+        .ok_or_else(|| problem(StatusCode::NOT_FOUND, "Source not found"))?;
     Ok((StatusCode::CREATED, Json(file)))
 }
 
@@ -768,7 +744,7 @@ pub async fn download_path(
     State(state): State<AppState>,
     Path((workspace_id, path)): Path<(String, String)>,
     headers: HeaderMap,
-) -> Result<Response, (StatusCode, String)> {
+) -> Result<Response, (StatusCode, Json<ErrorResponse>)> {
     let access = resolve_for_read(
         &state,
         &org,
@@ -783,9 +759,9 @@ pub async fn download_path(
         .stat(access.key, &path)
         .await
         .map_err(service_error)?
-        .ok_or((StatusCode::NOT_FOUND, "Not found".to_string()))?;
+        .ok_or_else(|| problem(StatusCode::NOT_FOUND, "Not found"))?;
     if stat.is_directory {
-        return Err((
+        return Err(problem(
             StatusCode::BAD_REQUEST,
             "Cannot download a directory".to_string(),
         ));
@@ -820,7 +796,7 @@ pub async fn upload_path(
     Path((workspace_id, path)): Path<(String, String)>,
     headers: HeaderMap,
     body: axum::body::Body,
-) -> Result<Json<FileInfo>, (StatusCode, String)> {
+) -> Result<Json<FileInfo>, (StatusCode, Json<ErrorResponse>)> {
     use futures::TryStreamExt;
 
     let access = resolve_for_write(
@@ -833,7 +809,7 @@ pub async fn upload_path(
     let path = normalize_path(&path);
     access.ensure_mutation(&path)?;
     if is_reserved_path(&path) {
-        return Err((
+        return Err(problem(
             StatusCode::BAD_REQUEST,
             "The top-level folder '_' is reserved for file actions".to_string(),
         ));
@@ -854,22 +830,30 @@ pub async fn upload_path(
         .map_err(upload_error)
 }
 
-fn upload_error(error: anyhow::Error) -> (StatusCode, String) {
-    let lower = error.to_string().to_lowercase();
-    if error
+/// Everything [`service_error`] answers, except that content over a limit is a
+/// 413 here: the caller sent it as the request body.
+fn upload_error(error: anyhow::Error) -> (StatusCode, Json<ErrorResponse>) {
+    use everruns_contracts::error_codes as codes;
+    let too_large = error
         .downcast_ref::<crate::storage::blob_store::BlobTooLarge>()
-        .is_some()
-        || lower.contains("quota exceeded")
-        || lower.contains("too large")
-    {
-        (StatusCode::PAYLOAD_TOO_LARGE, error.to_string())
-    } else if lower.contains("cannot upload into")
-        || lower.contains("cannot update directory")
-        || lower.contains("cannot write a directory")
-    {
-        (StatusCode::BAD_REQUEST, error.to_string())
+        .map(ToString::to_string);
+    if let Some(message) = too_large {
+        return ErrorResponse::new(message)
+            .with_code(&codes::FILE_TOO_LARGE)
+            .into_response(StatusCode::PAYLOAD_TOO_LARGE);
+    }
+    let error = queries::classify_storage(error);
+    let over_limit = [
+        codes::FILE_TOO_LARGE.code,
+        codes::STORAGE_QUOTA_EXCEEDED.code,
+    ]
+    .iter()
+    .any(|code| error.code == Some(code));
+    let (status, body) = error.into();
+    if over_limit {
+        body.0.into_response(StatusCode::PAYLOAD_TOO_LARGE)
     } else {
-        service_error(error)
+        (status, body)
     }
 }
 
@@ -900,7 +884,7 @@ pub async fn preview_path(
     org: ResolvedOrg,
     State(state): State<AppState>,
     Path((workspace_id, path)): Path<(String, String)>,
-) -> Result<Response, (StatusCode, String)> {
+) -> Result<Response, (StatusCode, Json<ErrorResponse>)> {
     let access = resolve_for_read(
         &state,
         &org,
@@ -911,7 +895,7 @@ pub async fn preview_path(
     let path = normalize_path(&path);
     access.ensure_read(&path)?;
     if !is_html_preview_path(&path) {
-        return Err((
+        return Err(problem(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             "Only HTML files can be previewed".to_string(),
         ));
@@ -921,9 +905,9 @@ pub async fn preview_path(
         .stat(access.key, &path)
         .await
         .map_err(service_error)?
-        .ok_or((StatusCode::NOT_FOUND, "Not found".to_string()))?;
+        .ok_or_else(|| problem(StatusCode::NOT_FOUND, "Not found"))?;
     if stat.is_directory {
-        return Err((
+        return Err(problem(
             StatusCode::BAD_REQUEST,
             "Cannot preview a directory".to_string(),
         ));
@@ -933,7 +917,7 @@ pub async fn preview_path(
         .read_file(access.key, &path)
         .await
         .map_err(service_error)?
-        .ok_or((StatusCode::NOT_FOUND, "Not found".to_string()))?;
+        .ok_or_else(|| problem(StatusCode::NOT_FOUND, "Not found"))?;
     sandboxed_html_response(file)
 }
 

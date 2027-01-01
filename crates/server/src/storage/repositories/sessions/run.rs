@@ -9,6 +9,9 @@ impl Database {
     /// Sessions started under `root` (not `root` itself) that wait on tool
     /// results, oldest first. Their questions and approvals are answered from
     /// the first session (`knowledge/runtime-resources/agents-using-agents.md`).
+    ///
+    /// The stored status of a session on a data plane moves only when a turn
+    /// ends, so its waiting is read from `session_turn_watch`.
     pub async fn list_waiting_run_sessions(
         &self,
         org_id: i64,
@@ -22,7 +25,9 @@ impl Database {
               AND deleted_at IS NULL
               AND root_session_id = $2
               AND id <> $2
-              AND status = 'waiting_for_tool_results'
+              AND (status = 'waiting_for_tool_results'
+                   OR EXISTS (SELECT 1 FROM session_turn_watch w
+                               WHERE w.session_id = sessions.id AND w.state = 'waiting'))
             ORDER BY created_at ASC
             LIMIT $3
             "#,

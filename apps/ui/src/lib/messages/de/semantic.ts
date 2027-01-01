@@ -216,12 +216,20 @@ export const messages: Readonly<Record<string, string>> = {
   Details: "Einzelheiten",
   "The AI provider is experiencing issues. Please try again shortly.":
     "Der KI-Anbieter hat Probleme. Bitte versuchen Sie es in Kürze noch einmal.",
-  "I encountered an error while processing your request. Please try again later.":
-    "Bei der Bearbeitung Ihrer Anfrage ist ein Fehler aufgetreten. Bitte versuchen Sie es später noch einmal.",
+  "Something failed on the server, so the turn stopped. Send the message again. If it fails again, ask an administrator to look at the server logs.":
+    "Auf dem Server ist ein Fehler aufgetreten, daher wurde die Antwort abgebrochen. Senden Sie die Nachricht erneut. Tritt der Fehler wieder auf, bitten Sie einen Administrator, die Serverprotokolle zu prüfen.",
+  "Something failed on the server, and sending the message again will not help. Ask an administrator to look at the server logs.":
+    "Auf dem Server ist ein Fehler aufgetreten, und erneutes Senden hilft nicht. Bitten Sie einen Administrator, die Serverprotokolle zu prüfen.",
+  "The storage behind this chat did not answer, so the turn stopped. Send the message again shortly.":
+    "Der Speicher dieses Chats hat nicht geantwortet, daher wurde die Antwort abgebrochen. Senden Sie die Nachricht in Kürze erneut.",
+  "The AI provider did not accept this request, and sending it again will not help. Choose another model, or ask an administrator to check the model's settings.":
+    "Der KI-Anbieter hat diese Anfrage nicht angenommen, und erneutes Senden hilft nicht. Wählen Sie ein anderes Modell oder bitten Sie einen Administrator, die Einstellungen des Modells zu prüfen.",
+  "The AI provider's answer broke off or came back empty. Send the message again. If it keeps happening, choose another model.":
+    "Die Antwort des KI-Anbieters brach ab oder war leer. Senden Sie die Nachricht erneut. Passiert das öfter, wählen Sie ein anderes Modell.",
   "The AI provider no longer holds this session's remote state. Send your message again to continue in a new provider session, which starts from the recent conversation in this session's record.":
     "Der KI-Anbieter behält den Remote-Status dieser Sitzung nicht mehr bei. Senden Sie Ihre Nachricht erneut, um in einer neuen Anbietersitzung fortzufahren, die mit der letzten Konversation im Datensatz dieser Sitzung beginnt.",
-  "Execution stopped because a required dependency is unavailable.":
-    "Die Ausführung wurde gestoppt, da eine erforderliche Abhängigkeit nicht verfügbar ist.",
+  "This chat's agent or harness was archived or deleted, so it cannot run. Restore it, or start a chat with another agent.":
+    "Der Agent oder das Harness dieses Chats wurde archiviert oder gelöscht und kann daher nicht laufen. Stellen Sie es wieder her oder starten Sie einen Chat mit einem anderen Agenten.",
   "A connected tool uses an input schema that this model provider does not support. Update the integration or choose a different model provider, then try again.":
     "Ein verbundenes Tool verwendet ein Eingabeschema, das dieser Modellanbieter nicht unterstützt. Aktualisieren Sie die Integration oder wählen Sie einen anderen Modellanbieter und versuchen Sie es dann erneut.",
   "The conversation history had to be summarized before this turn, but the model's summary came back cut off or empty, even after a retry with more room. Nothing was lost. Send the message again to retry, or use a model with a larger output limit for summaries.":

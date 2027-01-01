@@ -90,9 +90,7 @@ use std::sync::Arc;
 
 use everruns_contracts::error::{AgentLoopError, Result};
 use everruns_contracts::typed_id::{MessageId, TurnId};
-use everruns_contracts::user_facing_error::{
-    UserFacingError, UserFacingErrorContext, classify_runtime_error_message, codes,
-};
+use everruns_contracts::user_facing_error::{UserFacingError, UserFacingErrorContext, codes};
 
 use super::inbox::ActorInbox;
 use super::lease::{Lease, renew_loop, sequence, turn_input};
@@ -808,8 +806,9 @@ impl<H: ActorHosts> SessionActorDriver<H> {
             error = %error.with_causes(),
             "Actor turn failed"
         );
-        let user_error =
-            classify_runtime_error_message(&error.to_string(), &UserFacingErrorContext::default());
+        let user_error = error
+            .user_facing_error(UserFacingErrorContext::default())
+            .with_reference(drive.turn_id);
         let shown = user_error.fallback_message();
         assistant_error(host, drive, &shown, &user_error).await?;
         let lifecycle = RuntimeSessionLifecycle::new(host.clone(), drive.org_id, drive.session_id);
@@ -864,8 +863,10 @@ impl<H: ActorHosts> SessionActorDriver<H> {
             assistant_error(
                 host,
                 &drive,
-                "This turn was stopped because it repeatedly failed without making progress.",
-                &UserFacingError::new(codes::PROCESSING_ERROR),
+                &format!(
+                    "This turn was stopped because it failed repeatedly without making progress. Send the message again. If it stops again, ask an administrator to look at the server logs. Reference: {turn_id}"
+                ),
+                &UserFacingError::new(codes::PROCESSING_ERROR).with_reference(turn_id),
             )
             .await?;
             RuntimeSessionLifecycle::new(host.clone(), org_id, session_id)

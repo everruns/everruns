@@ -53,6 +53,7 @@ pub fn is_setup_error_code(code: &str) -> bool {
             | codes::PROVIDER_MISCONFIGURED
             | codes::PROVIDER_QUOTA_EXHAUSTED
             | codes::PROVIDER_ATTESTATION_REQUIRED
+            | codes::PROVIDER_REQUEST_REJECTED
     )
 }
 

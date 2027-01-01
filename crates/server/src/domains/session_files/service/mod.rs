@@ -10,6 +10,7 @@ use crate::domains::session_files::grep::{
 };
 use crate::domains::session_files::limits::{QuotaLimits, check_write_quota as quota_check};
 use crate::domains::session_files::memory_mounts::{MemoryMount, MemoryMountRouter};
+use crate::domains::session_files::refusal;
 use crate::kernel_imports::{
     FileInfo, FileStat, GrepMatch, GrepOptions, GrepResult, GrepSearchResult, MountAccess,
     MountEntry, MountPoint, MountSource, SessionFile, contracts::error::AgentLoopError,
@@ -137,29 +138,6 @@ impl WorkspaceFileService {
         everruns_core::session_path::to_session_path(path)
     }
 
-    /// Validate that a path is valid
-    fn validate_path(path: &str) -> Result<()> {
-        if path.is_empty() {
-            return Err(anyhow!("Path cannot be empty"));
-        }
-
-        if !path.starts_with('/') {
-            return Err(anyhow!("Path must start with /"));
-        }
-
-        // Check for invalid characters
-        if path.contains('\0') {
-            return Err(anyhow!("Path cannot contain null characters"));
-        }
-
-        // Check for .. path traversal
-        if path.split('/').any(|segment| segment == "..") {
-            return Err(anyhow!("Path cannot contain '..' segments"));
-        }
-
-        Ok(())
-    }
-
     async fn check_write_quota(
         &self,
         session_id: Uuid,
@@ -180,7 +158,7 @@ impl WorkspaceFileService {
     pub async fn create_file(&self, session_id: Uuid, req: CreateFileInput) -> Result<SessionFile> {
         self.restore_virtual_mounts(session_id).await?;
         let path = Self::normalize_path(&req.path);
-        Self::validate_path(&path)?;
+        refusal::validate_path(&path)?;
         self.ensure_path_not_virtual(session_id, &path)?;
 
         if let Some((mount, inner)) = self.route_memory(session_id, &path).await {
@@ -191,7 +169,9 @@ impl WorkspaceFileService {
                 None => Vec::new(),
             };
             if self.memory_mounts.stat(&mount, &inner).await?.is_some() {
-                return Err(anyhow!("File already exists at path: {}", path));
+                return Err(refusal::exists(format!(
+                    "File already exists at path: {path}"
+                )));
             }
             self.memory_mounts
                 .write_file(&mount, &inner, content)
@@ -224,7 +204,9 @@ impl WorkspaceFileService {
 
         // Fast-path check (non-racy for in-memory; Postgres constraint catches races)
         if self.db.session_file_exists(session_id, &path).await? {
-            return Err(anyhow!("File already exists at path: {}", path));
+            return Err(refusal::exists(format!(
+                "File already exists at path: {path}"
+            )));
         }
 
         let input = CreateSessionFileRow {
@@ -236,12 +218,8 @@ impl WorkspaceFileService {
         };
 
         let row = self.db.create_session_file(input).await.map_err(|e| {
-            let msg = e.to_string();
-            if msg.contains("duplicate key")
-                || msg.contains("unique constraint")
-                || msg.contains("UNIQUE constraint")
-            {
-                anyhow!("File already exists at path: {}", path)
+            if refusal::is_duplicate(&e) {
+                refusal::exists(format!("File already exists at path: {path}"))
             } else {
                 e
             }
@@ -257,7 +235,7 @@ impl WorkspaceFileService {
     ) -> Result<FileInfo> {
         self.restore_virtual_mounts(session_id).await?;
         let path = Self::normalize_path(&req.path);
-        Self::validate_path(&path)?;
+        refusal::validate_path(&path)?;
         self.ensure_path_not_virtual(session_id, &path)?;
 
         if let Some((mount, inner)) = self.route_memory(session_id, &path).await {
@@ -272,7 +250,7 @@ impl WorkspaceFileService {
             if existing.is_directory {
                 return Ok(Self::row_to_file_info_from_info(existing));
             } else {
-                return Err(anyhow!("A file exists at path: {}", path));
+                return Err(refusal::exists(format!("A file exists at path: {path}")));
             }
         }
 
@@ -292,18 +270,14 @@ impl WorkspaceFileService {
         let row = match self.db.create_session_file(input).await {
             Ok(row) => row,
             Err(e) => {
-                let msg = e.to_string();
-                if msg.contains("duplicate key")
-                    || msg.contains("unique constraint")
-                    || msg.contains("UNIQUE constraint")
-                {
+                if refusal::is_duplicate(&e) {
                     // Race: another request created it concurrently; return existing
                     if let Some(existing) = self.db.get_session_file_info(session_id, &path).await?
                         && existing.is_directory
                     {
                         return Ok(Self::row_to_file_info_from_info(existing));
                     }
-                    return Err(anyhow!("A file exists at path: {}", path));
+                    return Err(refusal::exists(format!("A file exists at path: {path}")));
                 }
                 return Err(e);
             }
@@ -323,7 +297,7 @@ impl WorkspaceFileService {
             if existing.is_directory {
                 return Ok(());
             } else {
-                return Err(anyhow!("A file exists at path: {}", path));
+                return Err(refusal::exists(format!("A file exists at path: {path}")));
             }
         }
 
@@ -344,18 +318,14 @@ impl WorkspaceFileService {
         match self.db.create_session_file(input).await {
             Ok(_) => Ok(()),
             Err(e) => {
-                let msg = e.to_string();
-                if msg.contains("duplicate key")
-                    || msg.contains("unique constraint")
-                    || msg.contains("UNIQUE constraint")
-                {
+                if refusal::is_duplicate(&e) {
                     // Race: another request created it concurrently; check it's a directory
                     if let Some(existing) = self.db.get_session_file_info(session_id, path).await?
                         && existing.is_directory
                     {
                         return Ok(());
                     }
-                    Err(anyhow!("A file exists at path: {}", path))
+                    Err(refusal::exists(format!("A file exists at path: {path}")))
                 } else {
                     Err(e)
                 }
@@ -372,10 +342,9 @@ impl WorkspaceFileService {
                 && existing.is_directory
                 && existing.is_readonly
             {
-                return Err(anyhow!(
-                    "Cannot create file or directory under readonly path: {}",
-                    parent
-                ));
+                return Err(refusal::read_only(format!(
+                    "Cannot create file or directory under readonly path: {parent}"
+                )));
             }
             current = FileInfo::parent_path(&parent);
         }
@@ -569,9 +538,11 @@ impl WorkspaceFileService {
             let dir = self.db.get_session_file_info(session_id, &path).await?;
             match dir {
                 Some(d) if !d.is_directory => {
-                    return Err(anyhow!("Path is not a directory: {}", path));
+                    return Err(refusal::invalid_path(format!(
+                        "Path is not a directory: {path}"
+                    )));
                 }
-                None => return Err(anyhow!("Directory not found: {}", path)),
+                None => return Err(refusal::not_found(format!("Directory not found: {path}"))),
                 _ => {}
             }
         }
@@ -680,7 +651,9 @@ impl WorkspaceFileService {
         if let Some(registry) = &self.virtual_registry
             && registry.is_virtual_path(&session_id, &path)
         {
-            return Err(anyhow!("Cannot modify readonly file: {}", path));
+            return Err(refusal::read_only(format!(
+                "Cannot modify readonly file: {path}"
+            )));
         }
 
         if let Some((mount, inner)) = self.route_memory(session_id, &path).await {
@@ -688,7 +661,9 @@ impl WorkspaceFileService {
                 return Ok(None);
             };
             if info.is_directory {
-                return Err(anyhow!("Cannot update directory: {}", path));
+                return Err(refusal::invalid_path(format!(
+                    "Cannot update directory: {path}"
+                )));
             }
             if let Some(ref text) = req.content {
                 let bytes =
@@ -702,10 +677,14 @@ impl WorkspaceFileService {
         let existing_size =
             if let Some(existing) = self.db.get_session_file_info(session_id, &path).await? {
                 if existing.is_directory {
-                    return Err(anyhow!("Cannot update directory: {}", path));
+                    return Err(refusal::invalid_path(format!(
+                        "Cannot update directory: {path}"
+                    )));
                 }
                 if existing.is_readonly && req.content.is_some() {
-                    return Err(anyhow!("Cannot modify readonly file: {}", path));
+                    return Err(refusal::read_only(format!(
+                        "Cannot modify readonly file: {path}"
+                    )));
                 }
                 existing.size_bytes
             } else {
@@ -750,7 +729,7 @@ impl WorkspaceFileService {
     ) -> Result<Option<SessionFile>> {
         self.restore_virtual_mounts(session_id).await?;
         let path = Self::normalize_path(path);
-        Self::validate_path(&path)?;
+        refusal::validate_path(&path)?;
         self.ensure_path_not_virtual(session_id, &path)?;
 
         let expected_bytes = SessionFile::decode_content(expected_content, expected_encoding)?;
@@ -813,7 +792,9 @@ impl WorkspaceFileService {
             // Deleting a mount root would empty the shared Memory for every
             // other session; the mount itself is not the agent's to remove.
             if inner == "/" {
-                return Err(anyhow!("Cannot delete mount point: {}", path));
+                return Err(refusal::invalid_path(format!(
+                    "Cannot delete mount point: {path}"
+                )));
             }
             return self.memory_mounts.delete(&mount, &inner, recursive).await;
         }
@@ -823,15 +804,17 @@ impl WorkspaceFileService {
                 // Check for readonly files before deleting all
                 let has_readonly = self.db.has_readonly_session_files(session_id, "/").await?;
                 if has_readonly {
-                    return Err(anyhow!("Cannot delete: directory contains readonly files"));
+                    return Err(refusal::read_only(
+                        "Cannot delete: directory contains readonly files",
+                    ));
                 }
                 self.db
                     .delete_session_file_recursive(session_id, "/")
                     .await?;
                 return Ok(true);
             } else {
-                return Err(anyhow!(
-                    "Cannot delete root directory without recursive flag"
+                return Err(refusal::not_empty(
+                    "Cannot delete root directory without recursive flag",
                 ));
             }
         }
@@ -843,7 +826,9 @@ impl WorkspaceFileService {
         if let Some(ref f) = file
             && f.is_readonly
         {
-            return Err(anyhow!("Cannot delete readonly file: {}", path));
+            return Err(refusal::read_only(format!(
+                "Cannot delete readonly file: {path}"
+            )));
         }
 
         if let Some(ref f) = file
@@ -855,8 +840,8 @@ impl WorkspaceFileService {
                 .session_directory_has_children(session_id, &path)
                 .await?;
             if has_children {
-                return Err(anyhow!(
-                    "Directory is not empty. Use recursive=true to delete"
+                return Err(refusal::not_empty(
+                    "Directory is not empty. Use recursive=true to delete",
                 ));
             }
         }
@@ -868,7 +853,9 @@ impl WorkspaceFileService {
                 .has_readonly_session_files(session_id, &path)
                 .await?;
             if has_readonly {
-                return Err(anyhow!("Cannot delete: directory contains readonly files"));
+                return Err(refusal::read_only(
+                    "Cannot delete: directory contains readonly files",
+                ));
             }
             let deleted = self
                 .db
@@ -890,7 +877,7 @@ impl WorkspaceFileService {
         let src_path = Self::normalize_path(&req.src_path);
         let dst_path = Self::normalize_path(&req.dst_path);
 
-        Self::validate_path(&dst_path)?;
+        refusal::validate_path(&dst_path)?;
 
         // A move or copy that crosses a Memory mount boundary cannot be one
         // storage statement, so it is read + write (+ delete) through this same
@@ -908,9 +895,13 @@ impl WorkspaceFileService {
         // Check source exists and is not a directory
         let source = self.db.get_session_file_info(session_id, &src_path).await?;
         let source_size = match source {
-            None => return Err(anyhow!("Source not found: {}", src_path)),
+            None => {
+                return Err(refusal::not_found(format!("Source not found: {src_path}")));
+            }
             Some(ref s) if s.is_directory => {
-                return Err(anyhow!("Cannot copy directories: {}", src_path));
+                return Err(refusal::invalid_path(format!(
+                    "Cannot copy directories: {src_path}"
+                )));
             }
             Some(ref s) => s.size_bytes,
         };
@@ -920,7 +911,9 @@ impl WorkspaceFileService {
 
         // Check destination doesn't exist
         if self.db.session_file_exists(session_id, &dst_path).await? {
-            return Err(anyhow!("Destination already exists: {}", dst_path));
+            return Err(refusal::exists(format!(
+                "Destination already exists: {dst_path}"
+            )));
         }
 
         // Ensure destination parent exists
@@ -949,16 +942,17 @@ impl WorkspaceFileService {
         remove_source: bool,
     ) -> Result<Option<SessionFile>> {
         let Some(source) = self.read_file(session_id, src).await? else {
-            return Err(anyhow!("Source not found: {}", src));
+            return Err(refusal::not_found(format!("Source not found: {src}")));
         };
         if source.is_directory {
-            return Err(anyhow!(
-                "Cannot move or copy a directory across a memory mount: {}",
-                src
-            ));
+            return Err(refusal::invalid_path(format!(
+                "Cannot move or copy a directory across a memory mount: {src}"
+            )));
         }
         if self.stat(session_id, dst).await?.is_some() {
-            return Err(anyhow!("Destination already exists: {}", dst));
+            return Err(refusal::exists(format!(
+                "Destination already exists: {dst}"
+            )));
         }
         let created = self
             .create_file(
@@ -1004,12 +998,14 @@ impl WorkspaceFileService {
     fn ensure_path_not_virtual(&self, session_id: Uuid, path: &str) -> Result<()> {
         anyhow::ensure!(
             !crate::domains::knowledge::runtime::is_mount(path),
-            "Cannot modify readonly Knowledge mounts"
+            refusal::read_only("Cannot modify readonly Knowledge mounts")
         );
         if let Some(registry) = &self.virtual_registry
             && registry.is_virtual_path(&session_id, path)
         {
-            return Err(anyhow!("Cannot modify readonly file: {}", path));
+            return Err(refusal::read_only(format!(
+                "Cannot modify readonly file: {path}"
+            )));
         }
         Ok(())
     }
@@ -1091,7 +1087,7 @@ impl WorkspaceFileService {
     /// Apply a single mount point to the session filesystem.
     async fn apply_single_mount(&self, session_id: Uuid, mount: &MountPoint) -> Result<MountStats> {
         let path = Self::normalize_path(&mount.path);
-        Self::validate_path(&path)?;
+        refusal::validate_path(&path)?;
 
         let is_readonly = mount.is_readonly();
         let mut stats = MountStats::default();
@@ -1184,11 +1180,7 @@ fn file_system_error(error: anyhow::Error) -> AgentLoopError {
 }
 
 fn is_already_exists_error(error: &anyhow::Error) -> bool {
-    let msg = error.to_string();
-    msg.contains("already exists")
-        || msg.contains("duplicate key")
-        || msg.contains("unique constraint")
-        || msg.contains("UNIQUE constraint")
+    error.to_string().contains("already exists") || refusal::is_duplicate(error)
 }
 
 fn file_system_display_error(error: impl std::fmt::Display) -> AgentLoopError {

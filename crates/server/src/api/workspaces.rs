@@ -188,16 +188,7 @@ pub async fn update_workspace(
             },
         )
         .await
-        .map_err(|e| {
-            if e.to_string().contains("already exists") {
-                (
-                    StatusCode::CONFLICT,
-                    Json(ErrorResponse::new("workspace name already exists")),
-                )
-            } else {
-                internal_error(e)
-            }
-        })?
+        .map_policy_or_internal("update workspace")?
         .ok_or_else(not_found)?;
     change.finish(&row.public_id).await;
     Ok(Json(workspace_response(row)))

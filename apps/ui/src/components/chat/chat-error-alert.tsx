@@ -11,6 +11,11 @@ interface ChatErrorAlertProps {
   details?: string | null;
   /** False when resending cannot help (quota, keys, budgets); the card then says so. */
   retryable?: boolean;
+  /**
+   * The message already says what to do next, so it stands alone: no general
+   * advice above it.
+   */
+  selfExplaining?: boolean;
   /** Shown under the message, e.g. "Continue this turn" for a usage policy's ask step. */
   action?: ReactNode;
   className?: string;
@@ -21,6 +26,7 @@ export function ChatErrorAlert({
   description,
   details,
   retryable = true,
+  selfExplaining = false,
   action,
   className,
 }: ChatErrorAlertProps) {
@@ -43,10 +49,18 @@ export function ChatErrorAlert({
         <X className="h-4 w-4 flex-shrink-0" />
         <div className="text-sm font-semibold">{t("chat_error_title")}</div>
       </div>
-      <p className="mt-2 text-sm leading-5 text-muted-foreground">{displayDescription}</p>
-      <div className="mt-3 rounded-md bg-muted/70 px-3 py-2 font-mono text-sm leading-5 text-foreground">
-        {displayMessage}
-      </div>
+      {selfExplaining ? (
+        <p className="mt-2 whitespace-pre-line break-words text-sm leading-5 text-foreground">
+          {displayMessage}
+        </p>
+      ) : (
+        <>
+          <p className="mt-2 text-sm leading-5 text-muted-foreground">{displayDescription}</p>
+          <div className="mt-3 rounded-md bg-muted/70 px-3 py-2 font-mono text-sm leading-5 text-foreground">
+            {displayMessage}
+          </div>
+        </>
+      )}
       {action}
       {trimmedDetails ? (
         <details className="group mt-2">

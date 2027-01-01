@@ -5,7 +5,7 @@
 // Supports both SKILL.md text upload and ZIP archive upload.
 
 use crate::api::command_http::CommandRouterExt;
-use crate::api::common::{ErrorResponse, UrlBuilder, WithUrls};
+use crate::api::common::{ApiPolicyResultExt as _, ErrorResponse, UrlBuilder, WithUrls};
 use crate::api::state::ApiState;
 use crate::auth::{AuthState, ResolvedOrg};
 use crate::domains::skills;
@@ -18,7 +18,6 @@ use axum::{
     routing::{get, post},
 };
 use axum_extra::extract::Multipart;
-use everruns_contracts::error_causes::WithCauses as _;
 use everruns_core::{
     Caller, ResourceConfigResponse, SkillValidationResult, evaluate_policies_with,
     validate_skill_md,
@@ -167,22 +166,7 @@ pub async fn upload_skill(
     let skill =
         crate::domains::skills::archive::create_from_archive(&state.db, caller.org_id, data)
             .await
-            .map_err(|e| {
-                let msg = e.to_string();
-                if msg.contains("already exists") {
-                    ErrorResponse::new(msg).into_response(StatusCode::CONFLICT)
-                } else if msg.contains("too large") {
-                    ErrorResponse::new(msg).into_response(StatusCode::PAYLOAD_TOO_LARGE)
-                } else if msg.contains("Invalid")
-                    || msg.contains("traversal")
-                    || msg.contains("must contain")
-                {
-                    ErrorResponse::new(msg).into_response(StatusCode::UNPROCESSABLE_ENTITY)
-                } else {
-                    tracing::error!(error = %e.with_causes(), "Failed to upload skill");
-                    ErrorResponse::internal_error()
-                }
-            })?;
+            .map_policy_or_internal("upload skill")?;
 
     state
         .capability_service

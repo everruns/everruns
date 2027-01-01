@@ -230,7 +230,8 @@ impl Command for CreateAgent {
                 .create_agent_with_id(ctx.org_id(), AgentId::from_uuid(internal_uuid), input)
                 .await?
                 .ok_or_else(|| {
-                    CommandError::conflict("Agent UUID collision").with_code("agent_id_taken")
+                    CommandError::conflict("Agent UUID collision")
+                        .with_code(&everruns_contracts::error_codes::AGENT_ID_TAKEN)
                 })?;
             (row, internal_uuid)
         };
@@ -1091,7 +1092,7 @@ impl Command for AnalyzeAgent {
                     } => retry_after_seconds,
                 };
                 CommandError::rate_limited(e.to_string())
-                    .with_code("agent_analysis_rate_limited")
+                    .with_code(&everruns_contracts::error_codes::AGENT_ANALYSIS_RATE_LIMITED)
                     .with_retry_after(retry_after_seconds)
             })?;
         let authored_prompt = self.system_prompt.clone().unwrap_or_default();
@@ -1124,7 +1125,10 @@ impl Command for AnalyzeAgent {
         .await
         .map_err(|e| {
             let safe = super::safe_agent_check_error(&e);
-            CommandError::unprocessable(safe.fallback_message()).with_code(safe.code)
+            CommandError::unprocessable(safe.fallback_message()).with_code(
+                everruns_contracts::error_codes::find(&safe.code)
+                    .unwrap_or(&everruns_contracts::error_codes::UNPROCESSABLE),
+            )
         })?;
         drop(analysis_permit);
         let mut findings = preview.findings;

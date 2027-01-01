@@ -134,7 +134,7 @@ fn router_with_install(gateway: Arc<Gateway>, include_install: bool) -> Router {
             gateway.clone(),
             check_org_token,
         ))
-        .layer(axum::middleware::from_fn(retry_after))
+        .layer(axum::middleware::from_fn(problem::documents))
         .with_state(gateway.clone())
         .merge(crate::state::mutable_recovery_api::gateway_router(gateway))
 }

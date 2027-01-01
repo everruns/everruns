@@ -133,7 +133,7 @@ async fn run_with_claim(
                     CommandError::unprocessable(
                         "Idempotency-Key was already used for a different request; use a new key for a new request",
                     )
-                    .with_code("idempotency_key_reused"),
+                    .with_code(&everruns_contracts::error_codes::IDEMPOTENCY_KEY_REUSED),
                 ));
             }
             return match stored.response {
@@ -202,7 +202,7 @@ async fn run_with_claim(
 fn in_progress() -> Response {
     failure(
         CommandError::conflict("A request with this Idempotency-Key is still running; retry later")
-            .with_code("idempotency_key_in_progress"),
+            .with_code(&everruns_contracts::error_codes::IDEMPOTENCY_KEY_IN_PROGRESS),
     )
 }
 

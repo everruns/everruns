@@ -74,10 +74,10 @@ pub(super) async fn review(
         .map_err(|_| format!("completion review timed out after {REVIEW_TIMEOUT:?}"))?
         .map_err(|error| {
             let error = match error {
-                crate::command_host::SessionCompletionError::InvalidRequest(error) => {
+                crate::command_host::SessionCompletionError::InvalidRequest(error)
+                | crate::command_host::SessionCompletionError::Completion { error, .. } => {
                     error.to_string()
                 }
-                crate::command_host::SessionCompletionError::Completion { error, .. } => error,
                 crate::command_host::SessionCompletionError::StreamingUnsupported => {
                     "streaming unsupported".to_string()
                 }

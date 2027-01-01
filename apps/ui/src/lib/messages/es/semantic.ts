@@ -216,12 +216,20 @@ export const messages: Readonly<Record<string, string>> = {
   Details: "Detalles",
   "The AI provider is experiencing issues. Please try again shortly.":
     "El proveedor de IA tiene problemas. Inténtelo de nuevo en breve.",
-  "I encountered an error while processing your request. Please try again later.":
-    "Encontré un error al procesar su solicitud. Inténtelo de nuevo más tarde.",
+  "Something failed on the server, so the turn stopped. Send the message again. If it fails again, ask an administrator to look at the server logs.":
+    "Se produjo un error en el servidor y la respuesta se detuvo. Envía el mensaje de nuevo. Si vuelve a fallar, pide a un administrador que revise los registros del servidor.",
+  "Something failed on the server, and sending the message again will not help. Ask an administrator to look at the server logs.":
+    "Se produjo un error en el servidor y volver a enviar el mensaje no servirá. Pide a un administrador que revise los registros del servidor.",
+  "The storage behind this chat did not answer, so the turn stopped. Send the message again shortly.":
+    "El almacenamiento de este chat no respondió y la respuesta se detuvo. Envía el mensaje de nuevo en breve.",
+  "The AI provider did not accept this request, and sending it again will not help. Choose another model, or ask an administrator to check the model's settings.":
+    "El proveedor de IA no aceptó esta solicitud y volver a enviarla no servirá. Elige otro modelo o pide a un administrador que revise la configuración del modelo.",
+  "The AI provider's answer broke off or came back empty. Send the message again. If it keeps happening, choose another model.":
+    "La respuesta del proveedor de IA se interrumpió o llegó vacía. Envía el mensaje de nuevo. Si sigue ocurriendo, elige otro modelo.",
   "The AI provider no longer holds this session's remote state. Send your message again to continue in a new provider session, which starts from the recent conversation in this session's record.":
     "El proveedor de IA ya no mantiene el estado remoto de esta sesión. Envíe su mensaje nuevamente para continuar en una nueva sesión del proveedor, que comienza desde la conversación reciente en el registro de esta sesión.",
-  "Execution stopped because a required dependency is unavailable.":
-    "La ejecución se detuvo porque una dependencia requerida no está disponible.",
+  "This chat's agent or harness was archived or deleted, so it cannot run. Restore it, or start a chat with another agent.":
+    "El agente o el harness de este chat se archivó o eliminó, por lo que no puede ejecutarse. Restáuralo o inicia un chat con otro agente.",
   "A connected tool uses an input schema that this model provider does not support. Update the integration or choose a different model provider, then try again.":
     "Una herramienta conectada utiliza un esquema de entrada que este proveedor de modelo no admite. Actualice la integración o elija un proveedor de modelo diferente y vuelva a intentarlo.",
   "The conversation history had to be summarized before this turn, but the model's summary came back cut off or empty, even after a retry with more room. Nothing was lost. Send the message again to retry, or use a model with a larger output limit for summaries.":

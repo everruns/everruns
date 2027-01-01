@@ -201,12 +201,10 @@ pub async fn create_destination(
     secrets
         .validate_for(&body.config.provider)
         .map_err(|m| error(StatusCode::BAD_REQUEST, m))?;
-    let encryption = state.encryption.as_ref().ok_or_else(|| {
-        error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Secret encryption is not configured",
-        )
-    })?;
+    let encryption = state
+        .encryption
+        .as_ref()
+        .ok_or_else(crate::domains::common::encryption_not_configured)?;
     let encrypted = encryption
         .encrypt_string(&serde_json::to_string(&secrets).map_err(internal)?)
         .map_err(internal)?;
@@ -272,12 +270,10 @@ pub async fn update_destination(
         secrets
             .validate_for(&body.config.provider)
             .map_err(|m| error(StatusCode::BAD_REQUEST, m))?;
-        let encryption = state.encryption.as_ref().ok_or_else(|| {
-            error(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "Secret encryption is not configured",
-            )
-        })?;
+        let encryption = state
+            .encryption
+            .as_ref()
+            .ok_or_else(crate::domains::common::encryption_not_configured)?;
         Some(
             encryption
                 .encrypt_string(&serde_json::to_string(&secrets).map_err(internal)?)
@@ -491,12 +487,10 @@ pub async fn test_destination(
             "Wait 10 seconds before testing again",
         ));
     }
-    let encryption = state.encryption.clone().ok_or_else(|| {
-        error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Secret encryption is not configured",
-        )
-    })?;
+    let encryption = state
+        .encryption
+        .clone()
+        .ok_or_else(crate::domains::common::encryption_not_configured)?;
     let egress = state
         .ctx(&org)
         .egress_service

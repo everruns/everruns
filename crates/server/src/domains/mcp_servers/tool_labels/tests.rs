@@ -362,10 +362,7 @@ async fn an_org_that_selects_its_own_decision_model_never_falls_back_to_the_depl
     .await
     .unwrap_err();
     assert_eq!(error.status(), axum::http::StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(
-        error.code.as_deref(),
-        Some("org_decision_model_unavailable")
-    );
+    assert_eq!(error.code, Some("org_decision_model_unavailable"));
     assert!(
         deployment.asked.lock().unwrap().is_empty(),
         "the deployment's service is never asked for an org that selects its own"

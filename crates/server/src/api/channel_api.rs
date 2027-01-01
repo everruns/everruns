@@ -98,7 +98,7 @@ pub fn routes(state: ChannelApiState) -> Router {
 /// The problem a caller of a retired `api_endpoint` route or shape gets.
 pub(crate) fn retired_api_endpoint_problem(status: StatusCode, detail: &str) -> Response {
     ErrorResponse::new(detail)
-        .with_code("api_endpoint_retired")
+        .with_code(&everruns_contracts::error_codes::API_ENDPOINT_RETIRED)
         .with_type(AGENT_API_DOCS_URL)
         .with_action(
             AllowedAction::new("docs")
