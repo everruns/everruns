@@ -473,6 +473,9 @@ async fn drain(
             forward(peer, session, translator, event);
         }
     }
+    // The cursor anchor is in the same durable batch. Avoid fetching the
+    // entire conversation again for every prompt.
+    session.announce_cursors(peer, false, &events[start..]);
 }
 
 /// Send one event's updates. A v2 link also sees the event itself before and
@@ -595,7 +598,7 @@ async fn finish_updates(peer: &Peer, session: &Live) {
     if let Some(update) = session.view.finish_turn() {
         peer.session_update(&session.acp_id, update);
     }
-    session.announce_cursors(peer, false).await;
+
     session.refresh_children(peer, false).await;
 }
 

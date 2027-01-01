@@ -813,7 +813,7 @@ pub(super) async fn replay(peer: &Arc<Peer>, session: &Arc<Live>) -> Result<()> 
     for event in events.iter().filter(|event| event.session_id == id) {
         turn::forward(peer, session, &mut translator, event);
     }
-    session.announce_cursors(peer, true).await;
+    session.announce_cursors(peer, true, &events);
     session.refresh_children(peer, true).await;
     Ok(())
 }

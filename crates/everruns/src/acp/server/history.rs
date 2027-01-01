@@ -4,21 +4,23 @@ use super::*;
 use everruns_core::{EventData, RuntimeMessageRole};
 
 impl Live {
-    pub(in crate::acp) async fn announce_cursors(&self, peer: &Peer, replay: bool) {
+    pub(in crate::acp) fn announce_cursors(
+        &self,
+        peer: &Peer,
+        replay: bool,
+        events: &[everruns_core::Event],
+    ) {
         let features = self.view.features;
         if !features.cursors || (!replay && !peer.shows_terminals()) {
             return;
         }
-        let Ok(events) = self.host.events_since(0).await else {
-            return;
-        };
         let checkpoints = self.host.checkpoints();
         let mut announced = self.cursors.lock().unwrap();
         if replay {
             announced.clear();
         }
         for event in events {
-            let EventData::InputMessage(input) = event.data else {
+            let EventData::InputMessage(input) = &event.data else {
                 continue;
             };
             if input.message.role != RuntimeMessageRole::User
@@ -148,7 +150,17 @@ pub(in crate::acp) async fn fork(
         .await
         .map_err(|_| internal_error("failed to open fork"))?;
     if let Err(error) = host.seed_history(history).await {
+        // This new destination never reached the client. Release its session
+        // lease before asking a persistent host to remove the partial copy.
+        let id = host.session().session_id();
         host.close().await;
+        drop(host);
+        if server.host.features().delete_sessions
+            && server.session(&id.to_string()).is_none()
+            && let Err(cleanup) = server.host.delete_session(id).await
+        {
+            tracing::warn!(error = %cleanup.with_causes(), %id, "acp: failed to discard incomplete fork");
+        }
         return Err(internal_error(error.to_string()));
     }
     Ok(register(server, peer, host, view).await)

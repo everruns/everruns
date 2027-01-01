@@ -236,7 +236,7 @@ async fn checkpoints_are_scoped_to_the_announcing_session() {
     use async_trait::async_trait;
     use everruns_core::RuntimeMessage;
 
-    struct HistoryHost(AcpServer);
+    struct HistoryHost(AcpServer, Arc<AtomicUsize>);
     struct HistorySession(Arc<dyn AcpSession>);
     #[async_trait]
     impl AcpHost for HistoryHost {
@@ -244,7 +244,11 @@ async fn checkpoints_are_scoped_to_the_announcing_session() {
             self.0.info()
         }
         fn features(&self) -> HostFeatures {
-            HostFeatures::new().history(true)
+            HostFeatures::new().history(true).delete_sessions(true)
+        }
+        async fn delete_session(&self, _id: crate::SessionId) -> Result<(), HostError> {
+            self.1.fetch_add(1, Ordering::SeqCst);
+            Ok(())
         }
         async fn open(&self, open: OpenSession) -> Result<Arc<dyn AcpSession>, OpenError> {
             Ok(Arc::new(HistorySession(self.0.open(open).await?)))
@@ -266,17 +270,25 @@ async fn checkpoints_are_scoped_to_the_announcing_session() {
             &self,
             before: Option<String>,
         ) -> Result<Vec<RuntimeMessage>, agent_client_protocol::Error> {
-            assert!(before.is_some());
-            Ok(vec![RuntimeMessage::user("example")])
+            Ok(before
+                .map(|_| RuntimeMessage::user("example"))
+                .into_iter()
+                .collect())
         }
         async fn seed_history(&self, history: Vec<RuntimeMessage>) -> Result<(), HostError> {
-            assert_eq!(history.len(), 1);
+            if history.is_empty() {
+                return Err("seed failed".into());
+            }
             Ok(())
         }
     }
 
     let folder = tempfile::tempdir().unwrap();
-    let mut client = TestClient::start(HistoryHost(serving(LlmSimConfig::fixed("ok"))));
+    let removed = Arc::new(AtomicUsize::new(0));
+    let mut client = TestClient::start(HistoryHost(
+        serving(LlmSimConfig::fixed("ok")),
+        removed.clone(),
+    ));
     let info=client.call("initialize",json!({"protocolVersion":2,"info":{"name":"test","version":"1"},"capabilities":{"session":{"rewind":{}}}})).await.unwrap();
     assert!(info["capabilities"]["session"]["fork"].is_object());
     let id = client.open(folder.path()).await;
@@ -294,6 +306,16 @@ async fn checkpoints_are_scoped_to_the_announcing_session() {
         .await
         .unwrap();
     assert_ne!(fork["sessionId"], id);
+    assert_eq!(removed.load(Ordering::SeqCst), 0);
+    let failed = client
+        .call(
+            "session/fork",
+            json!({"sessionId":id,"cwd":folder.path(),"mcpServers":[]}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(failed["code"], -32603);
+    assert_eq!(removed.load(Ordering::SeqCst), 1);
     let err = client
         .call(
             "session/rewind",
