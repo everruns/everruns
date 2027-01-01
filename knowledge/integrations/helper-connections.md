@@ -49,7 +49,8 @@ Approved by the owner on 2026-12-17; it generalises D9 of the
 - Settings and walk: `crates/server/src/domains/agents/helper_connections.rs`,
   commands `get_agent_helper_connections` / `set_agent_helper_connection`
   (`everruns agents helper-connections get|set`).
-- GitHub: `lent_agent_app` in `crates/server/src/storage/connection_resolver/github.rs`.
+- GitHub: `lent_agent_app` in `crates/server/src/storage/connection_resolver/github.rs`, for the
+  GitHub tools, checkouts and the GitHub MCP server alike.
 - MCP: `lent_mcp_connection` in `crates/server/src/storage/connection_resolver/mod.rs`.
 - Slack: `lent_context` in `crates/server/src/channels/slack/actions/mod.rs`.
 - Threats: TM-GITHUB-010, TM-SLACK-017.

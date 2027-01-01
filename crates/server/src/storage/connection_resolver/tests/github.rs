@@ -722,3 +722,72 @@ async fn inheritance_follows_the_chain_of_helpers() {
         None
     );
 }
+
+/// THREAT[TM-GITHUB-010]: the GitHub MCP server of a helper acts through the
+/// lent App like the helper's other GitHub tools, not through the helper's own
+/// shared App link, and its token holds only what the helper's agent needs.
+#[tokio::test]
+async fn a_helpers_github_mcp_acts_through_the_lent_app() {
+    let (fixture, github) = github_setup(ATTENDED).await;
+    let link = fixture
+        .db
+        .get_actor_connection(fixture.identity_id, "github")
+        .await
+        .unwrap()
+        .unwrap();
+    fixture
+        .db
+        .upsert_actor_connection(CreateActorConnectionRow {
+            actor_id: fixture.identity_id,
+            provider: link.provider,
+            connection_type: link.connection_type,
+            provider_user_id: None,
+            provider_username: link.provider_username,
+            access_token_encrypted: None,
+            refresh_token_encrypted: None,
+            scopes: Some("actions:write,contents:write,metadata:read".to_string()),
+            expires_at: None,
+            installation_id: link.installation_id,
+            provider_metadata: None,
+        })
+        .await
+        .unwrap();
+    Mock::given(method("POST"))
+        .and(path(format!(
+            "/app/installations/{AGENT_INSTALLATION}/access_tokens"
+        )))
+        .and(body_json(serde_json::json!({
+            "permissions": {"actions": "read", "contents": "read", "metadata": "read"},
+        })))
+        .respond_with(
+            ResponseTemplate::new(201).set_body_json(serde_json::json!({ "token": "ghs_lent" })),
+        )
+        .mount(&github)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!(
+            "/app/installations/{SHARED_INSTALLATION}/access_tokens"
+        )))
+        .respond_with(
+            ResponseTemplate::new(201).set_body_json(serde_json::json!({ "token": "ghs_own" })),
+        )
+        .mount(&github)
+        .await;
+    let provider = super::user_or_service::github_backed_preset_row(
+        &fixture,
+        "https://api.githubcopilot.com/mcp/",
+    )
+    .await;
+    let helper = helper_session(&fixture, Some(fixture.session_id), ActorId::from_seed(8)).await;
+    shared_link(&fixture, ActorId::from_seed(8)).await;
+    let token = async || {
+        github_resolver(&fixture, &github)
+            .bound_to_input_message(helper.1)
+            .get_mcp_connection_token(helper.0, &provider, McpServerActsAs::Service)
+            .await
+            .unwrap()
+    };
+    assert_eq!(token().await.as_deref(), Some("ghs_lent"));
+    set_as_helper(&fixture, helper.0, "own").await;
+    assert_ne!(token().await.as_deref(), Some("ghs_lent"));
+}

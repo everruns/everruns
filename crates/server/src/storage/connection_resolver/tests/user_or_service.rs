@@ -92,7 +92,7 @@ async fn github_backed_preset(fixture: &McpFixture, url: &str) -> String {
 }
 
 /// The connection-backed preset row alone, without the agent's connection.
-async fn github_backed_preset_row(fixture: &McpFixture, url: &str) -> String {
+pub(super) async fn github_backed_preset_row(fixture: &McpFixture, url: &str) -> String {
     let server_id = Uuid::now_v7();
     fixture
         .db

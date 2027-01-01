@@ -304,6 +304,25 @@ impl DbConnectionResolver {
         Ok(None)
     }
 
+    /// The token a helper's GitHub MCP server gets from the lent App: what the
+    /// installation holds, narrowed to the helper agent's own needs. `None`
+    /// when nothing is lent, and the helper's own connection applies.
+    pub(super) async fn lent_github_mcp_token(&self, session: SessionId) -> Result<Option<String>> {
+        let Some((lender, row)) = self.lent_agent_app(session).await? else {
+            return Ok(None);
+        };
+        Ok(self
+            .scoped_github_credential(
+                OAuthScope::Session(session),
+                row,
+                &TokenScope::default(),
+                None,
+                Some(lender),
+            )
+            .await?
+            .map(|(token, _)| token))
+    }
+
     /// Resolve a GitHub token acting as `owner`; see
     /// `get_github_token_for_owner`.
     pub(super) async fn github_token_for_owner(
