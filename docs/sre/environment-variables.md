@@ -667,7 +667,7 @@ set these; the Compose guide's `.env` needs the first two.
 When running the roles separately, a shard node with `AGENTD_CONTROL_PLANE`
 also needs `AGENTD_INSTALL=true` (the node delivers its feed to its own
 install, and the API server reads it from `/v1/stream`) and nonempty
-`AGENTD_DP_TOKEN`, `AGENTD_JWKS_URL` and `AGENTD_DATA_PLANE`; the platform edge (`everruns-server agentd edge`) also needs
+`AGENTD_DP_TOKEN`, `AGENTD_JWKS_URL` and `AGENTD_DATA_PLANE`; the platform edge (`agentd edge`, which runs `everruns-edge`) also needs
 `AGENTD_DATA_PLANE` and `AGENTD_EDGE_AGENTD`, the agentd address it sends session
 calls to (a node, or a Service over the ready nodes, such as `http://shard:7000`),
 and retains the existing `AGENTD_EDGE_*` settings. A node with `AGENTD_JWKS_URL`
