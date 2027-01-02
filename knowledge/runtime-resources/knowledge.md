@@ -74,13 +74,13 @@ Reviewed against OSS `origin/main` at `310d40221` on 2026-10-19:
 
 | Existing boundary | Reuse and gap |
 | --- | --- |
-| [Knowledge capabilities](../../crates/capabilities/src/capabilities/knowledge_base.rs) and [index capability](../../crates/capabilities/src/capabilities/knowledge_index.rs) | Separate bindings and search tools; consolidate behind one collection binding and retrieval service. |
+| [Knowledge capabilities](../../crates/capabilities/src/capabilities/knowledge_base.rs) and the index capability (removed in #6302) | Separate bindings and search tools; consolidate behind one collection binding and retrieval service. |
 | Legacy index sync (retired & removed) | Previously did GitHub checkout, text-extension filtering, fresh document/chunk IDs, re-embedding every run and namespace replacement. Stored hashes did not make it incremental. Markkit was not used. |
-| [Index repository](../../crates/server/src/storage/repositories/knowledge_indexes/mod.rs) and [retrieval](../../crates/server/src/domains/knowledge_indexes/search/mod.rs) | PostgreSQL stores chunk text and retrieval hydrates it there. Originals and a mountable tree are not the index substrate. |
+| Legacy index repository and retrieval (removed in #6302) | PostgreSQL stored chunk text and retrieval hydrated it there. Originals and a mountable tree were not the index substrate. |
 | [Filesystem contract](../../crates/contracts/src/runtime/session_files.rs) and [MountFs](../../crates/contracts/src/runtime/mount_fs.rs) | Existing read, list, stat, grep and path authority. Add a knowledge-backed mount, not a parallel path resolver. |
 | [Bashkit adapter](../../crates/integrations/src/bashkit/mod.rs) | Already implements `SearchCapable`/`SearchProvider` for recursive grep. Ranked retrieval needs a separate host-supplied operation. |
 | [BlobStore](../../crates/server/src/storage/blob_store.rs), [VectorStore](../../crates/contracts/src/vector_store.rs), [platform selection](../../crates/server/src/platform.rs) | Useful independent byte/search boundaries. Current blob reads buffer whole objects; the platform selects one vector-store handle from deployment configuration. |
-| [OKF parser/exporter](../../crates/server/src/domains/knowledge_bases/okf.rs) and [static data knowledge](../../crates/capabilities/src/capabilities/data_knowledge.rs) | Reuse parsing/hardening experience. Current mapping/export and scaffold still contain v0.1 assumptions; preserving complete v0.2 metadata needs work. |
+| [OKF parser/exporter](../../crates/server/src/domains/knowledge/okf.rs) and [static data knowledge](../../crates/capabilities/src/capabilities/data_knowledge.rs) | Reuse parsing/hardening experience. Current mapping/export and scaffold still contain v0.1 assumptions; preserving complete v0.2 metadata needs work. |
 
 Keep source links authoritative as code changes. The table is the starting gap
 analysis, not a second API or schema reference.
