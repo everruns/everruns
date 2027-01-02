@@ -87,9 +87,6 @@ impl<A: WorkerAdapters> crate::worker_runtime::core::event_emitter::EventEmitter
             }
             request.metadata = Some(serde_json::Value::Object(metadata));
         }
-        if let Some(reads) = &self.reads {
-            reads.note_event(&request.event_type);
-        }
         if let Some((turn, metadata)) = self
             .causal_trace
             .lock()
@@ -107,56 +104,21 @@ impl<A: WorkerAdapters> crate::worker_runtime::core::event_emitter::EventEmitter
                 );
             }
         }
-        let mut pending = Vec::new();
-        if let Some(queue) = &self.write_behind {
-            // A queued store that gave up stops every later emit, so nothing
-            // lands past its gap (see `crate::worker_runtime::write_behind`).
-            if let Some(error) = queue.failure() {
-                return Err(error);
-            }
-            // The real trace anchor is returned by the authority on turn start;
-            // retain it before tools can create children or session tasks.
-            if WriteBehind::queues(&request) {
-                let event = provisional_event(&request);
-                let adapters = self.adapters.clone();
-                let fence = self.fence.clone();
-                queue.enqueue_event(request, move |batch| {
-                    let adapters = adapters.clone();
-                    let fence = fence.clone();
-                    Box::pin(async move {
-                        let stored = Self::store_batch(&adapters, fence.as_ref(), batch).await;
-                        match (stored, &fence) {
-                            // The renewer gave the lease up while this store
-                            // failed: another holder may own the log by now.
-                            (Err(error), Some(fence))
-                                if fence.is_lost()
-                                    && !crate::worker_runtime::actor_lease_store::is_actor_lease_lost(&error) =>
-                            {
-                                Err(crate::worker_runtime::actor_lease_store::actor_lease_lost(
-                                    fence.session_id,
-                                    format!("lease lost while storing queued events: {error}"),
-                                ))
-                            }
-                            (stored, _) => stored,
-                        }
-                    })
-                })?;
-                return Ok(event);
-            }
-            pending = queue.take_pending();
-            queue.flush().await;
-            if let Some(error) = queue.failure() {
-                return Err(error);
-            }
-        }
         let event = if let Some(fence) = &self.fence {
-            let provisional = provisional_event(&request);
-            pending.push(request);
-            let stored = self.adapters.emit_events_fenced(pending, fence).await;
+            let provisional = Event {
+                id: everruns_contracts::typed_id::EventId::new(),
+                event_type: request.event_type.clone(),
+                ts: request.ts,
+                session_id: request.session_id,
+                context: request.context.clone(),
+                data: request.data.clone(),
+                metadata: request.metadata.clone(),
+                tags: request.tags.clone(),
+                sequence: None,
+            };
+            let stored = self.adapters.emit_events_fenced(vec![request], fence).await;
             fence.observe(&stored);
             stored?.unwrap_or(provisional)
-        } else if !pending.is_empty() {
-            self.adapters.emit_events_then(pending, request).await?
         } else {
             self.adapters.emit_event(request).await?
         };
