@@ -13,6 +13,7 @@ use super::{AcpServer, OpenSession};
 use crate::permissions::{PermissionScope, ToolPermission};
 use crate::{Agent, AgentBuilder, FunctionTool, LlmSimConfig, Model, SimToolCall, SimTurn};
 
+mod sign_in;
 #[cfg(feature = "acp-v2")]
 mod v2;
 

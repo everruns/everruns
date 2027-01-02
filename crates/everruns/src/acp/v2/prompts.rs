@@ -241,7 +241,10 @@ async fn process(
         return;
     }
     // Only a message for the model is accepted into the session's log.
+    // A session that holds prompts must not accept one: acceptance can start
+    // the turn.
     let admits = session.host.keeps_admissions()
+        && !session.host.holds_prompts()
         && turn::parse_command(session, &pending.blocks).is_none_or(|call| {
             session
                 .known_commands()

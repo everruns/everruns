@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 
 use agent_client_protocol::Client;
 use agent_client_protocol::v1::ConnectionTo;
+use agent_client_protocol::v1::schema::{AuthStatusResponse, AuthStatusUpdateNotification};
 use everruns_core::events::Event;
 
 use super::protocol::{self, SessionNotification, SessionUpdate, StopReason};
@@ -48,6 +49,21 @@ impl Peer {
             }
             #[cfg(feature = "acp-v2")]
             PeerLink::V2(link) => link.session_update(session_id, update),
+        }
+    }
+
+    /// Who is signed in changed.
+    pub(super) fn auth_status(&self, status: &AuthStatusResponse) {
+        match &self.link {
+            PeerLink::V1(connection) => {
+                let update = AuthStatusUpdateNotification::new(status.state.clone())
+                    .accounts(status.accounts.clone());
+                if let Err(error) = connection.send_notification(update) {
+                    tracing::warn!(error = %error.with_causes(), "acp: failed to send auth status");
+                }
+            }
+            #[cfg(feature = "acp-v2")]
+            PeerLink::V2(link) => link.auth_status(status),
         }
     }
 
@@ -174,6 +190,13 @@ impl ClientHandle {
         for session in self.server.sessions() {
             super::server::emit_config_options(&self.peer, &session).await;
         }
+    }
+
+    /// Report a sign-in the host ran itself to every open session, as the
+    /// protocol's own sign-in does: see
+    /// [`AcpSession::signed_in`](super::host::AcpSession::signed_in).
+    pub async fn signed_in(&self, method_id: &str) {
+        self.server.signed_in(&self.peer, method_id).await;
     }
 
     /// Resolves when the connection closes.

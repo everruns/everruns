@@ -14,7 +14,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use agent_client_protocol::v1::schema::{AuthMethod, Meta, SessionConfigOption, SessionModeState};
+use agent_client_protocol::v1::schema::{
+    AuthMethod, AuthStatusResponse, Meta, SessionConfigOption, SessionModeState,
+};
 use async_trait::async_trait;
 use everruns_contracts::runtime::session_task::SessionTask;
 use everruns_core::events::Event;
@@ -300,7 +302,9 @@ pub trait AcpHost: Send + Sync + 'static {
         let _ = client;
     }
 
-    /// Ways to sign in that the client may offer.
+    /// Ways to sign in that the client may offer. Terminal methods, which the
+    /// client runs by starting this program with more arguments, reach only
+    /// clients that can show one, and never [`authenticate`](Self::authenticate).
     fn auth_methods(&self) -> Vec<AuthMethod> {
         Vec::new()
     }
@@ -313,6 +317,14 @@ pub trait AcpHost: Send + Sync + 'static {
     /// Forget what [`authenticate`](Self::authenticate) stored.
     async fn logout(&self) -> Result<(), HostError> {
         Ok(())
+    }
+
+    /// Who is signed in. `None` leaves the client without that information.
+    /// Answer from local state: clients ask before any session exists. With
+    /// [`config_refresh_interval`](Self::config_refresh_interval), changes
+    /// are sent to the client as they are noticed.
+    fn auth_status(&self) -> Option<AuthStatusResponse> {
+        None
     }
 
     /// Whether a saved session can be opened. Return `true` when only opening
@@ -494,6 +506,20 @@ pub trait AcpSession: Send + Sync + 'static {
         let _ = client;
     }
 
+    /// The client received a saved session it opened again.
+    async fn reopened(&self, client: ClientHandle) {
+        let _ = client;
+    }
+
+    /// The person signed in: through [`AcpHost::authenticate`] with
+    /// `method_id`, or elsewhere (`None`), noticed by a changed
+    /// [`AcpHost::auth_status`]. Called before the client hears about changed
+    /// [`config_options`](Self::config_options). One sign-in can be reported
+    /// both ways.
+    async fn signed_in(&self, method_id: Option<&str>, client: &ClientHandle) {
+        let _ = (method_id, client);
+    }
+
     /// The session ends or the connection closed. Flush what must not be lost.
     async fn close(&self) {}
 
@@ -530,6 +556,21 @@ pub trait AcpSession: Send + Sync + 'static {
     fn reject_prompt(&self, text: &str) -> Option<String> {
         let _ = text;
         None
+    }
+
+    /// Whether messages for the model have to wait, for example until the
+    /// person picked a model. Nothing is [admitted](Self::admit) meanwhile;
+    /// [`hold_prompt`](Self::hold_prompt) receives each message instead.
+    fn holds_prompts(&self) -> bool {
+        false
+    }
+
+    /// Keep a message that was not admitted instead of running its turn, and
+    /// tell the person. `false` runs it. [`command_prompt`](Self::command_prompt)
+    /// can send it later.
+    async fn hold_prompt(&self, input: &InputMessage, client: &ClientHandle) -> bool {
+        let _ = (input, client);
+        false
     }
 
     /// Whether [`admit`](Self::admit) keeps messages under their id, so that
@@ -682,6 +723,14 @@ pub trait AcpSession: Send + Sync + 'static {
     async fn handle_command(&self, call: &CommandCall, client: &ClientHandle) -> bool {
         let _ = (call, client);
         false
+    }
+
+    /// The message a command sends to the model, for a command that
+    /// [`handle_command`](Self::handle_command) left alone. `None` runs the
+    /// command as usual.
+    async fn command_prompt(&self, call: &CommandCall) -> Option<InputMessage> {
+        let _ = call;
+        None
     }
 
     /// Run a command of kind [`CommandKind::Run`].
