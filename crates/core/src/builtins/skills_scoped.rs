@@ -58,9 +58,9 @@ const DEFAULT_WORKSPACE_ROOT: &str = "/.agents/skills";
 /// Workspace prefix for agent-facing display paths.
 const WORKSPACE_PREFIX: &str = "/workspace";
 /// Max skills listed in the system prompt (the rest reachable via `list_skills`).
-const MAX_SKILLS_IN_PROMPT: usize = 15;
+pub(super) const MAX_SKILLS_IN_PROMPT: usize = 15;
 /// Max skill directories scanned per scope when building the system prompt.
-const MAX_SKILLS_SCAN_PER_SCOPE: usize = 64;
+pub(super) const MAX_SKILLS_SCAN_PER_SCOPE: usize = 64;
 /// Max description length in the system-prompt listing (truncated with "…").
 const MAX_DESCRIPTION_CHARS: usize = 76;
 /// Defensive cap for extra files installed alongside a skill.
@@ -93,7 +93,7 @@ fn inspect_skill(
     )
 }
 
-fn truncate_description(s: &str, max_chars: usize) -> String {
+pub(super) fn truncate_description(s: &str, max_chars: usize) -> String {
     if s.chars().count() <= max_chars {
         return s.to_string();
     }
@@ -312,7 +312,7 @@ impl Capability for ScopedSkillsCapability {
         let file_store = ctx.file_store.as_ref()?;
         let mut prompt = String::new();
 
-        let discovered = discover_skills(
+        let (discovered, scan_truncated) = discover_skills(
             &effective.config,
             file_store.as_ref(),
             ctx.session_id,
@@ -347,9 +347,14 @@ impl Capability for ScopedSkillsCapability {
             }
             if visible.len() > MAX_SKILLS_IN_PROMPT {
                 prompt.push_str(&format!(
-                    "\n({} more — use `list_skills` to see all)\n",
+                    "\n({} more skills available — use `list_skills` to see all)\n",
                     visible.len() - MAX_SKILLS_IN_PROMPT
                 ));
+            }
+            if scan_truncated {
+                prompt.push_str(
+                    "\n(Additional skills may exist — use `list_skills` to view the full list)\n",
+                );
             }
         }
 
@@ -406,7 +411,7 @@ impl Capability for ScopedSkillsCapability {
                 policy: ToolPolicy::Auto,
                 category: None,
                 deferrable: DeferrablePolicy::default(),
-                hints: readonly.clone(),
+                hints: readonly.clone().with_stays_direct(true),
                 full_parameters: None,
             }),
         ];
@@ -472,9 +477,10 @@ async fn discover_skills(
     session_id: SessionId,
     scan_limit: Option<usize>,
     report_only_inspection: bool,
-) -> Vec<DiscoveredSkill> {
+) -> (Vec<DiscoveredSkill>, bool) {
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
+    let mut scan_truncated = false;
     for (scope_index, scope) in config.scopes.iter().enumerate() {
         let entries = match fs.list_directory(session_id, &scope.vfs_root).await {
             Ok(entries) => entries,
@@ -483,6 +489,9 @@ async fn discover_skills(
         let mut dirs: Vec<_> = entries.into_iter().filter(|e| e.is_directory).collect();
         dirs.sort_by(|a, b| a.name.cmp(&b.name));
         if let Some(limit) = scan_limit {
+            if dirs.len() > limit {
+                scan_truncated = true;
+            }
             dirs.truncate(limit);
         }
         for entry in dirs {
@@ -535,7 +544,7 @@ async fn discover_skills(
             out.push(discovered);
         }
     }
-    out
+    (out, scan_truncated)
 }
 
 /// Locate the activatable skill `name`, honoring precedence. Returns the scope
@@ -627,7 +636,7 @@ impl Tool for ListSkillsTool {
         };
         // `list_skills` is uncapped (scan_limit = None); the per-scope scan cap
         // applies only to system-prompt building.
-        let discovered = discover_skills(
+        let (discovered, _) = discover_skills(
             &self.config,
             fs.as_ref(),
             ctx.session_id,
@@ -676,7 +685,7 @@ fn activate_skill_schema() -> Value {
         "type": "object",
         "properties": {
             "name": { "type": "string", "description": "The skill directory name (e.g., 'pdf-processing')" },
-            "arguments": { "type": "string", "description": "Optional arguments to pass to the skill for $ARGUMENTS substitution" }
+            "arguments": { "type": ["string", "null"], "description": "Optional arguments to pass to the skill for $ARGUMENTS substitution" }
         },
         "required": ["name"]
     })
@@ -723,6 +732,7 @@ impl Tool for ActivateSkillTool {
 
     fn hints(&self) -> ToolHints {
         ToolHints::default()
+            .with_stays_direct(true)
             .with_readonly(true)
             .with_idempotent(true)
     }

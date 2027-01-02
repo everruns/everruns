@@ -330,10 +330,6 @@ Compaction is a capability configured per agent or harness via `AgentCapabilityC
           "model": null,
           "preserve": ["decisions", "files_modified", "errors", "current_plan"],
           "instructions": null
-        },
-        "memory_tiers": {
-          "hot_messages": 20,
-          "warm_messages": 100
         }
       }
     }
@@ -387,15 +383,6 @@ proactive and reactive compaction.
 | `model` | string \| null | `null` | Model for summarization. Null = same as the agent's model |
 | `preserve` | string[] | `["decisions", "files_modified", "errors", "current_plan", "skill_instructions"]` | Information categories to preserve in summaries |
 | `instructions` | string \| null | `null` | Custom instructions appended to the summarization prompt |
-
-### Memory Tiers
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `hot_messages` | integer | `20` | Recent messages kept verbatim (full content) |
-| `warm_messages` | integer | `100` | Older messages with observation masking applied to tool outputs |
-
-These counts are retained for compatibility with the memory-tier helpers. They do not set the durable portable checkpoint boundary. The managed planner uses the token target, exact journal sequences and complete tool exchanges. Older evidence stays queryable through the retrieval included by `compaction`, when permitted.
 
 ## Memory Tier Diagram
 

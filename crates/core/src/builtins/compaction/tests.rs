@@ -161,14 +161,31 @@ fn test_strategy_mapping() {
 }
 
 // ====================================================================
-// Observation masking tests
+// Observation masking tests (ConfiguredCompactionPolicy)
 // ====================================================================
+
+fn mask_with_policy(
+    messages: &[Message],
+    keep_recent_tool_outputs: usize,
+    summary_format: MaskingSummaryFormat,
+) -> crate::compaction_policy::ObservationMaskingResult {
+    let mut config = RuntimeCompactionConfig {
+        observation_masking: ObservationMaskingConfig {
+            keep_recent_tool_outputs,
+            summary_format,
+        },
+        ..Default::default()
+    };
+    config.cost_control.mask_batch_results = 1;
+    config.cost_control.mask_batch_bytes = 0;
+    config.cost_control.min_masked_tool_result_bytes = 1;
+    ConfiguredCompactionPolicy { config }.apply_observation_masking(messages)
+}
 
 #[test]
 fn test_masking_no_tool_messages() {
     let messages = vec![make_user_msg("hello"), make_assistant_msg("hi")];
-    let config = ObservationMaskingConfig::default();
-    let result = apply_observation_masking(&messages, &config);
+    let result = mask_with_policy(&messages, 4, MaskingSummaryFormat::OneLine);
     assert_eq!(result.masked_count, 0);
     assert_eq!(result.messages.len(), 2);
 }
@@ -181,11 +198,7 @@ fn test_masking_fewer_than_keep_recent() {
         make_tool_result("call_1", "file contents"),
         make_assistant_msg("done"),
     ];
-    let config = ObservationMaskingConfig {
-        keep_recent_tool_outputs: 5,
-        summary_format: MaskingSummaryFormat::OneLine,
-    };
-    let result = apply_observation_masking(&messages, &config);
+    let result = mask_with_policy(&messages, 5, MaskingSummaryFormat::OneLine);
     assert_eq!(result.masked_count, 0);
 }
 
@@ -196,7 +209,8 @@ fn test_masking_masks_old_outputs() {
         make_assistant_with_tool_call("call_1", "read_file"),
         make_tool_result(
             "call_1",
-            "old file contents that are very long and should be masked by the observation masking strategy because it exceeds 100 chars",
+            &"old file contents that are very long and should be masked by observation masking. "
+                .repeat(10),
         ),
         make_assistant_msg("got it"),
         make_user_msg("next"),
@@ -208,11 +222,7 @@ fn test_masking_masks_old_outputs() {
         make_tool_result("call_3", "command output"),
     ];
 
-    let config = ObservationMaskingConfig {
-        keep_recent_tool_outputs: 2,
-        summary_format: MaskingSummaryFormat::OneLine,
-    };
-    let result = apply_observation_masking(&messages, &config);
+    let result = mask_with_policy(&messages, 2, MaskingSummaryFormat::OneLine);
 
     assert_eq!(result.masked_count, 1);
 
@@ -235,23 +245,19 @@ fn test_masking_masks_old_outputs() {
 fn test_masking_preserves_tool_call_id() {
     let messages = vec![
         make_assistant_with_tool_call("call_1", "read_file"),
-        make_tool_result("call_1", "content"),
+        make_tool_result("call_1", &"long content ".repeat(50)),
         make_assistant_with_tool_call("call_2", "bash"),
         make_tool_result("call_2", "output"),
     ];
 
-    let config = ObservationMaskingConfig {
-        keep_recent_tool_outputs: 1,
-        summary_format: MaskingSummaryFormat::OneLine,
-    };
-    let result = apply_observation_masking(&messages, &config);
+    let result = mask_with_policy(&messages, 1, MaskingSummaryFormat::OneLine);
     assert_eq!(result.messages[1].tool_call_id, Some("call_1".to_string()));
 }
 
 #[test]
 fn test_masking_head_tail_format() {
-    let long_output = (0..20)
-        .map(|i| format!("line {i}"))
+    let long_output = (0..30)
+        .map(|i| format!("line {i} with enough padding text to exceed recovery hint size"))
         .collect::<Vec<_>>()
         .join("\n");
 
@@ -262,56 +268,17 @@ fn test_masking_head_tail_format() {
         make_tool_result("call_2", "recent output"),
     ];
 
-    let config = ObservationMaskingConfig {
-        keep_recent_tool_outputs: 1,
-        summary_format: MaskingSummaryFormat::HeadTail,
-    };
-    let result = apply_observation_masking(&messages, &config);
+    let result = mask_with_policy(&messages, 1, MaskingSummaryFormat::HeadTail);
 
     let text = extract_text(&result.messages[1].content);
     assert!(text.contains("line 0"), "Should contain first lines");
-    assert!(text.contains("line 19"), "Should contain last lines");
+    assert!(text.contains("line 29"), "Should contain last lines");
     assert!(text.contains("lines omitted"), "Should indicate omissions");
 }
 
 #[test]
-fn test_masking_short_output_inline() {
-    let messages = vec![
-        make_assistant_with_tool_call("call_1", "get_time"),
-        make_tool_result("call_1", "2024-01-01"),
-        make_assistant_with_tool_call("call_2", "bash"),
-        make_tool_result("call_2", "ok"),
-    ];
-
-    let config = ObservationMaskingConfig {
-        keep_recent_tool_outputs: 1,
-        summary_format: MaskingSummaryFormat::OneLine,
-    };
-    let result = apply_observation_masking(&messages, &config);
-    let text = extract_text(&result.messages[1].content);
-    assert!(text.contains("2024-01-01"), "Short output included: {text}");
-}
-
-#[test]
-fn test_masking_all_when_keep_zero() {
-    let messages = vec![
-        make_assistant_with_tool_call("call_1", "a"),
-        make_tool_result("call_1", "output1"),
-        make_assistant_with_tool_call("call_2", "b"),
-        make_tool_result("call_2", "output2"),
-    ];
-
-    let config = ObservationMaskingConfig {
-        keep_recent_tool_outputs: 0,
-        summary_format: MaskingSummaryFormat::OneLine,
-    };
-    let result = apply_observation_masking(&messages, &config);
-    assert_eq!(result.masked_count, 2);
-}
-
-#[test]
 fn test_masking_empty_messages() {
-    let result = apply_observation_masking(&[], &ObservationMaskingConfig::default());
+    let result = mask_with_policy(&[], 4, MaskingSummaryFormat::OneLine);
     assert_eq!(result.masked_count, 0);
     assert!(result.messages.is_empty());
 }
@@ -321,7 +288,7 @@ fn test_masking_preserves_message_count() {
     let messages = vec![
         make_user_msg("start"),
         make_assistant_with_tool_call("c1", "read_file"),
-        make_tool_result("c1", "content 1"),
+        make_tool_result("c1", &"content 1 ".repeat(50)),
         make_assistant_msg("ok"),
         make_user_msg("next"),
         make_assistant_with_tool_call("c2", "bash"),
@@ -329,27 +296,19 @@ fn test_masking_preserves_message_count() {
         make_assistant_msg("done"),
     ];
 
-    let config = ObservationMaskingConfig {
-        keep_recent_tool_outputs: 1,
-        summary_format: MaskingSummaryFormat::OneLine,
-    };
-    let result = apply_observation_masking(&messages, &config);
+    let result = mask_with_policy(&messages, 1, MaskingSummaryFormat::OneLine);
     assert_eq!(result.messages.len(), messages.len());
 }
 
 #[test]
 fn test_masking_unknown_tool_call_id() {
     let messages = vec![
-        make_tool_result("orphan", "some output"),
+        make_tool_result("orphan", &"some orphan output ".repeat(30)),
         make_assistant_with_tool_call("call_2", "bash"),
         make_tool_result("call_2", "recent"),
     ];
 
-    let config = ObservationMaskingConfig {
-        keep_recent_tool_outputs: 1,
-        summary_format: MaskingSummaryFormat::OneLine,
-    };
-    let result = apply_observation_masking(&messages, &config);
+    let result = mask_with_policy(&messages, 1, MaskingSummaryFormat::OneLine);
     assert_eq!(result.masked_count, 1);
     let text = extract_text(&result.messages[0].content);
     assert!(text.contains("unknown_tool"), "Fallback name: {text}");
@@ -742,140 +701,6 @@ fn test_aggressive_trim_everything_fits() {
 }
 
 // ====================================================================
-// Session compaction metrics tests
-// ====================================================================
-
-#[test]
-fn test_session_metrics_record() {
-    let mut metrics = SessionCompactionMetrics::default();
-    metrics.record("observation_masking+native", 100, 50, 200);
-
-    assert_eq!(metrics.compaction_count, 1);
-    assert_eq!(metrics.total_messages_saved, 50);
-    assert_eq!(metrics.total_duration_ms, 200);
-    assert_eq!(metrics.strategy_counts["observation_masking"], 1);
-    assert_eq!(metrics.strategy_counts["native"], 1);
-}
-
-#[test]
-fn test_session_metrics_accumulate() {
-    let mut metrics = SessionCompactionMetrics::default();
-    metrics.record("observation_masking", 100, 80, 10);
-    metrics.record("summarization", 80, 40, 500);
-
-    assert_eq!(metrics.compaction_count, 2);
-    assert_eq!(metrics.total_messages_saved, 60);
-    assert_eq!(metrics.total_duration_ms, 510);
-    assert_eq!(metrics.strategy_counts["observation_masking"], 1);
-    assert_eq!(metrics.strategy_counts["summarization"], 1);
-}
-
-// ====================================================================
-// Hierarchical memory tier tests
-// ====================================================================
-
-#[test]
-fn test_classify_memory_tiers_basic() {
-    let messages: Vec<Message> = (0..30)
-        .map(|i| make_user_msg(&format!("msg {i}")))
-        .collect();
-
-    let config = HierarchicalMemoryConfig {
-        hot_messages: 5,
-        warm_messages: 10,
-    };
-
-    let classified = classify_memory_tiers(&messages, &config);
-    assert_eq!(classified.len(), 30);
-
-    // Last 5 = hot
-    assert_eq!(classified[29].0, MemoryTier::Hot);
-    assert_eq!(classified[25].0, MemoryTier::Hot);
-
-    // Next 10 = warm
-    assert_eq!(classified[24].0, MemoryTier::Warm);
-    assert_eq!(classified[15].0, MemoryTier::Warm);
-
-    // Rest = cold
-    assert_eq!(classified[14].0, MemoryTier::Cold);
-    assert_eq!(classified[0].0, MemoryTier::Cold);
-}
-
-#[test]
-fn test_classify_memory_tiers_all_hot() {
-    let messages: Vec<Message> = (0..3).map(|i| make_user_msg(&format!("msg {i}"))).collect();
-
-    let config = HierarchicalMemoryConfig::default(); // 20 hot
-
-    let classified = classify_memory_tiers(&messages, &config);
-    assert!(classified.iter().all(|(tier, _)| *tier == MemoryTier::Hot));
-}
-
-#[test]
-fn test_apply_hierarchical_memory_basic() {
-    let mut messages = Vec::new();
-
-    // Cold: old tool interactions
-    for i in 0..5 {
-        let id = format!("old_{i}");
-        messages.push(make_assistant_with_tool_call(&id, "read_file"));
-        messages.push(make_tool_result(&id, &format!("old content {i}")));
-    }
-
-    // Warm: mid tool interactions
-    for i in 0..3 {
-        let id = format!("mid_{i}");
-        messages.push(make_assistant_with_tool_call(&id, "bash"));
-        messages.push(make_tool_result(&id, &format!("mid output {i}")));
-    }
-
-    // Hot: recent
-    messages.push(make_user_msg("what now?"));
-    messages.push(make_assistant_msg("let me check"));
-
-    let config = HierarchicalMemoryConfig {
-        hot_messages: 2,
-        warm_messages: 6,
-    };
-    let masking_config = ObservationMaskingConfig::default();
-
-    let result = apply_hierarchical_memory(
-        &messages,
-        &config,
-        &masking_config,
-        Some("Summary of old work"),
-    );
-
-    // Should have: 1 summary + 6 warm messages + 2 hot messages
-    assert!(result.len() <= 9);
-    // First should be the summary
-    let first_text = extract_text(&result[0].content);
-    assert!(first_text.contains("CONVERSATION_SUMMARY"));
-    // Last 2 should be hot (verbatim)
-    let last = extract_text(&result[result.len() - 1].content);
-    assert!(last.contains("let me check"));
-}
-
-#[test]
-fn test_apply_hierarchical_memory_no_cold() {
-    let messages = vec![make_user_msg("hello"), make_assistant_msg("hi")];
-
-    let config = HierarchicalMemoryConfig {
-        hot_messages: 5,
-        warm_messages: 5,
-    };
-
-    let result = apply_hierarchical_memory(
-        &messages,
-        &config,
-        &ObservationMaskingConfig::default(),
-        None,
-    );
-    // All hot, no summary needed
-    assert_eq!(result.len(), 2);
-}
-
-// ====================================================================
 // Skill content protection tests
 // ====================================================================
 
@@ -893,18 +718,14 @@ fn test_masking_skips_activate_skill_results() {
         make_assistant_with_tool_call("call_read", "read_file"),
         make_tool_result(
             "call_read",
-            "file contents that are long enough to be masked by observation masking because they exceed one hundred characters easily",
+            &"file contents that are long enough to be masked by observation masking. ".repeat(10),
         ),
         make_assistant_msg("got it"),
         make_assistant_with_tool_call("call_bash", "bash"),
         make_tool_result("call_bash", "command output"),
     ];
 
-    let config = ObservationMaskingConfig {
-        keep_recent_tool_outputs: 1,
-        summary_format: MaskingSummaryFormat::OneLine,
-    };
-    let result = apply_observation_masking(&messages, &config);
+    let result = mask_with_policy(&messages, 1, MaskingSummaryFormat::OneLine);
 
     // activate_skill result should be verbatim
     assert_eq!(
@@ -928,14 +749,10 @@ fn test_masking_all_activate_skill_exempt_from_count() {
         make_assistant_with_tool_call("s2", "activate_skill"),
         make_tool_result("s2", "Skill 2 instructions"),
         make_assistant_with_tool_call("c1", "bash"),
-        make_tool_result("c1", "output"),
+        make_tool_result("c1", &"command output ".repeat(40)),
     ];
 
-    let config = ObservationMaskingConfig {
-        keep_recent_tool_outputs: 0,
-        summary_format: MaskingSummaryFormat::OneLine,
-    };
-    let result = apply_observation_masking(&messages, &config);
+    let result = mask_with_policy(&messages, 0, MaskingSummaryFormat::OneLine);
 
     assert_eq!(result.masked_count, 1);
     // Both skill results preserved
@@ -1022,34 +839,6 @@ fn aggressive_trim_keeps_parallel_tool_calls_atomic() {
 }
 
 #[test]
-fn hierarchical_memory_prunes_only_evicted_calls_from_a_protected_parallel_batch() {
-    let messages = vec![
-        make_assistant_with_tool_calls(&[("call_skill", "activate_skill"), ("call_bash", "bash")]),
-        make_tool_result("call_skill", "Important skill instructions"),
-        make_tool_result("call_bash", "ordinary output"),
-        make_user_msg("recent question"),
-        make_assistant_msg("recent answer"),
-    ];
-    let result = apply_hierarchical_memory(
-        &messages,
-        &HierarchicalMemoryConfig {
-            hot_messages: 2,
-            warm_messages: 0,
-        },
-        &ObservationMaskingConfig::default(),
-        Some("Summary of old work"),
-    );
-
-    assert_complete_tool_exchanges(&result);
-    let calls: Vec<_> = result
-        .iter()
-        .flat_map(|message| message.tool_calls.iter().flatten())
-        .map(|call| call.id.as_str())
-        .collect();
-    assert_eq!(calls, vec!["call_skill"]);
-}
-
-#[test]
 fn summary_boundary_drops_a_recent_result_whose_call_was_summarized() {
     let recent = vec![
         make_tool_result("call_old", "old result"),
@@ -1064,59 +853,6 @@ fn summary_boundary_drops_a_recent_result_whose_call_was_summarized() {
             .iter()
             .any(|message| extract_text(&message.content) == "continue")
     );
-}
-
-#[test]
-fn test_hierarchical_memory_rescues_skill_from_cold_tier() {
-    let mut messages = Vec::new();
-
-    // Cold tier: old messages including a skill activation
-    messages.push(make_assistant_with_tool_call("skill1", "activate_skill"));
-    messages.push(make_tool_result(
-        "skill1",
-        "You must always validate input.",
-    ));
-    for i in 0..8 {
-        let id = format!("old_{i}");
-        messages.push(make_assistant_with_tool_call(&id, "read_file"));
-        messages.push(make_tool_result(&id, &format!("old content {i}")));
-    }
-
-    // Warm tier
-    for i in 0..3 {
-        let id = format!("mid_{i}");
-        messages.push(make_assistant_with_tool_call(&id, "bash"));
-        messages.push(make_tool_result(&id, &format!("mid output {i}")));
-    }
-
-    // Hot tier
-    messages.push(make_user_msg("what now?"));
-    messages.push(make_assistant_msg("let me check"));
-
-    let config = HierarchicalMemoryConfig {
-        hot_messages: 2,
-        warm_messages: 6,
-    };
-    let masking_config = ObservationMaskingConfig::default();
-
-    let result = apply_hierarchical_memory(
-        &messages,
-        &config,
-        &masking_config,
-        Some("Summary of old work"),
-    );
-
-    // The protected skill messages from cold tier should be rescued
-    let has_skill_instructions = result
-        .iter()
-        .any(|m| extract_text(&m.content).contains("You must always validate input."));
-    assert!(
-        has_skill_instructions,
-        "Skill instructions from cold tier must be rescued into output"
-    );
-
-    // Summary should still be present
-    assert!(extract_text(&result[0].content).contains("CONVERSATION_SUMMARY"));
 }
 
 #[test]
@@ -1201,55 +937,6 @@ fn test_format_messages_no_truncate_protected_tool_result() {
     assert!(
         formatted.contains("[truncated, 5000 chars total]"),
         "Non-protected tool result should be truncated"
-    );
-}
-
-#[test]
-fn test_hierarchical_memory_cross_tier_boundary_protection() {
-    // The activate_skill tool-call is in cold tier, but its tool-result
-    // lands in warm tier. The result must still be protected from masking.
-    let mut messages = Vec::new();
-
-    // Cold tier: skill call + filler to push result into warm tier
-    messages.push(make_assistant_with_tool_call("skill1", "activate_skill"));
-    for i in 0..9 {
-        let id = format!("cold_{i}");
-        messages.push(make_assistant_with_tool_call(&id, "read_file"));
-        messages.push(make_tool_result(&id, &format!("cold content {i}")));
-    }
-
-    // Warm tier starts here — skill result is first warm message
-    messages.push(make_tool_result(
-        "skill1",
-        "Cross-tier skill instructions that must survive",
-    ));
-    for i in 0..2 {
-        let id = format!("warm_{i}");
-        messages.push(make_assistant_with_tool_call(&id, "bash"));
-        messages.push(make_tool_result(&id, &format!("warm output {i}")));
-    }
-
-    // Hot tier
-    messages.push(make_user_msg("continue"));
-    messages.push(make_assistant_msg("ok"));
-
-    let config = HierarchicalMemoryConfig {
-        hot_messages: 2,
-        warm_messages: 5, // skill result + 2 bash pairs
-    };
-    let masking_config = ObservationMaskingConfig {
-        keep_recent_tool_outputs: 0,
-        summary_format: MaskingSummaryFormat::OneLine,
-    };
-
-    let result = apply_hierarchical_memory(&messages, &config, &masking_config, None);
-
-    let has_skill_instructions = result.iter().any(|m| {
-        extract_text(&m.content).contains("Cross-tier skill instructions that must survive")
-    });
-    assert!(
-        has_skill_instructions,
-        "Skill result in warm tier with call in cold tier must be protected"
     );
 }
 

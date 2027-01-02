@@ -12,7 +12,7 @@ async fn test_activate_skill_substitutes_both_env_vars() {
     fs.add_file(session_id, "/.agents/skills/test-both/SKILL.md", skill_md);
 
     let context = ToolContext::with_file_store(session_id, fs);
-    let tool = ActivateSkillFromVfsTool;
+    let tool = activate_skill_tool();
 
     let result = tool
         .execute_with_context(serde_json::json!({"name": "test-both"}), &context)
@@ -46,7 +46,7 @@ async fn test_activate_skill_does_not_execute_commands_for_writable_skill() {
     );
 
     let context = ToolContext::with_file_store(session_id, fs);
-    let tool = ActivateSkillFromVfsTool;
+    let tool = activate_skill_tool();
 
     let result = tool
         .execute_with_context(serde_json::json!({"name": "test-no-exec"}), &context)
@@ -88,7 +88,7 @@ async fn test_activate_skill_does_not_execute_commands_for_readonly_user_skill()
     );
 
     let context = ToolContext::with_file_store(session_id, fs);
-    let tool = ActivateSkillFromVfsTool;
+    let tool = activate_skill_tool();
 
     let result = tool
         .execute_with_context(
@@ -120,7 +120,7 @@ async fn activation_preserves_literal_and_empty_arguments_through_vfs_pipeline()
     let session_id = SessionId::new();
     fs.add_file(session_id,"/.agents/skills/args/SKILL.md","---\nname: args\ndescription: Literal arguments.\n---\n$ARGUMENTS[0]|$1|$2|${SKILL_DIR}|!`unused-command`");
     let context = ToolContext::with_file_store(session_id, fs);
-    let result = ActivateSkillFromVfsTool
+    let result = activate_skill_tool()
         .execute_with_context(
             serde_json::json!({"name":"args","arguments":"'$1' \"\" tail"}),
             &context,
@@ -131,6 +131,6 @@ async fn activation_preserves_literal_and_empty_arguments_through_vfs_pipeline()
     };
     assert_eq!(
         value,
-        serde_json::json!({"skill":"args","description":"Literal arguments.","instructions":"<skill name=\"args\">\n$1||tail|/.agents/skills/args|!`unused-command`\n</skill>"})
+        serde_json::json!({"skill":"args","scope":"workspace","description":"Literal arguments.","instructions":"<skill name=\"args\">\n$1||tail|/.agents/skills/args|!`unused-command`\n</skill>"})
     );
 }
