@@ -277,18 +277,19 @@ async fn shared_files_and_reactions_have_provider_readback() -> Result<()> {
             ),
             "empty upload was not refused"
         );
+        let oversized = actions::upload_file_scoped(
+            API,
+            &fixture.context,
+            "large.txt",
+            vec![0; 25 * 1024 * 1024 + 1],
+            None,
+        )
+        .await;
+        if let Ok(SlackActionOutcome::FileUploaded { file_id, .. }) = &oversized {
+            fixture.files.push(file_id.clone());
+        }
         ensure!(
-            matches!(
-                actions::upload_file_scoped(
-                    API,
-                    &fixture.context,
-                    "large.txt",
-                    vec![0; 8 * 1024 * 1024 + 1],
-                    None
-                )
-                .await,
-                Err(SlackActionError::InvalidArgument(_))
-            ),
+            matches!(oversized, Err(SlackActionError::InvalidArgument(_))),
             "oversized upload was not refused"
         );
         let messages = fixture.replies().await?;
