@@ -26,7 +26,7 @@ pub(crate) use ::everruns_contracts::tool_types::ToolCall;
 pub(crate) use ::everruns_contracts::typed_id;
 #[cfg(test)]
 pub(crate) use ::everruns_contracts::typed_id::{
-    ActorId, HarnessId, MessageId, ModelId, PrincipalId, SessionId, TurnId,
+    ActorId, HarnessId, MessageId, PrincipalId, SessionId, TurnId,
 };
 pub(crate) use everruns_core::*;
 

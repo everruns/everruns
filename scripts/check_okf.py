@@ -36,6 +36,10 @@ HISTORICAL_REPO_PATHS = frozenset(
         "crates/worker/src/session_task_reaper.rs",
         "crates/worker/src/task_wakeup.rs",
         "crates/worker/tests/network_reliability_test.rs",
+        # Removed with the dead v1 worker_runtime batching layer (#6300);
+        # the durable-execution concept keeps them as the historical record.
+        "crates/server/src/worker_runtime/phase_reads/mod.rs",
+        "crates/server/src/worker_runtime/turn_reads.rs",
     }
 )
 TEST_CASE_FILENAME = re.compile(r"^(TC\d{3})_.+\.md$")

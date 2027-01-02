@@ -240,9 +240,11 @@ impl EntityKind {
             Self::Skill => &skills::SKILL_VIEW,
             Self::Capability => &capabilities::CAPABILITY_VIEW,
             Self::Schedule => &schedules::SCHEDULE_VIEW,
-            Self::KnowledgeBase | Self::KnowledgeEntry => &knowledge_bases::KNOWLEDGE_BASE_VIEW,
-            Self::KnowledgeIndex => &knowledge_indexes::KNOWLEDGE_INDEX_VIEW,
-            Self::Knowledge | Self::KnowledgeIndexer => &knowledge::VIEW,
+            Self::KnowledgeBase
+            | Self::KnowledgeEntry
+            | Self::KnowledgeIndex
+            | Self::Knowledge
+            | Self::KnowledgeIndexer => &knowledge::VIEW,
             Self::Memory => &memory::MEMORY_VIEW,
             Self::Application => &applications::APPLICATION_VIEW,
             Self::Provider => &providers::LLM_PROVIDER_VIEW,
@@ -289,9 +291,11 @@ impl EntityKind {
             Self::Skill => &skills::SKILL_MANAGE,
             Self::Capability => &capabilities::CAPABILITY_MANAGE,
             Self::Schedule => &schedules::SCHEDULE_MANAGE,
-            Self::KnowledgeBase | Self::KnowledgeEntry => &knowledge_bases::KNOWLEDGE_BASE_MANAGE,
-            Self::KnowledgeIndex => &knowledge_indexes::KNOWLEDGE_INDEX_MANAGE,
-            Self::Knowledge | Self::KnowledgeIndexer => &knowledge::MANAGE,
+            Self::KnowledgeBase
+            | Self::KnowledgeEntry
+            | Self::KnowledgeIndex
+            | Self::Knowledge
+            | Self::KnowledgeIndexer => &knowledge::MANAGE,
             Self::Memory => &memory::MEMORY_MANAGE,
             Self::Application => &applications::APPLICATION_MANAGE,
             Self::Provider => &providers::LLM_PROVIDER_MANAGE,
@@ -343,8 +347,6 @@ impl EntityKind {
             Self::Skill => ("get_skill", "id"),
             Self::Capability => ("get_declarative_capability", "id"),
             Self::Schedule => ("get_schedule", "schedule_id"),
-            Self::KnowledgeBase => ("get_knowledge_base", "kb_id"),
-            Self::KnowledgeIndex => ("get_knowledge_index", "index_id"),
             Self::Knowledge => ("get_knowledge", "collection_id"),
             Self::Memory => ("get_memory", "memory_id"),
             Self::Application => ("get_application", "application_id"),
@@ -365,7 +367,9 @@ impl EntityKind {
             | Self::AgentChannel
             | Self::AgentTrigger
             | Self::AgentScript
+            | Self::KnowledgeBase
             | Self::KnowledgeEntry
+            | Self::KnowledgeIndex
             | Self::KnowledgeIndexer
             | Self::EvalCase => return None,
         })

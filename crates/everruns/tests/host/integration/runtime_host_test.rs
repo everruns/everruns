@@ -33,10 +33,8 @@ use everruns_core::{
     execution_loading::SessionStore, provider_resolution::ProviderStore,
     session_files::SessionFileSystem,
 };
-use everruns_test_support::{
-    InMemoryEventEmitter, InMemoryMessageRetriever, TestMathCapability,
-    llmsim_driver::register_driver,
-};
+use everruns_llmsim::register_driver;
+use everruns_test_support::{InMemoryEventEmitter, InMemoryMessageRetriever, TestMathCapability};
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::Arc;
