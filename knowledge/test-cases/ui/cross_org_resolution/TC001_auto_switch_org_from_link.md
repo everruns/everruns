@@ -13,7 +13,7 @@ tags:
 ## Description
 
 Verify that following a direct link to a top-level resource (session, agent,
-harness, eval, virtual user) owned by an organisation the user is a
+eval, virtual user) owned by an organisation the user is a
 member of but has **not** currently selected causes the UI to transparently
 switch to the owning org and render the resource — instead of showing a
 "not found" screen.
@@ -35,6 +35,7 @@ belongs to.
   `/sessions/session_019db85695a8785e87e8203109109343/trace`.
 - The browser's currently selected org (the `everruns_org` cookie + sidebar
   switcher) is **Org B** — NOT the owner of the captured session.
+- Chat has been opened in Org B in the same browser tab.
 
 ## Test Data
 
@@ -67,6 +68,8 @@ belongs to.
      `{ "org_id": "<Org A public_id>", "org_name": "<Org A name>" }`.
   3. `POST /api/v1/platform/users/me/switch-org` with Org A's public id → **200**.
   4. `GET /api/v1/platform/sessions/<id>` → **200** (now Org A context).
+- With Chat open beside the page in Org B, the app switches at most
+  once (no repeated `switch-org` requests or notices) and stays in Org A.
 
 ## Negative Variants (should each keep the existing 404 behaviour)
 
@@ -96,5 +99,4 @@ identically.
 - `/agents/<agent_id>`
 - `/virtual-users/<identity_id>`
 - `/evals/<eval_id>`
-- `/harnesses/<harness_id>`
 - `/sessions/<session_id>/trace`

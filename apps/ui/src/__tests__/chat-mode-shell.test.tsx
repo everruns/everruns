@@ -285,7 +285,7 @@ describe("chat-first layout", () => {
     // The page stays: the thread opens in the chat column, not the page pane.
     expect(mockPush).not.toHaveBeenCalled();
     expect(screen.getByTestId("workspace")).toHaveAttribute("data-open-thread", "thread_1");
-    expect(window.sessionStorage.getItem("everruns.open-thread")).toBe("thread_1");
+    expect(window.sessionStorage.getItem("everruns.open-thread:org_1")).toBe("thread_1");
     fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
     expect(mockPush).toHaveBeenLastCalledWith("/chats/session_chat/threads/thread_1");
   });
@@ -295,8 +295,8 @@ describe("chat-first layout", () => {
     render(shell(<ModeProbe />));
     fireEvent.keyDown(window, { key: "j", ctrlKey: true, shiftKey: true });
     expect(mockPush).toHaveBeenLastCalledWith("/home");
-    expect(window.sessionStorage.getItem("everruns.open-thread")).toBe("thread_2");
-    expect(window.sessionStorage.getItem("everruns.active-chat")).toBe("side_1");
+    expect(window.sessionStorage.getItem("everruns.open-thread:org_1")).toBe("thread_2");
+    expect(window.sessionStorage.getItem("everruns.active-chat:org_1")).toBe("side_1");
   });
 
   it("opens a branch beside the page instead of full screen", () => {
@@ -332,6 +332,22 @@ describe("chat-first layout", () => {
     mockOrg = "org_2";
     rerender(shell());
     expect(screen.getByLabelText("Chat draft")).toHaveValue("");
+  });
+
+  // EVE-1368: the previous organization's chat answered 404 in the new one, and
+  // the cross-org fallback switched straight back to the organization owning it.
+  it("remembers the selected chat and thread per organization", () => {
+    const { rerender } = render(shell(<ModeProbe />));
+    fireEvent.click(screen.getByText("Open side chat"));
+    fireEvent.click(screen.getByText("Open thread"));
+    mockOrg = "org_2";
+    rerender(shell(<ModeProbe />));
+    expect(screen.getByLabelText("Active chat")).toHaveTextContent("session_chat");
+    expect(screen.getByTestId("workspace")).not.toHaveAttribute("data-open-thread");
+    mockOrg = "org_1";
+    rerender(shell(<ModeProbe />));
+    expect(screen.getByLabelText("Active chat")).toHaveTextContent("side_1");
+    expect(screen.getByTestId("workspace")).toHaveAttribute("data-open-thread", "thread_1");
   });
 
   it("labels a collection of page forms with the page title instead of the last form", () => {

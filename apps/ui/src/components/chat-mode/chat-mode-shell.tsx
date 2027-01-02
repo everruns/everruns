@@ -94,7 +94,12 @@ export function ChatModeShell({
   useLandingRedirect(!orgLoading && !flagsLoading && !!currentOrg && layoutReady, layout);
   // No UI state, transcript, or page metadata crosses an organization switch.
   return (
-    <EnabledShell key={currentOrg?.public_id} navigation={navigation} layout={layout}>
+    <EnabledShell
+      key={currentOrg?.public_id}
+      orgId={currentOrg?.public_id}
+      navigation={navigation}
+      layout={layout}
+    >
       {children}
     </EnabledShell>
   );
@@ -115,6 +120,12 @@ const ACTIVE_CHAT_KEY = "everruns.active-chat";
 const INLINE_OPEN_KEY = "everruns.classic-chat-open";
 const OPEN_THREAD_KEY = "everruns.open-thread";
 
+// A chat belongs to one organization, so its selection is stored per
+// organization. Under a shared key the shell reopened the previous
+// organization's chat after a switch: the lookup answered 404 and the cross-org
+// fallback switched back, or fought the page over the organization (EVE-1368).
+const orgKey = (key: string, orgId: string | undefined) => `${key}:${orgId ?? ""}`;
+
 function readStorage(key: string) {
   try {
     return window.sessionStorage.getItem(key) ?? undefined;
@@ -125,10 +136,13 @@ function readStorage(key: string) {
 
 function EnabledShell({
   children,
+  orgId,
   navigation,
   layout,
 }: {
   children: ReactNode;
+  /** Also the element's key: a switch remounts the shell. */
+  orgId: string | undefined;
   navigation?: NavigationSection[];
   layout: AppLayout;
 }) {
@@ -158,33 +172,41 @@ function EnabledShell({
   const inline = !!inlineMode && inlineOpen && !chatRoute;
   const pageAware = beside || inline;
   const conversationVisible = fullChat || pageAware;
+  const activeChatKey = orgKey(ACTIVE_CHAT_KEY, orgId);
+  const openThreadKey = orgKey(OPEN_THREAD_KEY, orgId);
   const [activeChatId, setActiveChatIdState] = useState<string | undefined>(() =>
-    readStorage(ACTIVE_CHAT_KEY),
+    readStorage(activeChatKey),
   );
-  const setActiveChatId = useCallback((id: string | undefined) => {
-    setActiveChatIdState(id);
-    try {
-      if (id) window.sessionStorage.setItem(ACTIVE_CHAT_KEY, id);
-      else window.sessionStorage.removeItem(ACTIVE_CHAT_KEY);
-    } catch {
-      // Storage disabled: the choice lasts until reload.
-    }
-  }, []);
+  const setActiveChatId = useCallback(
+    (id: string | undefined) => {
+      setActiveChatIdState(id);
+      try {
+        if (id) window.sessionStorage.setItem(activeChatKey, id);
+        else window.sessionStorage.removeItem(activeChatKey);
+      } catch {
+        // Storage disabled: the choice lasts until reload.
+      }
+    },
+    [activeChatKey],
+  );
   // The thread open in Chat's place beside a page. The page owns the address
   // there, so it is kept per tab like the selected chat; full screen carries it
   // in /chats/{chat}/threads/{thread}.
   const [besideThread, setBesideThreadState] = useState<string | undefined>(() =>
-    readStorage(OPEN_THREAD_KEY),
+    readStorage(openThreadKey),
   );
-  const setBesideThread = useCallback((id: string | undefined) => {
-    setBesideThreadState(id);
-    try {
-      if (id) window.sessionStorage.setItem(OPEN_THREAD_KEY, id);
-      else window.sessionStorage.removeItem(OPEN_THREAD_KEY);
-    } catch {
-      // Storage disabled: the choice lasts until reload.
-    }
-  }, []);
+  const setBesideThread = useCallback(
+    (id: string | undefined) => {
+      setBesideThreadState(id);
+      try {
+        if (id) window.sessionStorage.setItem(openThreadKey, id);
+        else window.sessionStorage.removeItem(openThreadKey);
+      } catch {
+        // Storage disabled: the choice lasts until reload.
+      }
+    },
+    [openThreadKey],
+  );
   // "New side chat" in the switcher drafts beside the page instead of going to
   // full-screen /chats/new. 0 is no draft; each new draft gets a new
   // number so it starts empty. Not stored: an unsent draft has no session yet.
