@@ -737,18 +737,6 @@ impl TestServer {
                 encryption.clone(),
             ),
         );
-        let capabilities_state = api::capabilities::AppState::new(
-            db.clone(),
-            capability_service.clone(),
-            auth_state.clone(),
-        );
-        let harnesses_state = api::harnesses::AppState::new(
-            db.clone(),
-            capability_service.clone(),
-            auth_state.clone(),
-            grade,
-            host_composition.clone(),
-        );
         let commands_state = api::commands::AppState::new(
             capability_service.clone(),
             Arc::new(
@@ -763,13 +751,6 @@ impl TestServer {
                 )
                 .with_virtual_registry(virtual_registry.clone()),
             ),
-            auth_state.clone(),
-        );
-        let budgets_state = api::budgets::AppState::new(
-            db.clone(),
-            Arc::new(everruns_server::domains::budgets::BudgetService::new(
-                db.clone(),
-            )),
             auth_state.clone(),
         );
         let agents_state = api::agents::AppState::new(
@@ -821,8 +802,6 @@ impl TestServer {
             Some(durable_store.clone()),
             auth_state.clone(),
         );
-        let plugins_state =
-            api::plugins::AppState::new(db.clone(), capability_service.clone(), auth_state.clone());
         let organizations_state = api::organizations::AppState::with_harnesses(
             db.clone(),
             auth_state.clone(),
@@ -1011,7 +990,7 @@ impl TestServer {
             .merge(api::health_issues::routes(api_state.clone()))
             .merge(api::agents::routes(agents_state))
             .merge(api::agent_packages::routes(api_state.clone()))
-            .merge(api::budgets::routes(budgets_state))
+            .merge(api::budgets::routes(api_state.clone()))
             .merge(api::audit_logs::routes(api_state.clone()))
             .merge(api::agent_credentials::routes(api_state.clone()))
             .merge(api::credentials::routes(api_state.clone()))
@@ -1019,7 +998,7 @@ impl TestServer {
             .merge(api::actor_connections::routes(actor_connections_state))
             .merge(api::agent_channels::routes(agent_triggers_state.clone()))
             .merge(api::agent_triggers::routes(agent_triggers_state))
-            .merge(api::harnesses::routes(harnesses_state))
+            .merge(api::harnesses::routes(api_state.clone()))
             .merge(api::sessions::routes(sessions_state))
             .merge(api::rooms::routes_from(&api_state, &messages_state))
             .merge(api::applications::routes(application_state))
@@ -1034,7 +1013,7 @@ impl TestServer {
             .merge(api::memory_files::routes(api_state.clone()))
             .merge(api::providers::routes(providers_state))
             .merge(api::mcp_servers::routes(api_state.clone()))
-            .merge(api::capabilities::routes(capabilities_state))
+            .merge(api::capabilities::routes(api_state.clone()))
             .merge(api::commands::routes(commands_state))
             .merge(api::command_dispatch::routes(mcp_endpoint_state.clone()))
             .merge(api::session_files::routes(
@@ -1051,7 +1030,7 @@ impl TestServer {
             .merge(api::durable::routes(durable_state))
             .merge(api::schedules::routes(schedules_state))
             .merge(api::skills::routes(api_state.clone()))
-            .merge(api::plugins::routes(plugins_state))
+            .merge(api::plugins::routes(api_state.clone()))
             .merge(api::images::routes(api_state.clone()))
             .merge(api::organizations::routes(organizations_state))
             .merge(api::org_invitations::routes(org_invitations_state))

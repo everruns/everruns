@@ -13,28 +13,24 @@
 //
 // Spec: knowledge/integrations/plugins.md
 
-use crate::auth::{AuthState, ResolvedOrg};
+use crate::api::state::ApiState;
+use crate::auth::ResolvedOrg;
 use crate::domains::plugins::types::{
     CreatePluginMarketplaceRequest, InstallPluginRequest, UpdateInstalledPluginRequest,
     UpdatePluginMarketplaceRequest,
 };
-use crate::services::CapabilityService;
-use crate::storage::StorageBackend;
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
     http::StatusCode,
     routing::{get, post},
 };
-use everruns_core::host::DirectEgressService;
-use everruns_core::{Caller, EgressService};
+use everruns_core::Caller;
 use serde::Deserialize;
-use std::sync::Arc;
 use utoipa::IntoParams;
 
-use super::common::impl_auth_state;
 use super::common::{ApiResult, ErrorResponse, ListResponse};
-use super::dispatch::{Dispatchable, impl_dispatchable};
+use super::dispatch::Dispatchable;
 
 /// Query parameters for listing plugin marketplaces.
 #[derive(Debug, Clone, Deserialize, IntoParams)]
@@ -50,53 +46,10 @@ pub struct ListPluginsQuery {
     pub search: Option<String>,
 }
 
-/// App state for plugin routes.
-#[derive(Clone)]
-pub struct AppState {
-    pub db: Arc<StorageBackend>,
-    pub capability_service: Arc<CapabilityService>,
-    pub auth: AuthState,
-    pub egress_service: Arc<dyn EgressService>,
-}
-
-impl AppState {
-    pub fn new(
-        db: Arc<StorageBackend>,
-        capability_service: Arc<CapabilityService>,
-        auth: AuthState,
-    ) -> Self {
-        Self {
-            db,
-            capability_service,
-            auth,
-            egress_service: Arc::new(DirectEgressService::for_runtime_traffic_from_env()),
-        }
-    }
-
-    /// Override the egress service (e.g., in tests with a wiremock-backed service).
-    pub fn with_egress_service(mut self, service: Arc<dyn EgressService>) -> Self {
-        self.egress_service = service;
-        self
-    }
-
-    pub fn ctx(&self, org: &ResolvedOrg) -> crate::domains::common::Ctx {
-        crate::domains::common::Ctx::new(
-            Caller::from(org),
-            self.db.clone(),
-            self.capability_service.clone(),
-            None,
-            self.auth.permission_resolver.clone(),
-        )
-        .with_feature_flags(org.feature_flags.clone())
-        .with_egress_service(self.egress_service.clone())
-    }
-}
-
-impl_auth_state!(AppState);
-impl_dispatchable!(AppState);
+pub type AppState = ApiState;
 
 /// Build plugin routes.
-pub fn routes(state: AppState) -> Router {
+pub fn routes(state: ApiState) -> Router {
     Router::new()
         .route(
             "/v1/platform/plugin_marketplaces",

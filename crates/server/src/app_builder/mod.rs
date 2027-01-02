@@ -721,21 +721,6 @@ impl ServerAppBuilder {
             .with_encryption(encryption.clone())
             .with_virtual_registry(virtual_registry.clone()),
         );
-        let plugins_state =
-            api::plugins::AppState::new(db.clone(), capability_service.clone(), auth_state.clone());
-        let capabilities_state = api::capabilities::AppState::new(
-            db.clone(),
-            capability_service.clone(),
-            auth_state.clone(),
-        );
-        let grade_for_harnesses = everruns_core::DeploymentGrade::from_env();
-        let harnesses_state = api::harnesses::AppState::new(
-            db.clone(),
-            capability_service.clone(),
-            auth_state.clone(),
-            grade_for_harnesses,
-            host_composition.clone(),
-        );
         let commands_state = api::commands::AppState::new(
             capability_service.clone(),
             command_service,
@@ -1102,7 +1087,7 @@ impl ServerAppBuilder {
             .merge(api::external_agents::routes(agent_triggers_state.clone()))
             .merge(api::agent_triggers::routes(agent_triggers_state))
             // Evals routes are conditionally merged below based on feature flag.
-            .merge(api::harnesses::routes(harnesses_state))
+            .merge(api::harnesses::routes(api_state.clone()))
             .merge(api::sessions::routes(sessions_state))
             .merge(api::applications::routes(application_state))
             .merge(api::rooms::routes(rooms_state))
@@ -1116,8 +1101,8 @@ impl ServerAppBuilder {
             .merge(api::model_presets::routes(api_state.clone()))
             .merge(api::roles::routes(api_state.clone()))
             .merge(api::permission_grants::routes(api_state.clone()))
-            .merge(api::plugins::routes(plugins_state))
-            .merge(api::capabilities::routes(capabilities_state))
+            .merge(api::plugins::routes(api_state.clone()))
+            .merge(api::capabilities::routes(api_state.clone()))
             .merge(api::session_files::routes(session_files_state))
             .merge(api::session_git::routes(session_git_state))
             .merge(api::session_resources::routes(api_state.clone()))
@@ -1173,11 +1158,7 @@ impl ServerAppBuilder {
             ))
             .merge(channel_api_routes)
             .merge(api::feature_flags::routes(feature_flags_state))
-            .merge(api::budgets::routes(api::budgets::AppState::new(
-                db.clone(),
-                budget_service.clone(),
-                auth_state.clone(),
-            )));
+            .merge(api::budgets::routes(api_state.clone()));
 
         api_routes = api_routes.merge(api::notifications::routes(notifications_state));
 
