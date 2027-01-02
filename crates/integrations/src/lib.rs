@@ -72,3 +72,21 @@ pub(crate) fn is_normalized_absolute_path(path: &str) -> bool {
         && !path.contains("//")
         && !path.split('/').any(|part| matches!(part, "." | ".."))
 }
+
+/// Percent-encode a string for URL query parameters (RFC 3986 unreserved chars pass through).
+#[cfg(any(feature = "brave-search", feature = "daytona", feature = "duckduckgo"))]
+pub(crate) fn percent_encode(input: &str) -> String {
+    let mut result = String::with_capacity(input.len() * 2);
+    for byte in input.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                result.push(byte as char);
+            }
+            _ => {
+                result.push('%');
+                result.push_str(&format!("{byte:02X}"));
+            }
+        }
+    }
+    result
+}

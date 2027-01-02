@@ -153,7 +153,7 @@ impl DuckDuckGoClient {
         let mut url = format!(
             "{}/?q={}&format=json&no_redirect=1",
             self.api_base,
-            urlencoding::encode(query)
+            crate::percent_encode(query)
         );
         if no_html {
             url.push_str("&no_html=1");
@@ -180,25 +180,6 @@ impl DuckDuckGoClient {
         }
 
         serde_json::from_str(&body_text).map_err(|e| format!("Invalid JSON from DuckDuckGo: {e}"))
-    }
-}
-
-pub(crate) mod urlencoding {
-    /// Percent-encode a string for use in query parameters.
-    pub fn encode(input: &str) -> String {
-        let mut result = String::with_capacity(input.len() * 2);
-        for byte in input.bytes() {
-            match byte {
-                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                    result.push(byte as char);
-                }
-                _ => {
-                    result.push('%');
-                    result.push_str(&format!("{byte:02X}"));
-                }
-            }
-        }
-        result
     }
 }
 
