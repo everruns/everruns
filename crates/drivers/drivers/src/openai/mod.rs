@@ -36,7 +36,6 @@ pub mod realtime;
 mod realtime_speech;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod speech;
-mod types;
 
 #[cfg(test)]
 mod tests;
@@ -52,9 +51,6 @@ pub use embeddings::OpenAIEmbeddingsDriver;
 pub use realtime::OpenAIRealtimeDriver;
 #[cfg(not(target_arch = "wasm32"))]
 pub use speech::OpenAISpeechDriver;
-pub use types::{
-    ChatMessage, ChatRequest, CompletionMetadata, LlmConfig, LlmStreamEvent, MessageRole,
-};
 
 // Re-export core types for convenience
 pub use everruns_contracts::driver_registry::{ChatDriver, DriverRegistry};

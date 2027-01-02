@@ -2,31 +2,7 @@
 
 use everruns_contracts::{CapabilityRef, CapabilitySpec, IntoCapability};
 
-/// Strategy used when a conversation outgrows the model context.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
-pub enum CompactionStrategy {
-    /// Cascade through masking, provider-native compaction, and summarization.
-    #[default]
-    Auto,
-    /// Use the provider's native compaction operation.
-    Native,
-    /// Replace older tool outputs with compact summaries.
-    ObservationMasking,
-    /// Ask the configured model to summarize older turns.
-    Summarization,
-}
-
-impl CompactionStrategy {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Auto => "auto",
-            Self::Native => "native",
-            Self::ObservationMasking => "observation_masking",
-            Self::Summarization => "summarization",
-        }
-    }
-}
+pub use crate::PolicyCompactionStrategy as CompactionStrategy;
 
 /// Application-facing context-compaction policy.
 ///

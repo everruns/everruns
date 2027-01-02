@@ -1,8 +1,5 @@
 use super::*;
-use crate::compaction_policy::{
-    CompactionSettings, CompactionStrategy as ExecutionCompactionStrategy,
-    ObservationMaskingResult as ExecutionObservationMaskingResult,
-};
+use crate::compaction_policy::CompactionSettings;
 
 #[derive(Debug)]
 pub(super) struct ConfiguredCompactionPolicy {
@@ -19,14 +16,7 @@ impl CompactionPolicy for ConfiguredCompactionPolicy {
 
     fn settings(&self) -> CompactionSettings {
         CompactionSettings {
-            strategy: match self.config.strategy {
-                CompactionStrategy::Auto => ExecutionCompactionStrategy::Auto,
-                CompactionStrategy::Native => ExecutionCompactionStrategy::Native,
-                CompactionStrategy::ObservationMasking => {
-                    ExecutionCompactionStrategy::ObservationMasking
-                }
-                CompactionStrategy::Summarization => ExecutionCompactionStrategy::Summarization,
-            },
+            strategy: self.config.strategy,
             budget_percent: self.config.budget_percent,
             summarization_model: self.config.summarization.model.clone(),
         }
@@ -69,7 +59,7 @@ impl CompactionPolicy for ConfiguredCompactionPolicy {
         )
     }
 
-    fn apply_observation_masking(&self, messages: &[Message]) -> ExecutionObservationMaskingResult {
+    fn apply_observation_masking(&self, messages: &[Message]) -> ObservationMaskingResult {
         let indices: Vec<_> = messages
             .iter()
             .enumerate()
@@ -124,7 +114,7 @@ impl CompactionPolicy for ConfiguredCompactionPolicy {
                 masked_count += 1;
             }
         }
-        ExecutionObservationMaskingResult {
+        ObservationMaskingResult {
             messages: result,
             masked_count,
         }

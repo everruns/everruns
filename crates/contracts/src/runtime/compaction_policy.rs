@@ -13,22 +13,34 @@ use crate::runtime::message::RuntimeMessage;
 /// Strategy selected by a configured compaction policy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum CompactionStrategy {
+    /// Cascade through masking, provider-native compaction, and summarization.
     #[default]
     Auto,
+    /// Use the provider's native compaction operation.
     Native,
+    /// Replace older tool outputs with compact summaries.
     ObservationMasking,
+    /// Ask the configured model to summarize older turns.
     Summarization,
+}
+
+impl CompactionStrategy {
+    /// Canonical snake_case wire representation for this strategy.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Native => "native",
+            Self::ObservationMasking => "observation_masking",
+            Self::Summarization => "summarization",
+        }
+    }
 }
 
 impl std::fmt::Display for CompactionStrategy {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Auto => write!(formatter, "auto"),
-            Self::Native => write!(formatter, "native"),
-            Self::ObservationMasking => write!(formatter, "observation_masking"),
-            Self::Summarization => write!(formatter, "summarization"),
-        }
+        formatter.write_str(self.as_str())
     }
 }
 
