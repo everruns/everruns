@@ -170,4 +170,23 @@ describe("ConnectedClientsPanel", () => {
       }),
     );
   });
+
+  it("marks a connection the identity provider manages and offers no Manage", () => {
+    mockUseConnectedClients.mockReturnValue({
+      data: [
+        {
+          ...cursor,
+          all_organizations: false,
+          organizations: [{ id: "org_acme", name: "Acme", selected: true }],
+          managed_by: "Acme Okta",
+        },
+      ],
+      isLoading: false,
+      error: null,
+    });
+    render(<ConnectedClientsPanel />);
+    expect(screen.getByText("Managed by Acme Okta")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Manage" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Revoke" })).toBeInTheDocument();
+  });
 });

@@ -74,6 +74,33 @@ instance:
 A refused client sees an explanation instead of the authorization page, and
 tokens it already holds stop working on `/mcp`.
 
+### Enterprise sign-in for AI clients
+
+An organization can let members connect AI clients through the company
+identity provider (Okta, Entra ID, or any OpenID provider that issues
+Identity Assertion JWT Authorization Grants), without a consent screen. An
+admin adds the provider in **Settings > AI clients > Enterprise sign-in**:
+its issuer URL, an optional tenant, an optional keys URL (otherwise read from
+the issuer's OpenID configuration), and the most access it may give.
+
+The client exchanges the provider's assertion at the token endpoint:
+
+```text
+POST /oauth/token
+grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer
+&assertion=<ID-JAG from the provider>
+&client_id=...&client_secret=...
+```
+
+The client must authenticate, with a client secret or a `private_key_jwt`
+assertion. The access token works in that organization only, as the member the
+assertion names: the member linked to the provider's subject, or else the
+member with the assertion's email. Nobody joins the organization this way.
+Clients get no refresh token; they ask the provider for a new assertion. The
+organization's client policy still applies. Members see these connections as
+"Managed by ..." in **Settings > My AI clients**. Removing the provider ends
+them.
+
 A session's information tooltip identifies the MCP client that created it.
 Each user input records its own client, visible beside the message and in its
 information tooltip. Change history also identifies the client. A later client

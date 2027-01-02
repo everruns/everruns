@@ -56,4 +56,35 @@ export const messages: Readonly<Record<string, string>> = {
     "Solo los administradores de la organización pueden gestionar clientes de IA.",
   "See the AI apps members use here and choose which ones may act":
     "Mira qué aplicaciones de IA usan los miembros aquí y elige cuáles pueden actuar",
+  "Enterprise sign-in": "Inicio de sesión empresarial",
+  "Let members connect AI clients through your company identity provider (Okta, Entra ID, ...), without a consent screen. The provider issues an identity assertion (ID-JAG) and the client exchanges it here for access to this organization only. The client policy above still applies.":
+    "Permite que los miembros conecten clientes de IA a través del proveedor de identidad de tu empresa (Okta, Entra ID, ...), sin pantalla de consentimiento. El proveedor emite una aserción de identidad (ID-JAG) y el cliente la canjea aquí por acceso solo a esta organización. La política de clientes de arriba sigue aplicándose.",
+  "Add identity provider": "Añadir proveedor de identidad",
+  "Identity providers could not be loaded:": "No se pudieron cargar los proveedores de identidad:",
+  "Identity provider": "Proveedor de identidad",
+  Tenant: "Inquilino",
+  "Most access it can give": "Acceso máximo que puede conceder",
+  "People linked": "Personas vinculadas",
+  "No identity provider is trusted.": "No hay ningún proveedor de identidad de confianza.",
+  "A person is matched by the provider's subject id once linked, otherwise by email among this organization's members. Nobody new joins the organization this way. Removing a provider ends its connections.":
+    "Una persona se identifica por el id de sujeto del proveedor una vez vinculada; si no, por correo entre los miembros de esta organización. Nadie se une a la organización de esta forma. Quitar un proveedor termina sus conexiones.",
+  "The provider could not be removed:": "No se pudo quitar el proveedor:",
+  "Members signed in to this provider can connect AI clients to {org}.":
+    "Los miembros que inician sesión en este proveedor pueden conectar clientes de IA a {org}.",
+  "Issuer URL": "URL del emisor",
+  "Tenant (optional)": "Inquilino (opcional)",
+  "Only when the provider sends a tenant claim":
+    "Solo si el proveedor envía una notificación tenant",
+  "Keys URL (optional)": "URL de claves (opcional)",
+  "Found from the issuer's OpenID configuration when empty":
+    "Se obtiene de la configuración OpenID del emisor si está vacía",
+  "A client can still ask for less with scope mcp:read.":
+    "Un cliente aún puede pedir menos con el scope mcp:read.",
+  "Read-only tools and commands, whatever the client asks for.":
+    "Herramientas y comandos de solo lectura, pida lo que pida el cliente.",
+  "The provider could not be added:": "No se pudo añadir el proveedor:",
+  "via {provider}": "mediante {provider}",
+  "Managed by {provider}": "Gestionado por {provider}",
+  "Your organization's identity provider manages this connection. It comes back when the provider signs you in again; to stop it for good, ask an admin of that organization.":
+    "El proveedor de identidad de tu organización gestiona esta conexión. Vuelve cuando el proveedor te inicia sesión de nuevo; para detenerla del todo, pide ayuda a un administrador de esa organización.",
 };

@@ -17,6 +17,9 @@ pub struct OAuthGrantRow {
     pub created_at: DateTime<Utc>,
     pub last_used_at: Option<DateTime<Utc>>,
     pub revoked_at: Option<DateTime<Utc>>,
+    /// Set for a grant an identity provider gave (ID-JAG): it is limited to
+    /// that provider's organization and the person cannot widen it.
+    pub identity_provider_id: Option<Uuid>,
 }
 
 /// An active grant joined with the client it was given to, for the user's
@@ -34,6 +37,8 @@ pub struct OAuthGrantWithClientRow {
     pub allowed_org_ids: Option<Vec<i64>>,
     pub created_at: DateTime<Utc>,
     pub last_used_at: Option<DateTime<Utc>>,
+    /// The identity provider that manages this grant (ID-JAG), if any.
+    pub identity_provider_name: Option<String>,
 }
 
 /// One organization rule about a connected AI client
@@ -71,6 +76,8 @@ pub struct OrgConnectedClientRow {
     pub user_id: Uuid,
     pub user_name: String,
     pub user_email: String,
+    /// The identity provider that manages this grant (ID-JAG), if any.
+    pub identity_provider_name: Option<String>,
 }
 
 /// Why an organization refuses a client (`mcp_client_org_refusals`).
@@ -79,4 +86,34 @@ pub struct McpClientOrgRefusalRow {
     pub org_id: i64,
     /// `removed`, `blocked`, `not_verified` or `not_approved`.
     pub reason: String,
+}
+
+/// An identity provider an organization trusts for ID-JAG
+/// (`org_identity_providers`).
+#[derive(Debug, Clone, FromRow, everruns_server_macros::Columns)]
+pub struct OrgIdentityProviderRow {
+    pub id: Uuid,
+    pub org_id: i64,
+    pub name: String,
+    pub issuer: String,
+    pub tenant: Option<String>,
+    pub jwks_uri: Option<String>,
+    /// `read_only` or `read_and_run`.
+    pub max_access: String,
+    pub created_by: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// A provider with how many members it has matched, for the admin page.
+#[derive(Debug, Clone, FromRow)]
+pub struct OrgIdentityProviderListRow {
+    pub id: Uuid,
+    pub name: String,
+    pub issuer: String,
+    pub tenant: Option<String>,
+    pub jwks_uri: Option<String>,
+    pub max_access: String,
+    pub created_at: DateTime<Utc>,
+    pub created_by_name: Option<String>,
+    pub linked_people: i64,
 }

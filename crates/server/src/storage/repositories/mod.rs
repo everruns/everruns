@@ -132,7 +132,8 @@ mod oauth_grants;
 mod rooms;
 pub use oauth_grants::rows::*;
 pub use oauth_grants::{
-    OAUTH_GRANT_ACCESS_READ_AND_RUN, OAUTH_GRANT_ACCESS_READ_ONLY, ORG_MCP_CLIENT_MODES,
+    CreateOrgIdentityProvider, IDENTITY_PROVIDER_ACCESS, OAUTH_GRANT_ACCESS_READ_AND_RUN,
+    OAUTH_GRANT_ACCESS_READ_ONLY, ORG_MCP_CLIENT_MODES,
 };
 pub use rooms::memory::*;
 pub use rooms::rows::*;

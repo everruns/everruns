@@ -165,6 +165,42 @@ authorize page shows a refusal instead of consent, and `/mcp` rejects tokens of
 a refused client even if they were issued before the policy changed
 ([mcp_client_policy.rs](../../crates/server/src/auth/mcp_client_policy.rs)).
 
+### 8. Enterprise sign-in (ID-JAG)
+
+Companies want their identity provider, not each member, to decide which AI
+clients connect. Everruns accepts Identity Assertion JWT Authorization Grants
+([draft-ietf-oauth-identity-assertion-authz-grant](https://datatracker.ietf.org/doc/draft-ietf-oauth-identity-assertion-authz-grant/),
+used by the MCP enterprise-managed authorization extension): the client signs
+the person in at the provider, gets an ID-JAG for Everruns from it (token
+exchange at the provider), and sends it to `/oauth/token` as an RFC 7523
+`jwt-bearer` grant. Server metadata advertises the
+`urn:ietf:params:oauth:grant-profile:id-jag` profile.
+
+- An organization admin trusts a provider in **Settings > AI clients >
+  Enterprise sign-in**: issuer, optional `tenant`, optional keys URL (else the
+  issuer's OpenID configuration), and the most access it may give. One active
+  provider per issuer and tenant on the server, so an assertion names exactly
+  one organization.
+- The assertion must have `typ` `oauth-id-jag+jwt`, be signed by the provider,
+  name this server as its only `aud`, name the authenticated client in
+  `client_id`, and (if present) the `/mcp` resource. Each `jti` is used once.
+- The client must authenticate (client secret, or `private_key_jwt` for a
+  metadata-document client): a public client could replay an assertion it did
+  not ask for. The instance and organization client policies still apply.
+- The person is the member linked to the provider `sub`, else a current member
+  with the assertion's `email` (then linked). Nobody joins an organization
+  this way.
+- The result is a grant beside the member's own consent grant (one per client,
+  member and provider), limited to the provider's organization and the lower of
+  the requested scope and the provider's ceiling. No refresh token: the client
+  asks the provider again. The member sees it as "Managed by ..." and can
+  revoke it but not widen it in Manage; it comes back on the next assertion.
+- Removing the provider revokes its grants at once (soft removal, audited as
+  `auth.mcp_oauth.identity_provider.*`).
+
+Code: [id_jag.rs](../../crates/server/src/auth/mcp_oauth/id_jag.rs),
+[identity_providers.rs](../../crates/server/src/storage/repositories/oauth_grants/identity_providers.rs).
+
 ## Phases
 
 1. Grants, the client and grant claims in the token, revoke with the
@@ -172,6 +208,7 @@ a refused client even if they were issued before the policy changed
 2. Attribution in change history and the audit log.
 3. Permissions on the consent page and in Manage, plus `mcp:read`, organization
    control and the instance client policy.
+4. Enterprise sign-in (ID-JAG).
 
 Each phase is one PR and ships on its own.
 
@@ -186,6 +223,8 @@ Each phase is one PR and ships on its own.
 | A narrowed grant widens on refresh | Refresh reads the grant, not the original request; only a new consent or Manage changes it |
 | A member's client acts in an organization that refused it | The org list is narrowed per request from the grant and the org's rules (cached about 30 s, rejected if the lookup fails) |
 | A lookalike self-registered client | Organizations can require verified clients; operators can require them instance-wide |
+| A stolen ID-JAG is replayed | Client authentication is required, `client_id` must match it, and each `jti` is used once |
+| A provider asserts someone outside its organization | Matching is limited to current members of the provider's organization, and the grant to that organization |
 
 ## Decisions
 

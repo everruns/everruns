@@ -52,4 +52,33 @@ export const messages: Readonly<Record<string, string>> = {
   "Only organization admins can manage AI clients.": "只有组织管理员可以管理 AI 客户端。",
   "See the AI apps members use here and choose which ones may act":
     "查看成员在此使用的 AI 应用，并选择允许哪些应用行事",
+  "Enterprise sign-in": "企业登录",
+  "Let members connect AI clients through your company identity provider (Okta, Entra ID, ...), without a consent screen. The provider issues an identity assertion (ID-JAG) and the client exchanges it here for access to this organization only. The client policy above still applies.":
+    "让成员通过公司的身份提供商（Okta、Entra ID 等）连接 AI 客户端，无需同意页面。提供商签发身份断言（ID-JAG），客户端在此将其兑换为仅限本组织的访问权限。上方的客户端策略仍然适用。",
+  "Add identity provider": "添加身份提供商",
+  "Identity providers could not be loaded:": "无法加载身份提供商：",
+  "Identity provider": "身份提供商",
+  Tenant: "租户",
+  "Most access it can give": "可授予的最高访问权限",
+  "People linked": "已关联人数",
+  "No identity provider is trusted.": "尚未信任任何身份提供商。",
+  "A person is matched by the provider's subject id once linked, otherwise by email among this organization's members. Nobody new joins the organization this way. Removing a provider ends its connections.":
+    "关联后按提供商的主体 ID 匹配成员，否则按邮箱在本组织成员中匹配。不会有人借此新加入组织。移除提供商会终止其所有连接。",
+  "The provider could not be removed:": "无法移除提供商：",
+  "Members signed in to this provider can connect AI clients to {org}.":
+    "登录此提供商的成员可以将 AI 客户端连接到 {org}。",
+  "Issuer URL": "签发方 URL",
+  "Tenant (optional)": "租户（可选）",
+  "Only when the provider sends a tenant claim": "仅当提供商发送 tenant 声明时填写",
+  "Keys URL (optional)": "密钥 URL（可选）",
+  "Found from the issuer's OpenID configuration when empty": "留空时从签发方的 OpenID 配置中获取",
+  "A client can still ask for less with scope mcp:read.":
+    "客户端仍可通过 scope mcp:read 请求更少权限。",
+  "Read-only tools and commands, whatever the client asks for.":
+    "只读工具和命令，无论客户端请求什么。",
+  "The provider could not be added:": "无法添加提供商：",
+  "via {provider}": "通过 {provider}",
+  "Managed by {provider}": "由 {provider} 管理",
+  "Your organization's identity provider manages this connection. It comes back when the provider signs you in again; to stop it for good, ask an admin of that organization.":
+    "此连接由你所在组织的身份提供商管理。提供商再次为你登录时它会恢复；如需彻底停止，请联系该组织的管理员。",
 };
