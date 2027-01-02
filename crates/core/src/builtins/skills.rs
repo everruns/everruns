@@ -9,7 +9,8 @@
 // `write_file`). In particular, `SessionFile::is_readonly` is NOT such a signal: both the
 // session-files API and `InitialFile` accept `is_readonly = true` from user input.
 //
-// Therefore `ActivateSkillFromVfsTool::execute_with_context` never invokes
+// Therefore `ActivateSkillTool::execute_with_context` (in `skills_scoped.rs`,
+// which `SkillsCapability` delegates to) never invokes
 // `preprocess_command_injections`; command placeholders remain literal. This
 // preserves PR #1449's RCE fix while keeping the neutral parsing logic and its
 // unit tests available for a follow-up once a non-user-spoofable provenance signal
@@ -21,10 +22,9 @@
 // filesystem, not the worker host. Adding provenance alone would still be RCE
 // against the worker. See threat-model TM-TOOL-020 step 6.
 
-use super::tool_types::{BuiltinTool, DeferrablePolicy, ToolDefinition, ToolHints, ToolPolicy};
-use super::tools::{Tool, ToolExecutionResult};
+use super::tool_types::ToolDefinition;
+use super::tools::Tool;
 use super::{Capability, CapabilityLocalization, CapabilityStatus, SystemPromptContext};
-use crate::tool_context::ToolContext;
 use async_trait::async_trait;
 use serde_json::Value;
 
@@ -41,55 +41,23 @@ impl everruns_contracts::IntoCapability for Skills {
     }
 }
 
-/// Path in session VFS where skills are discovered (reuse shared constant)
-use super::attach_skill::SKILLS_DISCOVERY_PATH as SKILLS_PATH;
-
-/// Kind tag used when registering activated skills in the session resource registry.
-/// Idempotence for `activate_skill` (EVE-337) is implemented by recording each activation
-/// under `resource_id = "skill_activation:{name}"` and reusing its metadata on re-entry.
-const SKILL_ACTIVATION_KIND: &str = "skill_activation";
-
-fn skill_activation_resource_id(name: &str) -> String {
-    format!("{SKILL_ACTIVATION_KIND}:{name}")
-}
-
-/// Max skills to include in the inventory (rest via list_skills tool)
-const MAX_SKILLS_IN_PROMPT: usize = 15;
-
-/// Max skill directories to scan when building the inventory.
-/// Bounds per-turn filesystem reads to avoid inventory-build DoS.
-const MAX_SKILLS_SCAN_IN_PROMPT: usize = 64;
-
-/// Max description length in the inventory (truncated with "…")
-const MAX_DESCRIPTION_CHARS: usize = 76;
-
-/// Workspace prefix for agent-facing paths (matches file_system capability convention)
-const WORKSPACE_PREFIX: &str = "/workspace";
-
-/// Truncate a string to `max_chars`, appending "…" if truncated.
-/// Splits on the nearest char boundary at or before `max_chars`.
-fn truncate_description(s: &str, max_chars: usize) -> String {
-    if s.chars().count() <= max_chars {
-        return s.to_string();
-    }
-    let truncated: String = s.chars().take(max_chars.saturating_sub(1)).collect();
-    format!("{}…", truncated.trim_end())
-}
-
-/// Add workspace prefix for display paths shown to the agent
-fn workspace_path(path: &str) -> String {
-    if path.starts_with('/') {
-        format!("{}{}", WORKSPACE_PREFIX, path)
-    } else {
-        format!("{}/{}", WORKSPACE_PREFIX, path)
-    }
-}
-
 /// Built-in Skills Discovery Capability
 ///
-/// Provides the generic skills mechanism. No skills are bundled — users upload
-/// SKILL.md files to `/.agents/skills/{name}/SKILL.md` in the session VFS.
+/// Single-scope (`/.agents/skills`) wrapper over [`super::ScopedSkillsCapability`].
+/// No skills are bundled — users upload SKILL.md files to
+/// `/.agents/skills/{name}/SKILL.md` in the session VFS.
 pub struct SkillsCapability;
+
+impl SkillsCapability {
+    fn delegate(config: &Value) -> super::ScopedSkillsCapability {
+        let cap = super::ScopedSkillsCapability::new(super::SkillsConfig::default());
+        if super::artifact_inspection::enabled(config) {
+            cap.with_report_only_inspection()
+        } else {
+            cap
+        }
+    }
+}
 
 /// An explicit empty catalog also establishes freshness after a history cut.
 pub(super) const EMPTY_SKILL_INVENTORY: &str = "No skills are currently available.";
@@ -109,13 +77,7 @@ impl Capability for SkillsCapability {
     }
 
     fn tools_with_config(&self, config: &Value) -> Vec<Box<dyn Tool>> {
-        if super::artifact_inspection::enabled(config) {
-            super::ScopedSkillsCapability::new(super::SkillsConfig::default())
-                .with_report_only_inspection()
-                .tools()
-        } else {
-            self.tools()
-        }
+        Self::delegate(config).tools()
     }
 
     fn id(&self) -> &str {
@@ -171,538 +133,21 @@ Skills are instruction packages (SKILL.md files) that teach the agent new abilit
         ctx: &SystemPromptContext,
         config: &Value,
     ) -> Option<String> {
-        if super::artifact_inspection::enabled(config) {
-            return super::ScopedSkillsCapability::new(super::SkillsConfig::default())
-                .with_report_only_inspection()
-                .conversation_context_update_contribution(ctx, &Value::Null)
-                .await;
-        }
-        let file_store = ctx.file_store.as_ref()?;
-        let entries = file_store
-            .list_directory(ctx.session_id, SKILLS_PATH)
+        Self::delegate(config)
+            .conversation_context_update_contribution(ctx, &Value::Null)
             .await
-            .unwrap_or_default();
-
-        // Only scan a bounded number of skill directories for prompt generation.
-        // Full discovery remains available through list_skills tool.
-        let mut skill_dirs: Vec<_> = entries.iter().filter(|entry| entry.is_directory).collect();
-        skill_dirs.sort_by(|a, b| a.path.cmp(&b.path));
-        let scan_truncated = skill_dirs.len() > MAX_SKILLS_SCAN_IN_PROMPT;
-
-        let mut discovered_skills = Vec::new();
-        for entry in skill_dirs.iter().take(MAX_SKILLS_SCAN_IN_PROMPT) {
-            let skill_md_path = format!("{}/SKILL.md", entry.path);
-            if let Ok(Some(file)) = file_store.read_file(ctx.session_id, &skill_md_path).await {
-                let content = file.content.as_deref().unwrap_or("");
-                if let Ok(parsed) = crate::builtins::skill::parse_skill_md(content) {
-                    discovered_skills.push((
-                        parsed.name,
-                        parsed.description,
-                        parsed.user_invocable,
-                        parsed.disable_model_invocation,
-                    ));
-                }
-            }
-        }
-
-        let mut prompt = String::new();
-
-        if !discovered_skills.is_empty() {
-            // Filter out skills where disable_model_invocation is true
-            let model_visible_skills: Vec<_> = discovered_skills
-                .iter()
-                .filter(|(_, _, _, disable_model)| !disable_model)
-                .collect();
-            let total = model_visible_skills.len();
-            if total > 0 {
-                prompt.push_str("\n\nAvailable skills:\n");
-            }
-            for (name, description, user_invocable, _) in
-                model_visible_skills.iter().take(MAX_SKILLS_IN_PROMPT)
-            {
-                let desc = truncate_description(description, MAX_DESCRIPTION_CHARS);
-                let invocable_hint = if *user_invocable { " (/{name})" } else { "" };
-                prompt.push_str(&format!("- **{name}**: {desc}{invocable_hint}\n"));
-            }
-            if total > MAX_SKILLS_IN_PROMPT {
-                prompt.push_str(&format!(
-                    "\n({} more skills available — use `list_skills` to see all)\n",
-                    total - MAX_SKILLS_IN_PROMPT
-                ));
-            }
-            if scan_truncated {
-                prompt.push_str(
-                    "\n(Additional skills may exist — use `list_skills` to view the full list)\n",
-                );
-            }
-        }
-
-        Some(if prompt.is_empty() {
-            EMPTY_SKILL_INVENTORY.to_string()
-        } else {
-            prompt
-        })
     }
 
     fn tools(&self) -> Vec<Box<dyn Tool>> {
-        vec![Box::new(ListSkillsTool), Box::new(ActivateSkillFromVfsTool)]
+        Self::delegate(&Value::Null).tools()
     }
 
     fn tool_definitions(&self) -> Vec<ToolDefinition> {
-        vec![
-            ToolDefinition::Builtin(BuiltinTool {
-                name: "list_skills".to_string(),
-                display_name: Some("List Skills".to_string()),
-                description: "Discover available skills from the session filesystem. \
-                    Scans /workspace/.agents/skills/ for SKILL.md files and returns their names \
-                    and descriptions."
-                    .to_string(),
-                parameters: serde_json::json!({
-                    "type": "object",
-                    "properties": {},
-                    "required": []
-                }),
-                policy: ToolPolicy::Auto,
-                category: None,
-                deferrable: DeferrablePolicy::default(),
-                hints: ToolHints::default()
-                    .with_readonly(true)
-                    .with_idempotent(true),
-                full_parameters: None,
-            }),
-            ToolDefinition::Builtin(BuiltinTool {
-                name: "activate_skill".to_string(),
-                display_name: Some("Activate Skill".to_string()),
-                description: "Activate a skill by name to load its full instructions. \
-                    The skill must exist at /workspace/.agents/skills/{name}/SKILL.md in the \
-                    session filesystem."
-                    .to_string(),
-                parameters: serde_json::json!({
-                    "type": "object",
-                    "properties": {
-                        "name": {
-                            "type": "string",
-                            "description": "The skill directory name (e.g., 'pdf-processing')"
-                        },
-                        "arguments": {
-                            "type": ["string", "null"],
-                            "description": "Optional arguments to pass to the skill for $ARGUMENTS substitution"
-                        }
-                    },
-                    "required": ["name"]
-                }),
-                policy: ToolPolicy::Auto,
-                category: None,
-                deferrable: DeferrablePolicy::default(),
-                hints: ToolHints::default()
-                    .with_readonly(true)
-                    .with_idempotent(true),
-                full_parameters: None,
-            }),
-        ]
+        Self::delegate(&Value::Null).tool_definitions()
     }
 
     fn dependencies(&self) -> Vec<&'static str> {
         vec!["session_file_system"]
-    }
-}
-
-// ============================================================================
-// ListSkillsTool - Discovers skills from session VFS
-// ============================================================================
-
-/// Tool that scans `/.agents/skills/` in the session VFS for SKILL.md files.
-#[derive(Debug)]
-struct ListSkillsTool;
-
-#[async_trait]
-impl Tool for ListSkillsTool {
-    fn narrate(
-        &self,
-        tool_call: &crate::builtins::tool_types::ToolCall,
-        phase: crate::builtins::tool_narration::ToolNarrationPhase,
-        locale: Option<&str>,
-        _ctx: crate::builtins::tool_narration::ToolNarrationContext<'_>,
-    ) -> Option<String> {
-        crate::builtins::tool_narration::narrate_skill(
-            &tool_call.name,
-            &tool_call.arguments,
-            phase,
-            locale,
-        )
-    }
-
-    fn name(&self) -> &str {
-        "list_skills"
-    }
-
-    fn display_name(&self) -> Option<&str> {
-        Some("List Skills")
-    }
-
-    fn description(&self) -> &str {
-        "Discover available skills from the session filesystem."
-    }
-
-    fn parameters_schema(&self) -> Value {
-        serde_json::json!({
-            "type": "object",
-            "properties": {},
-            "required": []
-        })
-    }
-
-    fn hints(&self) -> ToolHints {
-        ToolHints::default()
-            .with_readonly(true)
-            .with_idempotent(true)
-    }
-
-    fn requires_context(&self) -> bool {
-        true
-    }
-
-    async fn execute(&self, _arguments: Value) -> ToolExecutionResult {
-        ToolExecutionResult::tool_error(
-            "list_skills requires context. This tool must be executed with session context.",
-        )
-    }
-
-    async fn execute_with_context(
-        &self,
-        _arguments: Value,
-        context: &ToolContext,
-    ) -> ToolExecutionResult {
-        let file_store = match &context.file_store {
-            Some(fs) => fs,
-            None => {
-                return ToolExecutionResult::tool_error(
-                    "File store not available. The session_file_system capability is required.",
-                );
-            }
-        };
-
-        // List directories under /.agents/skills/
-        let entries = match file_store
-            .list_directory(context.session_id, SKILLS_PATH)
-            .await
-        {
-            Ok(entries) => entries,
-            Err(_) => {
-                // Directory doesn't exist yet — no skills available
-                return ToolExecutionResult::success(serde_json::json!({
-                    "skills": [],
-                    "message": "No skills found. Upload skills to /workspace/.agents/skills/{name}/SKILL.md"
-                }));
-            }
-        };
-
-        let mut skills = Vec::new();
-
-        for entry in &entries {
-            if !entry.is_directory {
-                continue;
-            }
-
-            let skill_md_path = format!("{}/SKILL.md", entry.path);
-            if let Ok(Some(file)) = file_store
-                .read_file(context.session_id, &skill_md_path)
-                .await
-            {
-                let content = file.content.as_deref().unwrap_or("");
-                match crate::builtins::skill::parse_skill_md(content) {
-                    Ok(parsed) => {
-                        skills.push(serde_json::json!({
-                            "name": parsed.name,
-                            "description": parsed.description,
-                            "path": workspace_path(&skill_md_path),
-                            "version": parsed.version,
-                            "user_invocable": parsed.user_invocable,
-                            "disable_model_invocation": parsed.disable_model_invocation,
-                        }));
-                    }
-                    Err(errors) => {
-                        skills.push(serde_json::json!({
-                            "name": entry.name,
-                            "path": workspace_path(&skill_md_path),
-                            "error": format!("Invalid SKILL.md: {}", errors.join(", ")),
-                        }));
-                    }
-                }
-            }
-        }
-
-        ToolExecutionResult::success(serde_json::json!({
-            "skills": skills,
-            "count": skills.len(),
-            "skills_path": workspace_path(SKILLS_PATH),
-        }))
-    }
-}
-
-// ============================================================================
-// ActivateSkillFromVfsTool - Loads skill instructions from session VFS
-// ============================================================================
-
-/// Tool that reads a SKILL.md from `/.agents/skills/{name}/SKILL.md` and
-/// returns its full instructions.
-#[derive(Debug)]
-struct ActivateSkillFromVfsTool;
-
-#[async_trait]
-impl Tool for ActivateSkillFromVfsTool {
-    fn narrate(
-        &self,
-        tool_call: &crate::builtins::tool_types::ToolCall,
-        phase: crate::builtins::tool_narration::ToolNarrationPhase,
-        locale: Option<&str>,
-        _ctx: crate::builtins::tool_narration::ToolNarrationContext<'_>,
-    ) -> Option<String> {
-        crate::builtins::tool_narration::narrate_skill(
-            &tool_call.name,
-            &tool_call.arguments,
-            phase,
-            locale,
-        )
-    }
-
-    fn name(&self) -> &str {
-        "activate_skill"
-    }
-
-    fn display_name(&self) -> Option<&str> {
-        Some("Activate Skill")
-    }
-
-    fn description(&self) -> &str {
-        "Activate a skill by name to load its full instructions from the session filesystem."
-    }
-
-    fn parameters_schema(&self) -> Value {
-        serde_json::json!({
-            "type": "object",
-            "properties": {
-                "name": {
-                    "type": "string",
-                    "description": "The skill directory name (e.g., 'pdf-processing')"
-                },
-                "arguments": {
-                    "type": ["string", "null"],
-                    "description": "Optional arguments to pass to the skill for $ARGUMENTS substitution"
-                }
-            },
-            "required": ["name"]
-        })
-    }
-
-    fn hints(&self) -> ToolHints {
-        ToolHints::default()
-            .with_stays_direct(true)
-            .with_readonly(true)
-            .with_idempotent(true)
-    }
-
-    fn requires_context(&self) -> bool {
-        true
-    }
-
-    async fn execute(&self, _arguments: Value) -> ToolExecutionResult {
-        ToolExecutionResult::tool_error(
-            "activate_skill requires context. This tool must be executed with session context.",
-        )
-    }
-
-    async fn execute_with_context(
-        &self,
-        arguments: Value,
-        context: &ToolContext,
-    ) -> ToolExecutionResult {
-        let name = match arguments.get("name").and_then(|v| v.as_str()) {
-            Some(n) => n,
-            None => {
-                return ToolExecutionResult::tool_error("Missing required parameter: name");
-            }
-        };
-
-        let skill_args = arguments
-            .get("arguments")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-
-        // Validate name (prevent path traversal)
-        if name.contains("..") || name.contains('/') || name.contains('\\') {
-            return ToolExecutionResult::tool_error(
-                "Invalid skill name. Must be a simple directory name without path separators.",
-            );
-        }
-
-        // Validate name against the skill naming rules (lowercase letters, digits,
-        // single hyphens, 1-64 chars). This also rejects `:` and any other
-        // non-spec character so the session-resource key `skill_activation:{name}`
-        // is unambiguous — see `skill_activation_resource_id`.
-        if let Err(errors) = crate::builtins::skill::validate_skill_name(name) {
-            return ToolExecutionResult::tool_error(format!(
-                "Invalid skill name '{name}': {}",
-                errors.join(", ")
-            ));
-        }
-
-        // Idempotence (EVE-337): if this skill has already been activated in this
-        // session, return the cached result with `already_active: true` instead of
-        // replaying the full parse/expand/preprocess pipeline. Requires a session
-        // resource registry; when no registry is wired in (unit tests, embedded
-        // runtime without session state) we fall back to non-cached activation.
-        if let Some(registry) = &context.session_resource_registry {
-            let resource_id = skill_activation_resource_id(name);
-            match registry.get(context.session_id, &resource_id).await {
-                Ok(Some(entry))
-                    if entry.status
-                        == crate::builtins::session_resource::SessionResourceStatus::Active =>
-                {
-                    if entry.kind != SKILL_ACTIVATION_KIND {
-                        tracing::warn!(
-                            skill = name,
-                            resource_id = %resource_id,
-                            entry_kind = %entry.kind,
-                            expected_kind = SKILL_ACTIVATION_KIND,
-                            "activate_skill: registry entry collides with unexpected kind; falling back to non-cached activation"
-                        );
-                    } else if let Value::Object(mut map) = entry.metadata {
-                        map.insert("already_active".to_string(), Value::Bool(true));
-                        return ToolExecutionResult::success(Value::Object(map));
-                    } else {
-                        tracing::warn!(
-                            skill = name,
-                            resource_id = %resource_id,
-                            "activate_skill: cached entry has non-object metadata; falling back to non-cached activation"
-                        );
-                    }
-                }
-                Ok(_) => {}
-                Err(e) => {
-                    tracing::warn!(
-                        error = %everruns_contracts::error_causes::WithCauses::with_causes(&e),
-                        skill = name,
-                        "activate_skill: failed to read session resource registry; falling back to non-cached activation"
-                    );
-                }
-            }
-        }
-
-        let file_store = match &context.file_store {
-            Some(fs) => fs,
-            None => {
-                return ToolExecutionResult::tool_error(
-                    "File store not available. The session_file_system capability is required.",
-                );
-            }
-        };
-
-        let skill_md_path = format!("{}/{}/SKILL.md", SKILLS_PATH, name);
-
-        let file = match file_store
-            .read_file(context.session_id, &skill_md_path)
-            .await
-        {
-            Ok(Some(f)) => f,
-            Ok(None) => {
-                return ToolExecutionResult::tool_error(format!(
-                    "Skill '{name}' not found at {}. \
-                     Use list_skills to see available skills.",
-                    workspace_path(&skill_md_path)
-                ));
-            }
-            Err(e) => {
-                return ToolExecutionResult::internal_error_msg(format!(
-                    "Failed to read skill file: {e}"
-                ));
-            }
-        };
-
-        // Parse the SKILL.md to extract instructions
-        let content = file.content.as_deref().unwrap_or("");
-        // Trust gate: `preprocess_command_injections` is gated OFF for every
-        // source. `SessionFile::is_readonly` is user-settable via the
-        // session-files API and `InitialFile`, so it cannot be used as the
-        // trust signal. See module-level comment and EVE-388.
-        //
-        // `file` is still read above so future trust checks can look at
-        // provenance metadata once it exists; for now the decision is fixed.
-        let _ = &file;
-        match crate::builtins::skill::parse_skill_md(content) {
-            Ok(parsed) => {
-                // Apply substitution pipeline:
-                //   1. arguments ($ARGUMENTS, $N)
-                //   2. env vars (${SESSION_ID}, ${SKILL_DIR})
-                //   3. command injection (!`cmd`) — only for trusted sources
-                let expanded = crate::builtins::skill::expand_skill_arguments(
-                    &parsed.instructions,
-                    skill_args,
-                );
-                let skill_dir = format!("{}/{}", SKILLS_PATH, name);
-                let session_id_str = context.session_id.to_string();
-                let substituted = crate::builtins::skill::substitute_activation_vars(
-                    &expanded,
-                    &session_id_str,
-                    &skill_dir,
-                );
-                let preprocessed = substituted;
-                let instructions = format!(
-                    "<skill name=\"{}\">\n{}\n</skill>",
-                    parsed.name, preprocessed
-                );
-
-                let mut result = serde_json::json!({
-                    "skill": parsed.name,
-                    "instructions": instructions,
-                    "description": parsed.description,
-                });
-
-                // Include context and agent fields for fork-mode skills
-                if parsed.context == crate::builtins::skill::SkillContext::Fork {
-                    result["context"] = serde_json::json!("fork");
-                    result["agent"] =
-                        serde_json::json!(parsed.agent.as_deref().unwrap_or("general-purpose"));
-                    if let Some(ref model) = parsed.model {
-                        result["model"] = serde_json::json!(model);
-                    }
-                }
-
-                // Register this activation so subsequent `activate_skill` calls for the
-                // same skill in this session short-circuit (EVE-337). We store the full
-                // tool result as metadata; the cache hit path re-emits it verbatim and
-                // adds `already_active: true`.
-                if let Some(registry) = &context.session_resource_registry {
-                    // Key the registry entry on the tool-argument `name` (which is
-                    // also the skill directory name and matches the cache-lookup key
-                    // above). Using `parsed.name` here would diverge if the
-                    // frontmatter `name` ever drifts from the directory, breaking
-                    // the idempotence contract on the second activation.
-                    let entry = crate::builtins::session_resource::RegisterSessionResource {
-                        session_id: context.session_id,
-                        resource_id: skill_activation_resource_id(name),
-                        kind: SKILL_ACTIVATION_KIND.to_string(),
-                        display_name: format!("skill:{name}"),
-                        status: crate::builtins::session_resource::SessionResourceStatus::Active,
-                        metadata: result.clone(),
-                    };
-                    if let Err(e) = registry.register(entry).await {
-                        tracing::warn!(
-                            error = %everruns_contracts::error_causes::WithCauses::with_causes(&e),
-                            skill = %parsed.name,
-                            "activate_skill: failed to record activation in session resource registry; skill still returned but re-activation will replay"
-                        );
-                    }
-                }
-
-                ToolExecutionResult::success(result)
-            }
-            Err(errors) => ToolExecutionResult::tool_error(format!(
-                "Invalid SKILL.md at {}: {}",
-                workspace_path(&skill_md_path),
-                errors.join(", ")
-            )),
-        }
     }
 }
 
@@ -715,12 +160,34 @@ mod tests {
     use crate::builtins::session_resource::{
         RegisterSessionResource, SessionResourceEntry, SessionResourceFilter, SessionResourceStatus,
     };
+    use crate::builtins::skills_scoped::{
+        MAX_SKILLS_IN_PROMPT, MAX_SKILLS_SCAN_PER_SCOPE as MAX_SKILLS_SCAN_IN_PROMPT,
+        truncate_description,
+    };
+    use crate::builtins::tools::ToolExecutionResult;
     use crate::builtins::typed_id::SessionId;
     use crate::session_files::SessionFileSystem;
     use crate::session_services::SessionResourceRegistry;
+    use crate::tool_context::ToolContext;
     use std::collections::HashMap;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
+
+    fn list_skills_tool() -> Box<dyn Tool> {
+        SkillsCapability
+            .tools()
+            .into_iter()
+            .find(|t| t.name() == "list_skills")
+            .unwrap()
+    }
+
+    fn activate_skill_tool() -> Box<dyn Tool> {
+        SkillsCapability
+            .tools()
+            .into_iter()
+            .find(|t| t.name() == "activate_skill")
+            .unwrap()
+    }
 
     struct FileSystemDependencyFixture;
 
@@ -1003,14 +470,14 @@ mod tests {
 
     #[tokio::test]
     async fn test_list_skills_without_context() {
-        let tool = ListSkillsTool;
+        let tool = list_skills_tool();
         let result = tool.execute(serde_json::json!({})).await;
         assert!(result.is_error());
     }
 
     #[tokio::test]
     async fn test_activate_skill_without_context() {
-        let tool = ActivateSkillFromVfsTool;
+        let tool = activate_skill_tool();
         let result = tool.execute(serde_json::json!({"name": "test"})).await;
         assert!(result.is_error());
     }
@@ -1021,7 +488,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_activate_skill_missing_name() {
-        let tool = ActivateSkillFromVfsTool;
+        let tool = activate_skill_tool();
         let context = ToolContext::new(SessionId::new());
         let result = tool
             .execute_with_context(serde_json::json!({}), &context)
@@ -1036,7 +503,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_activate_skill_path_traversal_blocked() {
-        let tool = ActivateSkillFromVfsTool;
+        let tool = activate_skill_tool();
         let context = ToolContext::new(SessionId::new());
 
         // ".." traversal
@@ -1072,7 +539,7 @@ mod tests {
     // resource-registry key. Reject the delimiter character explicitly.
     #[tokio::test]
     async fn test_activate_skill_rejects_resource_id_delimiter() {
-        let tool = ActivateSkillFromVfsTool;
+        let tool = activate_skill_tool();
         let context = ToolContext::new(SessionId::new());
         let result = tool
             .execute_with_context(
@@ -1090,7 +557,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_list_skills_no_file_store() {
-        let tool = ListSkillsTool;
+        let tool = list_skills_tool();
         let context = ToolContext::new(SessionId::new());
         let result = tool
             .execute_with_context(serde_json::json!({}), &context)
@@ -1105,7 +572,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_activate_skill_no_file_store() {
-        let tool = ActivateSkillFromVfsTool;
+        let tool = activate_skill_tool();
         let context = ToolContext::new(SessionId::new());
         let result = tool
             .execute_with_context(serde_json::json!({"name": "test"}), &context)
@@ -1126,7 +593,7 @@ mod tests {
     async fn test_list_skills_empty_directory() {
         let fs = Arc::new(MockFileStore::new());
         let context = make_context(fs);
-        let tool = ListSkillsTool;
+        let tool = list_skills_tool();
 
         let result = tool
             .execute_with_context(serde_json::json!({}), &context)
@@ -1152,7 +619,7 @@ mod tests {
         );
 
         let context = ToolContext::with_file_store(session_id, fs);
-        let tool = ListSkillsTool;
+        let tool = list_skills_tool();
 
         let result = tool
             .execute_with_context(serde_json::json!({}), &context)
@@ -1185,7 +652,7 @@ mod tests {
         );
 
         let context = ToolContext::with_file_store(session_id, fs);
-        let tool = ListSkillsTool;
+        let tool = list_skills_tool();
 
         let result = tool
             .execute_with_context(serde_json::json!({}), &context)
@@ -1214,7 +681,7 @@ mod tests {
         );
 
         let context = ToolContext::with_file_store(session_id, fs);
-        let tool = ListSkillsTool;
+        let tool = list_skills_tool();
 
         let result = tool
             .execute_with_context(serde_json::json!({}), &context)
@@ -1251,7 +718,7 @@ mod tests {
         );
 
         let context = ToolContext::with_file_store(session_id, fs);
-        let tool = ActivateSkillFromVfsTool;
+        let tool = activate_skill_tool();
 
         let result = tool
             .execute_with_context(serde_json::json!({"name": "pdf-tool"}), &context)
@@ -1286,7 +753,7 @@ mod tests {
             Arc::new(TestSessionResourceRegistry::default());
         let context = ToolContext::with_file_store(session_id, fs.clone())
             .with_session_resource_registry(registry.clone());
-        let tool = ActivateSkillFromVfsTool;
+        let tool = activate_skill_tool();
 
         let first = tool
             .execute_with_context(serde_json::json!({"name": "pdf-tool"}), &context)
@@ -1336,7 +803,7 @@ mod tests {
         let session_id = SessionId::new();
 
         let context = ToolContext::with_file_store(session_id, fs);
-        let tool = ActivateSkillFromVfsTool;
+        let tool = activate_skill_tool();
 
         let result = tool
             .execute_with_context(serde_json::json!({"name": "nonexistent"}), &context)
@@ -1362,7 +829,7 @@ mod tests {
         );
 
         let context = ToolContext::with_file_store(session_id, fs);
-        let tool = ActivateSkillFromVfsTool;
+        let tool = activate_skill_tool();
 
         let result = tool
             .execute_with_context(serde_json::json!({"name": "bad-skill"}), &context)
@@ -1386,7 +853,7 @@ mod tests {
         );
 
         let context = ToolContext::with_file_store(session_id, fs);
-        let tool = ActivateSkillFromVfsTool;
+        let tool = activate_skill_tool();
 
         let result = tool
             .execute_with_context(serde_json::json!({"name": "research"}), &context)
@@ -1415,7 +882,7 @@ mod tests {
         );
 
         let context = ToolContext::with_file_store(session_id, fs);
-        let tool = ActivateSkillFromVfsTool;
+        let tool = activate_skill_tool();
 
         let result = tool
             .execute_with_context(serde_json::json!({"name": "analyze"}), &context)
@@ -1440,7 +907,7 @@ mod tests {
         );
 
         let context = ToolContext::with_file_store(session_id, fs);
-        let tool = ActivateSkillFromVfsTool;
+        let tool = activate_skill_tool();
 
         let result = tool
             .execute_with_context(serde_json::json!({"name": "inline-skill"}), &context)
@@ -1467,7 +934,7 @@ mod tests {
         );
 
         let context = ToolContext::with_file_store(session_id, fs);
-        let tool = ActivateSkillFromVfsTool;
+        let tool = activate_skill_tool();
 
         let result = tool
             .execute_with_context(serde_json::json!({"name": "quick-lint"}), &context)
@@ -1493,7 +960,7 @@ mod tests {
         );
 
         let context = ToolContext::with_file_store(session_id, fs);
-        let tool = ActivateSkillFromVfsTool;
+        let tool = activate_skill_tool();
 
         let result = tool
             .execute_with_context(serde_json::json!({"name": "my-skill"}), &context)
@@ -1830,7 +1297,7 @@ mod tests {
 
         // list_skills should discover it
         let context = ToolContext::with_file_store(session_id, store);
-        let tool = ListSkillsTool;
+        let tool = list_skills_tool();
         let result = tool
             .execute_with_context(serde_json::json!({}), &context)
             .await;
@@ -1868,7 +1335,7 @@ mod tests {
 
         // activate_skill should load instructions
         let context = ToolContext::with_file_store(session_id, store);
-        let tool = ActivateSkillFromVfsTool;
+        let tool = activate_skill_tool();
         let result = tool
             .execute_with_context(serde_json::json!({"name": "code-review"}), &context)
             .await;
@@ -1920,7 +1387,7 @@ mod tests {
 
         // list_skills discovers all 3
         let context = ToolContext::with_file_store(session_id, store);
-        let tool = ListSkillsTool;
+        let tool = list_skills_tool();
         let result = tool
             .execute_with_context(serde_json::json!({}), &context)
             .await;
@@ -1994,7 +1461,7 @@ mod tests {
 
         // list_skills should parse the YAML correctly
         let context = ToolContext::with_file_store(session_id, store);
-        let tool = ListSkillsTool;
+        let tool = list_skills_tool();
         let result = tool
             .execute_with_context(serde_json::json!({}), &context)
             .await;
@@ -2008,7 +1475,7 @@ mod tests {
             }
             other => panic!("Expected Success, got: {:?}", other),
         }
-        let activated = ActivateSkillFromVfsTool
+        let activated = activate_skill_tool()
             .execute_with_context(serde_json::json!({"name":"tricky-skill"}), &context)
             .await;
         match activated {

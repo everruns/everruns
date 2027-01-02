@@ -16,7 +16,7 @@ use super::{
 use crate::builtins::events::TokenUsage;
 use crate::builtins::message::{ContentPart, RuntimeMessage, RuntimeMessageRole};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 #[path = "compaction/tool_name.rs"]
 mod tool_name;
@@ -256,10 +256,6 @@ pub struct RuntimeCompactionConfig {
     #[serde(default)]
     pub summarization: SummarizationConfig,
 
-    /// Hierarchical memory tier settings for hot/warm/cold management.
-    #[serde(default)]
-    pub memory_tiers: HierarchicalMemoryConfig,
-
     /// Always-on cost-oriented masking for stale tool results.
     #[serde(default)]
     pub cost_control: CostControlConfig,
@@ -274,7 +270,6 @@ impl Default for RuntimeCompactionConfig {
             budget_percent: default_budget_percent(),
             observation_masking: ObservationMaskingConfig::default(),
             summarization: SummarizationConfig::default(),
-            memory_tiers: HierarchicalMemoryConfig::default(),
             cost_control: CostControlConfig::default(),
         }
     }
@@ -345,10 +340,10 @@ Choose between native provider compaction (e.g., OpenAI /responses/compact), obs
 
     /// Only the top-level knobs users meaningfully tune are exposed:
     /// `strategy`, `proactive`, and `budget_percent`. The nested
-    /// `observation_masking` / `summarization` / `memory_tiers` /
-    /// `cost_control` objects are advanced tuning with safe defaults and stay
-    /// out of the schema, but `validate_config` still accepts them via the
-    /// typed `RuntimeCompactionConfig` parse.
+    /// `observation_masking` / `summarization` / `cost_control` objects are
+    /// advanced tuning with safe defaults and stay out of the schema, but
+    /// `validate_config` still accepts them via the typed
+    /// `RuntimeCompactionConfig` parse.
     fn config_schema(&self) -> Option<serde_json::Value> {
         Some(serde_json::json!({
             "type": "object",
@@ -578,179 +573,6 @@ pub fn should_compact_for_cost(
 // ============================================================================
 // Session Compaction Metrics
 // ============================================================================
-
-/// Per-session compaction metrics, stored as session metadata.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct SessionCompactionMetrics {
-    /// Total number of compaction events in this session.
-    pub compaction_count: u32,
-    /// Total messages saved across all compactions.
-    pub total_messages_saved: u64,
-    /// Breakdown by strategy.
-    pub strategy_counts: HashMap<String, u32>,
-    /// Total time spent compacting (ms).
-    pub total_duration_ms: u64,
-}
-
-impl SessionCompactionMetrics {
-    /// Record a completed compaction step.
-    pub fn record(
-        &mut self,
-        strategy_used: &str,
-        messages_before: usize,
-        messages_after: usize,
-        duration_ms: u64,
-    ) {
-        self.compaction_count += 1;
-        self.total_messages_saved += (messages_before.saturating_sub(messages_after)) as u64;
-        self.total_duration_ms += duration_ms;
-
-        for strategy in strategy_used.split('+') {
-            *self
-                .strategy_counts
-                .entry(strategy.to_string())
-                .or_insert(0) += 1;
-        }
-    }
-}
-
-// ============================================================================
-// Hierarchical Memory Tiers
-// ============================================================================
-
-/// Memory tier for a message in the hierarchy.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MemoryTier {
-    /// Full verbatim text, always in context.
-    Hot,
-    /// Observation-masked (tool outputs replaced with summaries).
-    Warm,
-    /// Summarized to key facts. Queryable via `query_history` if Infinity Context enabled.
-    Cold,
-}
-
-/// Configuration for hierarchical memory tiers.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct HierarchicalMemoryConfig {
-    /// Number of most recent messages to keep in the hot tier (full verbatim).
-    #[serde(default = "default_hot_messages")]
-    pub hot_messages: usize,
-    /// Number of messages in the warm tier (observation-masked).
-    #[serde(default = "default_warm_messages")]
-    pub warm_messages: usize,
-    // Everything older → cold tier (summarized / queryable)
-}
-
-impl Default for HierarchicalMemoryConfig {
-    fn default() -> Self {
-        Self {
-            hot_messages: default_hot_messages(),
-            warm_messages: default_warm_messages(),
-        }
-    }
-}
-
-fn default_hot_messages() -> usize {
-    20
-}
-
-fn default_warm_messages() -> usize {
-    100
-}
-
-/// Classify messages into memory tiers based on position (newest-first).
-///
-/// Returns a vec of (tier, message) pairs in original order.
-pub fn classify_memory_tiers<'a>(
-    messages: &'a [Message],
-    config: &HierarchicalMemoryConfig,
-) -> Vec<(MemoryTier, &'a Message)> {
-    let len = messages.len();
-    messages
-        .iter()
-        .enumerate()
-        .map(|(i, msg)| {
-            let from_end = len - 1 - i;
-            let tier = if from_end < config.hot_messages {
-                MemoryTier::Hot
-            } else if from_end < config.hot_messages + config.warm_messages {
-                MemoryTier::Warm
-            } else {
-                MemoryTier::Cold
-            };
-            (tier, msg)
-        })
-        .collect()
-}
-
-/// Apply hierarchical memory: mask warm-tier tool outputs, summarize cold tier.
-///
-/// Returns the processed messages ready for LLM context. Cold-tier messages are
-/// replaced with a `[CONVERSATION_SUMMARY]` if a summary is provided.
-///
-/// Protected messages (e.g. `activate_skill` results) in cold/warm tiers are
-/// promoted to the output verbatim — they are never dropped or masked.
-pub fn apply_hierarchical_memory(
-    messages: &[Message],
-    config: &HierarchicalMemoryConfig,
-    masking_config: &ObservationMaskingConfig,
-    cold_summary: Option<&str>,
-) -> Vec<Message> {
-    let len = messages.len();
-    let hot_start = len.saturating_sub(config.hot_messages);
-    let warm_start = hot_start.saturating_sub(config.warm_messages);
-
-    let mut result = Vec::new();
-
-    // Cold tier: replace with summary if available, but rescue protected messages
-    if warm_start > 0 {
-        // Extract protected messages from cold tier before dropping
-        let cold_msgs = &messages[..warm_start];
-        let protected_cold: Vec<Message> = cold_msgs
-            .iter()
-            .filter(|m| is_protected_tool_result(cold_msgs, m) || is_protected_tool_call_message(m))
-            .cloned()
-            .collect();
-
-        if let Some(summary) = cold_summary {
-            result.push(build_summary_message(summary));
-        }
-
-        // Re-insert protected messages after the summary
-        result.extend(protected_cold);
-    }
-
-    // Warm tier: apply observation masking to tool outputs.
-    // Use the full message slice for protected-tool detection so that a tool
-    // result in warm tier whose assistant call is in cold tier is still recognized.
-    if warm_start < hot_start {
-        let warm_msgs = &messages[warm_start..hot_start];
-
-        // Pre-identify protected tool_call_ids using the full message list
-        let protected_call_ids: std::collections::HashSet<String> = warm_msgs
-            .iter()
-            .filter(|m| is_protected_tool_result(messages, m))
-            .filter_map(|m| m.tool_call_id.clone())
-            .collect();
-
-        let masked = apply_observation_masking_with_protected(
-            warm_msgs,
-            masking_config,
-            &protected_call_ids,
-        );
-        result.extend(masked.messages);
-    }
-
-    // Hot tier: verbatim
-    if hot_start < len {
-        result.extend_from_slice(&messages[hot_start..]);
-    }
-
-    crate::builtins::retain_complete_llm_tool_exchanges(result)
-}
-
-// ============================================================================
 // Protected Tool Detection
 // ============================================================================
 
@@ -789,33 +611,6 @@ fn is_protected_tool_call_message(msg: &Message) -> bool {
             .iter()
             .any(|tc| PROTECTED_TOOL_NAMES.contains(&tc.name.as_str()))
     })
-}
-
-// ============================================================================
-// Observation Masking
-// ============================================================================
-
-/// Result of applying observation masking to a message list.
-#[derive(Debug)]
-pub struct ObservationMaskingResult {
-    /// The masked messages.
-    pub messages: Vec<Message>,
-    /// Number of tool outputs that were masked.
-    pub masked_count: usize,
-}
-
-/// Apply observation masking: replace old tool outputs with one-line summaries.
-///
-/// Keeps the last `keep_recent_tool_outputs` tool results verbatim and replaces
-/// older ones with compact summaries. Message count is preserved (replace, not remove).
-///
-/// Protected tool results (e.g. `activate_skill`) are never masked — they contain
-/// durable behavioral instructions that must survive compaction.
-pub fn apply_observation_masking(
-    messages: &[Message],
-    config: &ObservationMaskingConfig,
-) -> ObservationMaskingResult {
-    apply_observation_masking_with_protected(messages, config, &std::collections::HashSet::new())
 }
 
 /// Result of cost-control masking applied before provider serialization.
@@ -1329,74 +1124,6 @@ fn truncate_inline(text: &str, max_chars: usize) -> String {
     truncated
 }
 
-/// Like `apply_observation_masking`, but accepts additional pre-identified protected
-/// tool_call_ids. This is needed when the message slice doesn't contain the
-/// assistant tool-call message (e.g. warm tier where the call is in cold tier).
-fn apply_observation_masking_with_protected(
-    messages: &[Message],
-    config: &ObservationMaskingConfig,
-    extra_protected_call_ids: &std::collections::HashSet<String>,
-) -> ObservationMaskingResult {
-    // Separate protected vs maskable tool result indices
-    let tool_indices: Vec<usize> = messages
-        .iter()
-        .enumerate()
-        .filter(|(_, m)| {
-            m.role == MessageRole::Tool
-                && !is_protected_tool_result(messages, m)
-                && !m
-                    .tool_call_id
-                    .as_ref()
-                    .is_some_and(|id| extra_protected_call_ids.contains(id))
-        })
-        .map(|(i, _)| i)
-        .collect();
-
-    if tool_indices.len() <= config.keep_recent_tool_outputs {
-        return ObservationMaskingResult {
-            messages: messages.to_vec(),
-            masked_count: 0,
-        };
-    }
-
-    let to_mask_count = tool_indices.len() - config.keep_recent_tool_outputs;
-    let indices_to_mask: std::collections::HashSet<usize> =
-        tool_indices[..to_mask_count].iter().copied().collect();
-
-    let mut result = Vec::with_capacity(messages.len());
-    let mut masked_count = 0;
-
-    for (i, msg) in messages.iter().enumerate() {
-        if indices_to_mask.contains(&i) {
-            let tool_name = find_tool_call_name(messages, msg);
-            let summary = match config.summary_format {
-                MaskingSummaryFormat::OneLine => format_one_line_summary(&tool_name, &msg.content),
-                MaskingSummaryFormat::HeadTail => format_head_tail_summary(&msg.content),
-            };
-            result.push(Message {
-                native_tool_calls: Vec::new(),
-                tool_result_status: None,
-                role: MessageRole::Tool,
-                content: MessageContent::Text(summary),
-                tool_calls: msg.tool_calls.clone(),
-                tool_call_id: msg.tool_call_id.clone(),
-                phase: msg.phase,
-                reasoning: Vec::new(),
-                configuration_update: None,
-                tool_changes: None,
-            });
-            masked_count += 1;
-        } else {
-            result.push(msg.clone());
-        }
-    }
-
-    ObservationMaskingResult {
-        messages: result,
-        masked_count,
-    }
-}
-
 fn format_one_line_summary(tool_name: &str, content: &MessageContent) -> String {
     let text = extract_text(content);
     let line_count = text.lines().count();
@@ -1426,21 +1153,6 @@ fn format_head_tail_summary(content: &MessageContent) -> String {
         lines.len() - 6,
         tail.join("\n")
     )
-}
-
-// ============================================================================
-// Compaction Step Tracking
-// ============================================================================
-
-/// Record of a single compaction step in a cascade.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CompactionStep {
-    /// Strategy used in this step.
-    pub strategy: String,
-    /// Message count after this step.
-    pub messages_after: usize,
-    /// Duration of this step in milliseconds.
-    pub duration_ms: u64,
 }
 
 // ============================================================================

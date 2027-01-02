@@ -152,15 +152,13 @@ pub use claude_message_threads::{
 };
 pub use claude_tool_search::{CLAUDE_TOOL_SEARCH_CAPABILITY_ID, ClaudeToolSearchCapability};
 pub use compaction::{
-    COMPACTION_CAPABILITY_ID, CompactionCapability, CompactionStep,
+    COMPACTION_CAPABILITY_ID, CompactionCapability,
     CompactionStrategy as RuntimeCompactionStrategy, CostControlConfig, CostControlMaskingResult,
-    HierarchicalMemoryConfig, MaskingSummaryFormat, MemoryTier, ObservationMaskingConfig,
-    ObservationMaskingResult, RuntimeCompactionConfig, SessionCompactionMetrics,
-    SummarizationConfig, aggressive_trim, apply_cost_control_masking, apply_hierarchical_memory,
-    apply_observation_masking, build_model_view_messages, build_summarization_prompt,
-    build_summary_message, classify_memory_tiers, compose_summary_with_recent, estimate_tokens,
-    estimate_total_tokens, format_messages_for_summarization, should_compact_for_cost,
-    should_compact_proactively, total_tool_result_bytes,
+    MaskingSummaryFormat, ObservationMaskingConfig, RuntimeCompactionConfig, SummarizationConfig,
+    aggressive_trim, apply_cost_control_masking, build_model_view_messages,
+    build_summarization_prompt, build_summary_message, compose_summary_with_recent,
+    estimate_tokens, estimate_total_tokens, format_messages_for_summarization,
+    should_compact_for_cost, should_compact_proactively, total_tool_result_bytes,
 };
 pub use current_time::{CURRENT_TIME_CAPABILITY_ID, CurrentTimeCapability, GetCurrentTimeTool};
 pub use dry_run::{DRY_RUN_CAPABILITY_ID, DRY_RUN_RESULT_KEY, DryRunCapability, runs_in_dry_run};

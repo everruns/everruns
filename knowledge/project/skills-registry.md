@@ -308,7 +308,7 @@ Re-enabling the feature requires BOTH:
 
 See threat-model entry [`TM-TOOL-020`](../security/threat-model.md) for the mitigation state and EVE-388 for follow-up.
 
-Enforcement lives at a single call site in `ActivateSkillFromVfsTool::execute_with_context` (`crates/core/src/builtins/skills.rs`). The `preprocess_command_injections` function in `crates/contracts/src/runtime/skill.rs` is kept wired up (with unit tests) so the re-enable follow-up only needs to flip the gate after introducing the provenance field. The function is bounded (`MAX_COMMAND_PLACEHOLDERS_PER_SKILL` = 32 placeholders per activation, concurrency cap of 4 shells) so a trusted-but-large SKILL.md cannot exhaust worker resources.
+Enforcement lives at a single call site in `ActivateSkillTool::execute_with_context` (`crates/core/src/builtins/skills_scoped.rs`, which `SkillsCapability` delegates to). The `preprocess_command_injections` function in `crates/contracts/src/runtime/skill.rs` is kept wired up (with unit tests) so the re-enable follow-up only needs to flip the gate after introducing the provenance field. The function is bounded (`MAX_COMMAND_PLACEHOLDERS_PER_SKILL` = 32 placeholders per activation, concurrency cap of 4 shells) so a trusted-but-large SKILL.md cannot exhaust worker resources.
 
 ## Security Considerations
 
