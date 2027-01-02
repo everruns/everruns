@@ -829,6 +829,7 @@ impl Client {
                 .map_err(|_| "Invalid Daytona v2 network policy response")?;
             updated.desired_revision
         };
+        let mut waiting_for = String::new();
         for _ in 0..30 {
             let (_, actual) = self.read_network_policy(id).await?;
             if actual.desired_revision != revision || actual.desired.as_ref() != Some(policy) {
@@ -840,12 +841,22 @@ impl Client {
             {
                 return Ok(());
             }
-            if actual.status.as_deref() == Some("failed") || actual.error.is_some() {
-                return Err("Daytona v2 failed to enforce the requested network policy".to_string());
+            let detail = actual
+                .error
+                .unwrap_or_else(|| "no reason given".to_string());
+            if actual.status.as_deref() == Some("failed") {
+                return Err(format!(
+                    "Daytona v2 failed to enforce the requested network policy: {detail}"
+                ));
             }
+            // A pending policy names what it waits for in `error`, for example
+            // "waiting for a live runner" while a new sandbox boots.
+            waiting_for = detail;
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
-        Err("Daytona v2 network policy did not become active".to_string())
+        Err(format!(
+            "Daytona v2 network policy did not become active: {waiting_for}"
+        ))
     }
 
     pub async fn set_autostop(&self, id: &str, minutes: u64) -> Result<(), String> {
@@ -1196,6 +1207,52 @@ mod tests {
         );
         assert_eq!(policy.allow_cidrs, ["10.0.0.0/8"]);
         assert!(network_policy(None, None, None).is_none());
+    }
+
+    // Daytona fills `error` with what a pending policy is waiting for, such as
+    // "waiting for a live runner", and clears it once applied (seen live).
+    #[tokio::test]
+    async fn a_pending_network_policy_is_not_a_failure() {
+        let policy = network_policy(None, Some("github.com"), None).unwrap();
+        let reply = |status: &str, applied: bool, error: Option<&str>| {
+            ResponseTemplate::new(200)
+                .insert_header("etag", "\"np-1\"")
+                .set_body_json(json!({
+                    "desired": policy, "desired_revision": 1,
+                    "applied": applied.then_some(&policy),
+                    "applied_revision": applied.then_some(1),
+                    "status": status, "error": error,
+                }))
+        };
+        let route = || Mock::given(method("GET")).and(path("/sandboxes/sbx_A1/network-policy"));
+
+        let server = MockServer::start().await;
+        let client = Client::with_api("key".into(), &server.uri()).unwrap();
+        route()
+            .respond_with(reply("pending", false, Some("waiting for a live runner")))
+            .up_to_n_times(2)
+            .mount(&server)
+            .await;
+        route()
+            .respond_with(reply("applied", true, None))
+            .mount(&server)
+            .await;
+        client
+            .apply_network_policy("sbx_A1", &policy)
+            .await
+            .unwrap();
+
+        let server = MockServer::start().await;
+        let client = Client::with_api("key".into(), &server.uri()).unwrap();
+        route()
+            .respond_with(reply("failed", false, Some("runner refused the rules")))
+            .mount(&server)
+            .await;
+        let error = client
+            .apply_network_policy("sbx_A1", &policy)
+            .await
+            .unwrap_err();
+        assert!(error.contains("runner refused the rules"), "{error}");
     }
 
     #[tokio::test]
