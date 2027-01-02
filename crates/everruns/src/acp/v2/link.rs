@@ -172,6 +172,14 @@ impl Link {
         }
     }
 
+    pub(in crate::acp) fn auth_status(&self, status: &v1s::AuthStatusResponse) {
+        let sent = convert::<_, s::AuthStatusUpdateNotification>(status)
+            .and_then(|update| self.cx.send_notification(update));
+        if let Err(err) = sent {
+            tracing::warn!(error = %err.with_causes(), "acp v2: failed to send auth status");
+        }
+    }
+
     /// Record the session behind an id, once it is open.
     pub(in crate::acp) fn register(&self, session_id: &str, host: &Arc<dyn AcpSession>) {
         self.with_state(session_id, |state| state.host = Some(Arc::downgrade(host)));

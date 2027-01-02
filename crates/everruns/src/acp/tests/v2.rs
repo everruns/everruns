@@ -24,7 +24,7 @@ impl TestClient {
     }
 
     /// Read until foreground work ended, and return that update.
-    async fn idle(&mut self) -> Value {
+    pub(super) async fn idle(&mut self) -> Value {
         loop {
             let message = self.read().await;
             let update = &message["params"]["update"];

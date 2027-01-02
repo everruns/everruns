@@ -149,10 +149,28 @@ impl Server {
     }
 
     pub(super) fn offers_auth_method(&self, method_id: &str) -> bool {
-        self.host
-            .auth_methods()
-            .iter()
-            .any(|method| method.id().to_string() == method_id)
+        self.host.auth_methods().iter().any(|method| match method {
+            // The client runs these itself.
+            wire::AuthMethod::Terminal(_) => false,
+            method => method.id().to_string() == method_id,
+        })
+    }
+
+    pub(super) fn client(self: &Arc<Self>, peer: &Arc<Peer>, session: &Live) -> ClientHandle {
+        ClientHandle {
+            server: self.clone(),
+            peer: peer.clone(),
+            session_id: session.acp_id.clone(),
+        }
+    }
+
+    /// Let every session react to a sign-in, then send its settings.
+    pub(super) async fn signed_in(self: &Arc<Self>, peer: &Arc<Peer>, method_id: &str) {
+        for session in self.sessions() {
+            let client = self.client(peer, &session);
+            session.host.signed_in(Some(method_id), &client).await;
+            emit_config_options(peer, &session).await;
+        }
     }
 }
 
@@ -199,7 +217,8 @@ where
         .on_receive_request(
             {
                 let server = server.clone();
-                async move |params: InitializeParams, responder, _cx| {
+                let peer_for = peer_for.clone();
+                async move |params: InitializeParams, responder, cx| {
                     let client = params.client_info.as_ref();
                     server.host.client_connected(&ClientInfo {
                         name: client.map(|client| client.name.clone()),
@@ -227,7 +246,42 @@ where
                         editor: server.host.features().editor_activity,
                     };
                     server.forms.store(forms, Ordering::Release);
-                    responder.respond(initialize(&params, server.host.as_ref()))
+                    responder.respond(initialize(&params, server.host.as_ref()))?;
+                    watch_settings(&server, &peer_for(&cx));
+                    Ok(())
+                }
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            {
+                let server = server.clone();
+                async move |_: wire::AuthStatusRequest, responder, _cx| match server
+                    .host
+                    .auth_status()
+                {
+                    Some(status) => responder.respond(status),
+                    None => responder
+                        .respond_with_error(agent_client_protocol::Error::method_not_found()),
+                }
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            {
+                let server = server.clone();
+                let peer_for = peer_for.clone();
+                async move |_: wire::LogoutRequest, responder, cx| {
+                    if let Err(error) = server.host.logout().await {
+                        return responder
+                            .respond_with_error(internal_error(format!("logout: {error}")));
+                    }
+                    responder.respond(wire::LogoutResponse::new())?;
+                    let peer = peer_for(&cx);
+                    for session in server.sessions() {
+                        emit_config_options(&peer, &session).await;
+                    }
+                    Ok(())
                 }
             },
             agent_client_protocol::on_receive_request!(),
@@ -248,10 +302,7 @@ where
                             .respond_with_error(internal_error(format!("authenticate: {error}")));
                     }
                     responder.respond(AuthenticateResult::new())?;
-                    let peer = peer_for(&cx);
-                    for session in server.sessions() {
-                        emit_config_options(&peer, &session).await;
-                    }
+                    server.signed_in(&peer_for(&cx), &method_id).await;
                     Ok(())
                 }
             },
@@ -275,15 +326,7 @@ where
                     )?;
                     *session.last_config_options.lock().unwrap() = Some(options);
                     notify_commands(&peer, &session);
-                    session
-                        .host
-                        .opened(ClientHandle {
-                            server: server.clone(),
-                            peer: peer.clone(),
-                            session_id: session.acp_id.clone(),
-                        })
-                        .await;
-                    watch_config_options(&server, &peer);
+                    session.host.opened(server.client(&peer, &session)).await;
                     Ok(())
                 }
             },
@@ -377,7 +420,7 @@ where
                     )?;
                     *session.last_config_options.lock().unwrap() = Some(options);
                     notify_commands(&peer, &session);
-                    watch_config_options(&server, &peer);
+                    session.host.reopened(server.client(&peer, &session)).await;
                     Ok(())
                 }
             },
@@ -510,11 +553,20 @@ fn initialize(params: &InitializeParams, host: &dyn AcpHost) -> InitializeResult
         protocol::PROTOCOL_VERSION
     };
     let info = host.info();
+    let auth_methods = offered_auth_methods(host, params.client_capabilities.auth.terminal);
+    let mut auth = wire::AgentAuthCapabilities::new();
+    if !auth_methods.is_empty() {
+        auth = auth.logout(wire::LogoutCapabilities::new());
+    }
+    if host.auth_status().is_some() {
+        auth = auth.status(wire::AuthStatusCapabilities::new());
+    }
     InitializeResult::new(version)
         .agent_info(Implementation::new(info.name, info.version).title(info.title))
-        .auth_methods(host.auth_methods())
+        .auth_methods(auth_methods)
         .agent_capabilities(
             AgentCapabilities::new()
+                .auth(auth)
                 .load_session(host.features().load_sessions)
                 .session_capabilities({
                     let mut caps = wire::SessionCapabilities::new();
@@ -537,6 +589,13 @@ fn initialize(params: &InitializeParams, host: &dyn AcpHost) -> InitializeResult
                 .mcp_capabilities(McpCapabilities::new().http(true))
                 .meta(host.capabilities_meta()),
         )
+}
+
+/// The host's sign-in methods this client can run.
+pub(super) fn offered_auth_methods(host: &dyn AcpHost, terminal: bool) -> Vec<wire::AuthMethod> {
+    let mut methods = host.auth_methods();
+    methods.retain(|method| terminal || !matches!(method, wire::AuthMethod::Terminal(_)));
+    methods
 }
 
 /// MCP servers from the client. Values are literal: the client has resolved
@@ -908,9 +967,10 @@ fn send_config_options(peer: &Peer, session: &Live, options: Vec<SessionConfigOp
     );
 }
 
-/// Look for options changed outside the client. Compared with what the client
-/// last received, also when they change before this task first runs.
-pub(super) fn watch_config_options(server: &Arc<Server>, peer: &Arc<Peer>) {
+/// Look for a sign-in and options changed outside the client. Options are
+/// compared with what the client last received, also when they change before
+/// this task first runs.
+pub(super) fn watch_settings(server: &Arc<Server>, peer: &Arc<Peer>) {
     let Some(every) = server.host.config_refresh_interval() else {
         return;
     };
@@ -920,6 +980,7 @@ pub(super) fn watch_config_options(server: &Arc<Server>, peer: &Arc<Peer>) {
     let server = server.clone();
     let peer = peer.clone();
     let mut shutdown = server.shutdown.clone();
+    let mut status = server.host.auth_status();
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(every);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -928,7 +989,23 @@ pub(super) fn watch_config_options(server: &Arc<Server>, peer: &Arc<Peer>) {
                 _ = shutdown.wait_for(|done| *done) => break,
                 _ = interval.tick() => {}
             }
+            let current = server.host.auth_status();
+            let changed = current != status;
+            if changed {
+                status = current;
+                if let Some(status) = &status {
+                    peer.auth_status(status);
+                }
+            }
+            let signed_in = changed
+                && status
+                    .as_ref()
+                    .is_some_and(|status| status.state == wire::AuthState::Authenticated);
             for session in server.sessions() {
+                if signed_in {
+                    let client = server.client(&peer, &session);
+                    session.host.signed_in(None, &client).await;
+                }
                 let options = session.host.config_options().await;
                 let mut last = session.last_config_options.lock().unwrap();
                 if last.as_ref().is_some_and(|last| *last != options) {

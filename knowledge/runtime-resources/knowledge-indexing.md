@@ -111,9 +111,8 @@ in object storage; only query-critical lookup/catalog state belongs in SQL.
 
 Search results must carry enough authorized version references to hydrate from
 this substrate. Evolve the existing
-[VectorStore contract](../../crates/contracts/src/vector_store.rs) and
-[retrieval service](../../crates/server/src/domains/knowledge_indexes/search/mod.rs),
-which currently hydrate text from PostgreSQL. Preserve vendor-neutral host
+[VectorStore contract](../../crates/contracts/src/vector_store.rs). The legacy
+retrieval service, which hydrated text from PostgreSQL, was removed in #6302. Preserve vendor-neutral host
 injection and existing embedding-provider resolution. A lexical backend must
 accept records without fabricated embeddings; regex acceleration advertises
 its own capabilities independently of ranked text/vector retrieval.

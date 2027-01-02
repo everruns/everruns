@@ -19,7 +19,6 @@ mod link;
 mod prompts;
 mod translate;
 
-use everruns_contracts::error_causes::WithCauses as _;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -35,12 +34,12 @@ use serde_json::json;
 pub(super) use link::Link;
 use translate::{available_commands, config_options, scoped_mcp_servers};
 
-use super::client::{ClientHandle, Peer, PeerLink};
+use super::client::{Peer, PeerLink};
 use super::commands;
 use super::host::{AcpHost, ClientInfo, ClientSystemPrompt, HostError, SavedSession, ToolObserver};
 use super::server::{
-    Extras, Live, Server, emit_config_options, open_session, reopen_session, replay,
-    set_config_option, watch_config_options,
+    Extras, Live, Server, emit_config_options, offered_auth_methods, open_session, reopen_session,
+    replay, set_config_option, watch_settings,
 };
 use super::{internal_error, invalid_params};
 use crate::{MessageId, SessionId, ToolCall};
@@ -53,29 +52,38 @@ fn session_not_found(session_id: &str) -> agent_client_protocol::Error {
         .data(json!({ "sessionId": session_id }))
 }
 
-fn initialize_response(host: &dyn AcpHost) -> s::InitializeResponse {
-    let auth_methods = host
-        .auth_methods()
-        .iter()
-        .filter_map(|method| {
-            // Only sign-in run by the agent has a v2 form.
-            let v1s::AuthMethod::Agent(agent) = method else {
-                tracing::warn!(id = %method.id(), "acp v2: skipping non-agent auth method");
-                return None;
-            };
-            let mut value = serde_json::to_value(agent)
-                .inspect_err(|err| tracing::warn!(error = %err.with_causes(), "acp v2: auth method did not serialize"))
-                .ok()?;
-            let object = value.as_object_mut()?;
-            if let Some(id) = object.remove("id") {
-                object.insert("methodId".into(), id);
+fn initialize_response(host: &dyn AcpHost, terminal: bool) -> s::InitializeResponse {
+    let auth_methods = offered_auth_methods(host, terminal)
+        .into_iter()
+        .filter_map(|method| match method {
+            v1s::AuthMethod::Agent(agent) => Some(s::AuthMethod::Agent(
+                s::AuthMethodAgent::new(agent.id.to_string(), agent.name)
+                    .description(agent.description)
+                    .meta(agent.meta),
+            )),
+            v1s::AuthMethod::Terminal(terminal) => Some(s::AuthMethod::Terminal(
+                s::AuthMethodTerminal::new(terminal.id.to_string(), terminal.name)
+                    .description(terminal.description)
+                    .args(terminal.args)
+                    .env(
+                        terminal
+                            .env
+                            .into_iter()
+                            .map(|(name, value)| s::EnvVariable::new(name, value))
+                            .collect::<Vec<_>>(),
+                    )
+                    .meta(terminal.meta),
+            )),
+            method => {
+                tracing::warn!(id = %method.id(), "acp v2: skipping unknown auth method");
+                None
             }
-            object.insert("type".into(), json!("agent"));
-            serde_json::from_value(value)
-                .inspect_err(|err| tracing::warn!(error = %err.with_causes(), "acp v2: auth method did not convert"))
-                .ok()
         })
         .collect();
+    let mut auth = s::AgentAuthCapabilities::new();
+    if host.auth_status().is_some() {
+        auth = auth.status(s::AuthStatusCapabilities::new());
+    }
     let features = host.features();
     let mut session = s::SessionCapabilities::new()
         .prompt(
@@ -112,7 +120,7 @@ fn initialize_response(host: &dyn AcpHost) -> s::InitializeResponse {
         s::Implementation::new(info.name, info.version).title(info.title),
     )
     .auth_methods(auth_methods)
-    .capabilities(s::AgentCapabilities::new().session(session))
+    .capabilities(s::AgentCapabilities::new().auth(auth).session(session))
 }
 
 /// The protocol v2 agent. Handlers capture the same [`Server`] the v1 agent
@@ -141,7 +149,8 @@ pub(super) fn agent(server: Arc<Server>, next_tool_id: Arc<AtomicI64>) -> impl C
         .on_receive_request(
             {
                 let server = server.clone();
-                async move |params: s::InitializeRequest, responder: acp2::Responder<_>, _cx| {
+                let peer_for = peer_for.clone();
+                async move |params: s::InitializeRequest, responder: acp2::Responder<_>, cx| {
                     server.host.client_connected(&ClientInfo {
                         name: Some(params.info.name.clone()),
                         version: Some(params.info.version.clone()),
@@ -166,7 +175,31 @@ pub(super) fn agent(server: Arc<Server>, next_tool_id: Arc<AtomicI64>) -> impl C
                         editor: server.host.features().editor_activity,
                     };
                     server.forms.store(forms, Ordering::Release);
-                    responder.respond(initialize_response(server.host.as_ref()))
+                    let terminal = params
+                        .capabilities
+                        .auth
+                        .as_ref()
+                        .is_some_and(|auth| auth.terminal.is_some());
+                    responder.respond(initialize_response(server.host.as_ref(), terminal))?;
+                    let (_, peer) = peer_for(&cx);
+                    watch_settings(&server, &peer);
+                    Ok(())
+                }
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            {
+                let server = server.clone();
+                async move |_: s::AuthStatusRequest, responder: acp2::Responder<_>, _cx| {
+                    let Some(status) = server.host.auth_status() else {
+                        return responder
+                            .respond_with_error(agent_client_protocol::Error::method_not_found());
+                    };
+                    match translate::convert::<_, s::AuthStatusResponse>(&status) {
+                        Ok(status) => responder.respond(status),
+                        Err(error) => responder.respond_with_error(error),
+                    }
                 }
             },
             agent_client_protocol::on_receive_request!(),
@@ -186,9 +219,7 @@ pub(super) fn agent(server: Arc<Server>, next_tool_id: Arc<AtomicI64>) -> impl C
                         Ok(()) => {
                             responder.respond(s::LoginAuthResponse::new())?;
                             let (_, peer) = peer_for(&cx);
-                            for session in server.sessions() {
-                                emit_config_options(&peer, &session).await;
-                            }
+                            server.signed_in(&peer, &method_id).await;
                             Ok(())
                         }
                         Err(err) => responder
@@ -260,15 +291,7 @@ pub(super) fn agent(server: Arc<Server>, next_tool_id: Arc<AtomicI64>) -> impl C
                             .config_options(config_options(options))
                             .available_commands(available_commands(commands)),
                     )?;
-                    session
-                        .host
-                        .opened(ClientHandle {
-                            server: server.clone(),
-                            peer: peer.clone(),
-                            session_id: session.acp_id.clone(),
-                        })
-                        .await;
-                    watch_config_options(&server, &peer);
+                    session.host.opened(server.client(&peer, &session)).await;
                     Ok(())
                 }
             },
@@ -456,7 +479,7 @@ pub(super) fn agent(server: Arc<Server>, next_tool_id: Arc<AtomicI64>) -> impl C
                             .config_options(config_options(options))
                             .available_commands(available_commands(commands)),
                     )?;
-                    watch_config_options(&server, &peer);
+                    session.host.reopened(server.client(&peer, &session)).await;
                     Ok(())
                 }
             },

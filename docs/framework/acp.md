@@ -128,6 +128,13 @@ Enable `history` when your sessions can copy conversation history into a new
 session. Clients can fork an open, idle session. Version 2 clients that
 negotiate rewind can also return to a checkpoint your host announced.
 
+A host that signs people in lists its methods in `auth_methods`. Clients that
+can show a terminal also receive the terminal methods, which start your
+program with more arguments. Implement `auth_status` to tell clients who is
+signed in. A session that is not ready to answer, for example because no model
+is picked yet, can hold a message with `hold_prompt` and send it later from a
+slash command with `command_prompt`.
+
 ## Related
 
 - [Runnable example](https://github.com/everruns/everruns/blob/main/crates/everruns/examples/acp_agent.rs)

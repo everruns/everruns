@@ -14,7 +14,7 @@ use std::collections::HashSet;
 use tokio::sync::oneshot;
 
 use super::bridge::Translator;
-use super::client::{ClientHandle, Peer};
+use super::client::Peer;
 use super::commands::{CommandCall, CommandKind};
 use super::feed::{EventFeed, FeedItem};
 use super::host::{AcpSession, HostError, TurnRequest, arguments_missing};
@@ -153,8 +153,15 @@ pub(super) async fn run_prompt(
     } else {
         None
     };
+    let held = command.is_none()
+        && admitted.is_none()
+        && session
+            .host
+            .hold_prompt(&input, &server.client(peer, session))
+            .await;
     let stop = match command {
         Some(command) => run_command(server, peer, session, command).await,
+        None if held => StopReason::EndTurn,
         None => run(peer, session, input, admitted).await,
     };
     server::emit_changes(peer, session).await;
@@ -173,13 +180,13 @@ async fn run_command(
     session: &Arc<Live>,
     call: CommandCall,
 ) -> StopReason {
-    let client = ClientHandle {
-        server: server.clone(),
-        peer: peer.clone(),
-        session_id: session.acp_id.clone(),
-    };
+    let client = server.client(peer, session);
     if session.host.handle_command(&call, &client).await {
         return StopReason::EndTurn;
+    }
+    if let Some(input) = session.host.command_prompt(&call).await {
+        server::refresh_commands(peer, session).await;
+        return run(peer, session, input, None).await;
     }
     let CommandCall {
         name,
