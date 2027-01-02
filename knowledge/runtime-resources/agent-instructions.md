@@ -23,7 +23,7 @@ Everruns implements AGENTS.md as a built-in capability that reads from the sessi
 | Question | Decision |
 |----------|----------|
 | File name | Defaults to `AGENTS.md`; configurable `files` list can include names such as `CLAUDE.md` |
-| Discovery | Configured filenames resolved hierarchically from the filesystem root down to the working directory (`resolve_path(".")` anchor); deeper files override shallower ones, sibling subtrees out of scope |
+| Discovery | Configured filenames resolved hierarchically from the filesystem root down to the working directory (`resolve_path(".")` anchor); deeper files override shallower ones, sibling subtrees out of scope; a file reachable under two spellings (`/AGENTS.md`, `/workspace/AGENTS.md`) is injected once |
 | Injection point | Leading user-role message of every turn (conversation context) — never the system prompt; system instructions always take precedence |
 | Dynamic reading | Re-read on every LLM turn (picks up changes immediately) |
 | Size limit | 32 KiB max per instruction file (truncated with warning, excluding wrapper/hint text, matching Codex convention) plus a 128 KiB total per-turn budget binding hierarchy depth (deeper files past the budget omitted with an explicit note) |
