@@ -21,7 +21,6 @@ mod environment_keep_tool;
 mod environment_tools;
 pub mod knowledge;
 pub mod knowledge_base;
-pub mod knowledge_index;
 pub mod monitors;
 pub mod personal_browser;
 pub mod platform;
@@ -96,10 +95,6 @@ pub use everruns_core::host::session_services::capabilities::session_storage::{
 pub use knowledge_base::{
     KNOWLEDGE_BASE_CAPABILITY_ID, KnowledgeBaseCapability, KnowledgeBaseConfig,
     validate_knowledge_base_config,
-};
-pub use knowledge_index::{
-    KNOWLEDGE_INDEX_CAPABILITY_ID, KnowledgeIndexCapability, KnowledgeIndexConfig,
-    validate_knowledge_index_config,
 };
 pub use platform::{
     DISCOVER_DESCRIPTION as PLATFORM_DISCOVER_DESCRIPTION,

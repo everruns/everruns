@@ -256,12 +256,6 @@ async fn read_child(ctx: &Ctx, kind: EntityKind, entity_ref: &str) -> Option<Val
             "agent_id",
             "script_id",
         ),
-        EntityKind::KnowledgeEntry => (
-            "SELECT a.public_id FROM knowledge_entries c JOIN knowledge_bases a ON a.id=c.kb_id WHERE a.org_id=$1 AND c.public_id='kbe_' || replace($2::uuid::text,'-','')",
-            "get_knowledge_entry",
-            "kb_id",
-            "entry_id",
-        ),
         EntityKind::EvalCase => (
             "SELECT a.public_id FROM eval_cases c JOIN evals a ON a.id=c.eval_id WHERE a.org_id=$1 AND c.public_id='evalcase_' || replace($2::uuid::text,'-','')",
             "get_eval_case",
@@ -559,9 +553,10 @@ pub fn restore_command(kind: EntityKind) -> Option<(&'static str, &'static str)>
         EntityKind::AgentTrigger => ("update_agent_trigger", "trigger_id"),
         EntityKind::AgentScript => ("update_agent_script", "script_id"),
         EntityKind::Schedule => ("update_schedule", "schedule_id"),
-        EntityKind::KnowledgeBase => ("update_knowledge_base", "kb_id"),
-        EntityKind::KnowledgeEntry => ("update_knowledge_entry", "entry_id"),
-        EntityKind::KnowledgeIndex => ("update_knowledge_index", "index_id"),
+        // Retired knowledge_bases / knowledge_indexes: old revisions are history only.
+        EntityKind::KnowledgeBase | EntityKind::KnowledgeEntry | EntityKind::KnowledgeIndex => {
+            return None;
+        }
         EntityKind::Knowledge => ("update_knowledge", "collection_id"),
         EntityKind::KnowledgeIndexer => return None,
         EntityKind::Memory => ("update_memory", "memory_id"),
@@ -593,7 +588,6 @@ pub(super) fn restore_locators(kind: EntityKind) -> &'static [&'static str] {
         | EntityKind::AgentTrigger
         | EntityKind::AgentScript
         | EntityKind::CheckRule => &["agent_id"],
-        EntityKind::KnowledgeEntry => &["kb_id"],
         EntityKind::EvalCase => &["eval_id"],
         _ => &[],
     }

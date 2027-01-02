@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::Row;
 
+mod embedding;
 #[cfg(test)]
 mod embedding_usage_tests;
 
@@ -82,15 +83,14 @@ impl KnowledgeService {
         let resolver =
             crate::services::ProviderResolverService::new(self.db.clone(), self.encryption.clone())
                 .with_driver_registry(self.drivers.as_ref().clone());
-        let embedder =
-            crate::domains::knowledge_indexes::embedding::build_embeddings_driver_for_model(
-                &self.db,
-                &resolver,
-                &self.drivers,
-                c.org_id,
-                model,
-            )
-            .await?;
+        let embedder = embedding::build_embeddings_driver_for_model(
+            &self.db,
+            &resolver,
+            &self.drivers,
+            c.org_id,
+            model,
+        )
+        .await?;
         let result = embedder
             .driver
             .embed(

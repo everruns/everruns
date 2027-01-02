@@ -110,8 +110,6 @@ pub use harnesses::rows::*;
 mod health_issues;
 mod knowledge_bases;
 pub use knowledge_bases::rows::*;
-mod knowledge_indexes;
-pub use knowledge_indexes::rows::*;
 mod manager_context;
 mod mcp_event_subscriptions;
 mod mcp_servers;
