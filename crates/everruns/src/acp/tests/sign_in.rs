@@ -17,6 +17,8 @@ use crate::{InputMessage, Session};
 /// Needs a sign-in before it answers, and keeps the last message until then.
 struct Locked {
     agent: AcpServer,
+    /// Holds the session store.
+    _folder: tempfile::TempDir,
     signed_in: Arc<AtomicBool>,
 }
 
@@ -28,17 +30,21 @@ struct LockedSession {
 
 fn locked() -> (Locked, Arc<AtomicBool>) {
     let signed_in = Arc::new(AtomicBool::new(false));
+    let folder = tempfile::tempdir().unwrap();
     let agent = serving(LlmSimConfig::fixed("Answer."));
     // Hosted sessions accept prompts ahead of their turn, which is what
     // holding one has to prevent.
     #[cfg(feature = "local")]
     let agent = agent.engine(
         crate::Engine::builder()
-            .hosting(crate::hosting::SqliteHosting::open(":memory:").unwrap())
+            .hosting(
+                crate::hosting::SqliteHosting::open(folder.path().join("sessions.db")).unwrap(),
+            )
             .build(),
     );
     let host = Locked {
         agent,
+        _folder: folder,
         signed_in: signed_in.clone(),
     };
     (host, signed_in)
