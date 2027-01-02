@@ -32,6 +32,5 @@ export * from "./use-organization-connections";
 export * from "./use-name-availability";
 export * from "./use-page-title";
 export * from "./use-memory";
-export * from "./use-knowledge-indexes";
 export * from "./use-plugins";
 export * from "./use-observers";

@@ -32,7 +32,8 @@ import { getImageUrl, getThumbnailUrl } from "@/lib/api/images";
 import type { ContentPart, TraceRequestMessage, TraceRequestPage } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
 import { CacheBar } from "./cache-bar";
-import { JsonView, formatBytes } from "./json-view";
+import { formatBytes } from "@/lib/formatting";
+import { JsonView } from "./json-view";
 import { formatCount } from "./trace-model";
 
 type View = "messages" | "stored" | "native";

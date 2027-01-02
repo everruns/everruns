@@ -28,7 +28,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Textarea } from "@/components/ui/textarea";
-import { formatFileSize } from "@/lib/api/session-files";
+import { formatFileSize } from "@/lib/formatting";
 import type { InitialFile } from "@/lib/api/types";
 import {
   Eye,

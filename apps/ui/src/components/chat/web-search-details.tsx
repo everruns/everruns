@@ -20,7 +20,8 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { JsonView, formatBytes } from "@/components/session/trace/json-view";
+import { JsonView } from "@/components/session/trace/json-view";
+import { formatBytes } from "@/lib/formatting";
 import { SearchProviderIcon } from "@/components/web-search/search-provider-icon";
 import {
   attemptStatus,

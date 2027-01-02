@@ -8,7 +8,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 
-import { formatUsd } from "@/components/costs/cost-basis";
+import { formatCostUsd } from "@/lib/formatting";
 import { Button } from "@/components/ui/button";
 import {
   Drawer,
@@ -163,7 +163,9 @@ function windowOf(period?: BudgetPeriod | null): string {
 
 export function formatLimit(budget: Pick<Budget, "limit" | "currency" | "period">): string {
   const amount =
-    budget.currency === "usd" ? formatUsd(budget.limit) : `${budget.limit.toLocaleString()} tokens`;
+    budget.currency === "usd"
+      ? formatCostUsd(budget.limit, "en-US")
+      : `${budget.limit.toLocaleString()} tokens`;
   const window = windowOf(budget.period);
   return window === "total" ? amount : `${amount} / ${window}`;
 }
@@ -194,7 +196,7 @@ function UsedBar({ budget }: { budget: Budget }) {
           ))}
       </div>
       <span className="text-xs tabular-nums text-muted-foreground">
-        {budget.currency === "usd" ? formatUsd(spent) : spent.toLocaleString()}
+        {budget.currency === "usd" ? formatCostUsd(spent, "en-US") : spent.toLocaleString()}
       </span>
     </div>
   );
@@ -515,7 +517,7 @@ function rateRuleChip(
     rule.at_percent != null
       ? `${rule.at_percent}%`
       : currency === "usd"
-        ? formatUsd(rule.at_amount ?? 0)
+        ? formatCostUsd(rule.at_amount ?? 0, "en-US")
         : (rule.at_amount ?? 0).toLocaleString();
   return ui(RATE_CHIP[rule.action ?? "steer"], {
     amount,

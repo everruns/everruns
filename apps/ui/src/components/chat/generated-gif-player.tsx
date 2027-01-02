@@ -19,6 +19,7 @@ import type { ReactNode } from "react";
 import type { Event, ToolCompletedData } from "@/lib/api/types";
 import { extractResultImages, getFullText } from "./tool-call-utils";
 import { getImageUrl } from "@/lib/api/images";
+import { formatBytes } from "@/lib/formatting";
 import { useUiTranslations } from "@/providers/locale-provider";
 import { GeneratedVideoCard, hasGeneratedVideo } from "./generated-video-card";
 
@@ -153,11 +154,6 @@ function parseImageResult(resultText: string): GeneratedImageSummary | null {
   };
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-}
-
 /** Whether a finished tool call produced images worth showing outside the fold. */
 export function hasGeneratedImages(toolName: string, result: ToolCompletedData | undefined) {
   if (!IMAGE_TOOLS.has(toolName) || !result) return false;
@@ -194,7 +190,10 @@ export function GeneratedImageCard({
         </span>
         {summary.images.length === 1 && (
           <span className="shrink-0 text-muted-foreground">
-            {[first.filename, first.sizeBytes ? formatBytes(first.sizeBytes) : null]
+            {[
+              first.filename,
+              first.sizeBytes ? formatBytes(first.sizeBytes, { roundKb: true }) : null,
+            ]
               .filter(Boolean)
               .join(" · ")}
           </span>

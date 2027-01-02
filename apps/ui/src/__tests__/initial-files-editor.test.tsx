@@ -36,10 +36,6 @@ jest.mock("@/components/files/file-previews", () => ({
   },
 }));
 
-jest.mock("@/lib/api/session-files", () => ({
-  formatFileSize: (bytes: number) => `${bytes} B`,
-}));
-
 function TestHarness({ initialFiles = [] }: { initialFiles?: InitialFile[] }) {
   const [files, setFiles] = useState(initialFiles);
 

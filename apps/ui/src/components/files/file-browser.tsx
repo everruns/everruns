@@ -37,7 +37,8 @@ import {
   FileTreeName,
 } from "@/components/ai-elements/file-tree";
 import { useQuery } from "@tanstack/react-query";
-import { formatFileSize, joinPath } from "@/lib/api/session-files";
+import { joinPath } from "@/lib/api/session-files";
+import { formatFileSize } from "@/lib/formatting";
 import type { FileInfo } from "@/lib/api/types";
 import type { FileSource } from "./file-source";
 import { visibleFileRows } from "./visible-file-rows";

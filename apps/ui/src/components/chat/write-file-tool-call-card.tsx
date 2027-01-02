@@ -18,7 +18,7 @@ import { basename } from "@/lib/path-utils";
 import { formatEditCount } from "@/lib/i18n";
 import { formatFileSize } from "@/lib/formatting";
 import { ExecutedArgumentsNotice } from "./executed-arguments";
-import { getFullText, type ToolCallContent } from "./tool-call-utils";
+import { getFullText, getPathFromArguments, type ToolCallContent } from "./tool-call-utils";
 import { useLocale } from "@/providers/locale-provider";
 import { DiffCounts } from "./edit-diff";
 
@@ -64,11 +64,6 @@ interface ParsedWriteFileResult {
   /** True when textContent is the unified diff the tool returned. */
   isDiff: boolean;
   textContent: string | null;
-}
-
-function getPathFromArguments(toolCall: ToolCallContent): string | undefined {
-  const path = toolCall.arguments.path;
-  return typeof path === "string" && path.trim().length > 0 ? path : undefined;
 }
 
 function parseWriteFilePayload(

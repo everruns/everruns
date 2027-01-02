@@ -30,7 +30,6 @@ import { formatMessage, type MessageKey, type SupportedLocale } from "@/lib/i18n
 import { CompactionConfigEditor } from "./compaction-config-editor";
 import { GuardrailsConfigEditor } from "./guardrails-config-editor";
 import { KnowledgeConfigEditor } from "./knowledge-config-editor";
-import { KnowledgeIndexConfigEditor } from "./knowledge-index-config-editor";
 import { MemoryConfigEditor } from "./memory-config-editor";
 import { RepositoriesConfigEditor } from "./repositories-config-editor";
 import {
@@ -42,7 +41,6 @@ import { WebSearchConfigEditor } from "./web-search-config-editor";
 // Capability IDs with purpose-built editors. Mirrors the constants exported
 // from crates/core/src/capabilities/*.
 const MEMORY_CAPABILITY_ID = "agent_memory";
-const KNOWLEDGE_INDEX_CAPABILITY_ID = "knowledge_index";
 const GUARDRAILS_CAPABILITY_ID = "guardrails";
 const WEB_SEARCH_CAPABILITY_ID = "web_search";
 
@@ -71,9 +69,6 @@ export function CapabilitySettingsEditor({
   }
   if (capability.id === "knowledge")
     return <KnowledgeConfigEditor config={config} onChange={onChange} disabled={disabled} />;
-  if (capability.id === KNOWLEDGE_INDEX_CAPABILITY_ID) {
-    return <KnowledgeIndexConfigEditor config={config} onChange={onChange} disabled={disabled} />;
-  }
   if (capability.id === GUARDRAILS_CAPABILITY_ID) {
     return <GuardrailsConfigEditor config={config} onChange={onChange} disabled={disabled} />;
   }
